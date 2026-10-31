@@ -91,7 +91,7 @@ DIMS = {
     'truss.depth_min_per_span': (0.1, 'read', 'IRC:24-2010 cl.504.4(a): truss depth preferably >= 1/10 of the effective span'),
     'truss.depth_max_per_spacing': (3.0, 'read', 'IRC:24-2010 cl.504.4: effective depth <= 3 x the distance between girder centres'),
     'truss.spacing_min_per_span': (1 / 20.0, 'read', 'IRC:24-2010 cl.504.3: girder centres >= 1/20 of the span'),
-    'truss.depth_min_m':       (6.5, 'derived', 'clearance 5.0 + portal bracing ~1.0 + floor ~0.5'),
+    'truss.depth_min_m':       (6.7, 'derived', 'clearance 5.0 (truss.clear_h_m) + the 1.2 m deep portal piece (SM_HTS_Br_TrussPortal) + road 0.5 m above the bottom chord centre (TRUSS_ZB); 6.5 gave 4.8 m under the portals (31 Oct, headroom check)'),
     'truss.panel_m':           (5.5, 'mem', 'panel ~ depth, 5-8 m typical: design value, risk'),
     'bailey.panel_m':          (3.048, 'read', 'S14 TM 5-277 par.7: panel 10 ft pin centres'),
     'bailey.panel_h_m':        (1.549, 'read', 'S14 TM 5-277 par.7: 5 ft 1 in'),

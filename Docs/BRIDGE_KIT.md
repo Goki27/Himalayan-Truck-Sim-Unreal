@@ -215,7 +215,8 @@ The full piece table is in section 9.
   - Strip UV variant = strip index mod 8, mirrored on the right face.
   - Masonry blocks from the road to the bed over the abutment lengths.
 - **Truss:**
-  - Panels per span = even round(S / 5.5); depth = max(6.5, S/8); trusses at ±(W/2 + 0.25).
+  - Panels per span = even round(S / 5.5); depth = max(6.7, S/8); trusses at ±(W/2 + 0.25).
+  - The whole frame (panels, end posts, verticals, floor beams, bracing, portals) rides the deck frame, as the deck; pier caps sit on the deck-frame seat line (as the RCC group). Bailey: every superstructure piece on the deck frame too.
   - Pratt: second-half panels turned 180°. Warren: every other panel turned. Lattice: every panel crossed, with vertical end posts and portals at the ends.
   - Floor beams at every panel point; top bracing on the inner bays.
 - **Bailey:**
@@ -251,7 +252,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 725 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
+**`check_bridge_kit.py`, 787 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -316,7 +317,7 @@ The full piece table is in section 9.
 | R5 | Deck slab 0.22, web 0.30, bulb 0.60 | [mem / ocr] | IRC:21 mirror has no text layer |
 | R6 | Arch ring | SP:13 0.535 m at R 3.75 scaled by √R (Rankine) | only one plate value |
 | R7 | Voussoir length 0.45, spandrel 0.75 m | design | not in the codes read |
-| R8 | Truss depth span/8 (min 6.5), panel 5.5 m | design inside IRC:24-2010 cl.504.3 / 504.4 (read: depth >= span/10, <= 3 x spacing, spacing >= span/20) | panel length still design; get the Ramganga / Khairna drawings |
+| R8 | Truss depth span/8 (min 6.7 = 5.0 clearance + 1.2 portal + 0.5 floor), panel 5.5 m | design inside IRC:24-2010 cl.504.3 / 504.4 (read: depth >= span/10, <= 3 x spacing, spacing >= span/20) | panel length still design; get the Ramganga / Khairna drawings |
 | R9 | Bailey truss spacing 0.25 m, panel member layout | design (sizes read) | FM 5-277 figures |
 | R10 | Jhula handrail 1.1 m, camber 0.02 L, tower 3.2 m wide portal | design / read range / photo | S18 / S19 give no handrail number |
 | R11 | Jhula wire-mesh netting | 3 mm wires at 50 mm as geometry (31 Oct) | a masked material would be cheaper; mesh size from photos only |
@@ -505,6 +506,20 @@ Per bridge: `claude_temp/bridges/ue/hulls_per_bridge.tsv`. The largest share is 
 - **Not the kit (look19 frames, reported to road):** the kit renders one 7 m carriageway between two masonry parapets. The grey road deck with plain barriers beside it, the light strip down the asphalt's centre line, the exposed 10 m abutment end face (the approach fill does not reach the deck) and the red-brown sloped face at the near end (road ribbon skirt colour, also on the hairpins) are not kit pieces. Placed instances (look19 `bridge_instances.json`) are centred on the road's centre line (parapets at +-3.95 m).
 - **Deck height in the corridor:** the level uses the corridor's height above the bed (10.13 m in look19, 11.11 m planned), not the file's 5.9 m. The rise then reaches SP:13 span/4 = 7.7 m. The file keeps 5.9 m as the golden reference.
 
+**Graded trusses: frame level, deck sloped (31 Oct, road's look21 joint probe re-done in Blender):**
+- **Seen:** road's seam probe read the kit 10 cm above the road cell at 4 joints. In Blender, with look21's own `bridge_instances.json`, the kit's asphalt meets every joint node within 0.5 cm, so that +10 cm comes from the UE side (road prints the hit component in look22). The same probe found a floor beam (`TrussFloorBeam` #26) 2.16 m above the asphalt at the end joint of truss 704741674 (-5 %).
+- **Cause:** `gn_truss` and `gn_bailey` placed the frame (panels, end posts, verticals, floor beams, bracing, portals; Bailey panels, transoms, stringers, chess, end posts, ramps) and the truss pier caps level. Only the slab, the asphalt and the railings followed the gradient. All 11 corridor trusses are graded; the drive's Tandi truss (238411780, +5 %, 71.8 m) climbed 3.6 m into its portals. The hull checks never saw it: beams, bracing and portals carry no UCX, and no example was graded.
+- **Fix:**
+  - every truss and Bailey superstructure row on `deck_frame`; truss piers at `deck_to_world((j+1)S, seat, TH)`, as `gn_rcc`;
+  - the abutment line on the deck plane: on a skewed, graded deck a point s along the line drops s sin(skew) x gradient (39 corridor bridges, up to 9 cm at the corners; shelf, ballast, stem and wing roots);
+  - `truss.depth_min_m` 6.5 -> 6.7: the old derivation counted a ~1.0 m portal, the piece is 1.2 m, so the portals gave 4.8 m over the road against the 5.0 m of IRC:5 cl.104.4.2.1.
+- **Tests:**
+  - kit: `bridge_hulls.headroom_hits`, render triangles (not hulls) inside the 5.0 m clearance over 3 wheel lines, rays every 0.1 m across each piece, deck ends included; on every road example plus truss, Bailey and RCC at -5 %, +5 % and +5 % with 20 deg skew; pier caps and abutment seats on one line parallel to the deck (2 cm). Red first (5 fails: truss and Bailey graded), then the 4.8 m portal found by the 0.1 m sampling, green after;
+  - break: the graded 2-span truss as built is clear; a portal dropped 2 m is caught. By hand (not kept): +-12 % trusses and Bailey, 3-span truss, skew 20 deg + 5 %: clear, seats on the deck plane (9.1 cm spread before the skew fix).
+  - new examples and goldens for road's C++ mirror: `test_truss_2x45p7_gm5` (2 spans, -5 %, one pier) and `test_bailey_ds_30m_gp5` (+5 %, 15 deg skew). `test_truss_45p7` golden changed (depth 6.7); every other golden is unchanged.
+- **Totals:** 67 / 787 / 47 / 64.
+- **Road's mirror (`HtsBridgeAssembler.cpp` BaTruss / BaBailey, `HtsBridgeParams.cpp` truss.depth_min_m, the abutment line):** same rules; the game takes them on road's next bridge placement. No piece mesh changed, so no FBX re-import.
+
 ## 9. Source table (generated from `bridge_params.DIMS`)
 
 Tags:
@@ -610,7 +625,7 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | `truss.depth_min_per_span` | 0.1 | read | IRC:24-2010 cl.504.4(a): truss depth preferably >= 1/10 of the effective span |
 | `truss.depth_max_per_spacing` | 3 | read | IRC:24-2010 cl.504.4: effective depth <= 3 x the distance between girder centres |
 | `truss.spacing_min_per_span` | 0.05 | read | IRC:24-2010 cl.504.3: girder centres >= 1/20 of the span |
-| `truss.depth_min_m` | 6.5 | derived | clearance 5.0 + portal bracing ~1.0 + floor ~0.5 |
+| `truss.depth_min_m` | 6.7 | derived | clearance 5.0 (truss.clear_h_m) + the 1.2 m portal piece + road 0.5 m above the bottom chord centre; 6.5 gave 4.8 m under the portals |
 | `truss.panel_m` | 5.5 | mem | panel ~ depth, 5-8 m typical: design value, risk |
 | `bailey.panel_m` | 3.048 | read | S14 TM 5-277 par.7: panel 10 ft pin centres |
 | `bailey.panel_h_m` | 1.549 | read | S14 TM 5-277 par.7: 5 ft 1 in |

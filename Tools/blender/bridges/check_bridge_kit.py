@@ -106,6 +106,7 @@ def scale_ok(insts):
     return bad
 
 
+ROAD_TYPES = ('rcc_girder', 'rcc_slab', 'steel_truss', 'bailey', 'masonry_arch', 'box_culvert', 'causeway'); CLEAR = BP.V('truss.clear_h_m')
 examples = K.example_files()
 check('example bridges exist (incl. the real Kosi bridge)', len(examples) >= 2 and any('kosi' in f for f in examples), [os.path.basename(f) for f in examples])
 for fp in examples:
@@ -129,6 +130,9 @@ for fp in examples:
     if p['type'] in ('rcc_girder', 'rcc_slab', 'steel_truss', 'masonry_arch'):     # 31 Oct: the road mesh stops at the bridge: the kit's asphalt is the road, flush with it (no 56 mm step at the joints)
         gaps = BH.drive_gaps(insts, lambda nm: pieces[nm]['cols'] if nm in pieces else [], d['length_m'], p.get('gradient', 0.0), (0.0,), tol=0.01)
         check('%s: the drive surface is the road profile (1 cm) over the whole deck, joints included' % tag, not gaps, (len(gaps), gaps[:2]))
+    if p['type'] in ROAD_TYPES:                  # 31 Oct: a level truss frame on a graded deck put floor beams and portals across the road
+        hr = BH.headroom_hits(insts, lambda nm: bpy.data.objects[nm].data, d['length_m'], p.get('gradient', 0.0), (0.0, -hw, hw), CLEAR)
+        check('%s: nothing over the road inside the %.1f m clearance (IRC:5 cl.104.4.2.1) along 3 lines' % (tag, CLEAR), not hr, (len(hr), hr[:3]))
     zf = BH.coplanar_under_wear(insts, lambda nm: pieces[nm]['cols'] if nm in pieces else [], lambda nm: bpy.data.objects[nm].data)       # 31 Oct, Kosi in game: the abutment fill's top in the asphalt's plane flickered through it (stone patches)
     check('%s: no visible top face in the asphalt plane (5 mm) under the asphalt: no z-fighting' % tag, not zf, (len(zf), zf[:3]))
     bed = -p['deck_top_above_bed_m']
@@ -189,12 +193,13 @@ for fp in examples:
             tops = {}
             for M in wc:                                        # the top module of each column: highest z at that (x, y)
                 key = (round(M.translation.x, 2), round(M.translation.y, 2)); tops[key] = max(tops.get(key, -1e9), M.translation.z)
-            zr = max(tops.values()); lowest = min(tops.values())
+            xm = (min(k[0] for k in tops) + max(k[0] for k in tops)) / 2       # per abutment: on a graded deck the two ends stand at different heights (31 Oct)
+            drop = max(max(v for k, v in tops.items() if (k[0] < xm) == e) - min(v for k, v in tops.items() if (k[0] < xm) == e) for e in (True, False))
             caps = [M for nm, M in insts if 'WingCap' in nm]
             check('%s: every wing column has its 1:1.5 cap (smooth coping, no steps)' % tag, len(caps) == len(tops), (len(caps), len(tops)))
             L = min(1.5 * p['deck_top_above_bed_m'], 6.0)
             check('%s: wing top falls ~1 in 1.5 over the wing (embankment; top 0.1 m above it, IRC:78)' % tag,
-                  abs((zr - lowest) - max(L - 0.5, 0) / 1.5) < 0.35, (round(zr - lowest, 2), round(max(L - 0.5, 0) / 1.5, 2)))
+                  abs(drop - max(L - 0.5, 0) / 1.5) < 0.35, (round(drop, 2), round(max(L - 0.5, 0) / 1.5, 2)))
     gfile = os.path.join(BP.DATA, 'golden', f.replace('.json', '.instances.json'))
     if os.path.exists(gfile):
         gold = json.load(open(gfile, encoding='utf-8')); now = K.golden(ob, p)
@@ -212,5 +217,20 @@ kg = dict(ka, gradient=-0.05); gr = K.golden(K.assemble(kg, 'BR_arch_graded'), k
 same = lv['count'] == gr['count'] and all(a['piece'] == b['piece'] and max(abs(x - y) for x, y in zip(a['loc'], b['loc'])) < 0.001 and max(abs(x - y) for x, y in zip(a['rot_xyz_deg'], b['rot_xyz_deg'])) < 0.01
                                           for a, b in zip(lv['instances'], gr['instances']))
 check('masonry arch with a -5 % file gradient assembles level (identical to gradient 0, parapets included)', same, (lv['count'], gr['count']))
+
+# 31 Oct (road's look21 probe re-done in Blender): the truss / Bailey frames stood level while the deck followed the gradient (all 11 corridor trusses are
+# graded; 704741674 -5 %: a floor beam 2.16 m over the end joint). Every superstructure piece rides the deck frame, piers and seats follow it.
+for gf in ('test_truss_45p7.json', 'test_bailey_ds_30m.json', 'test_rcc_girder_3x20.json'):
+    for gr, sk in ((-0.05, 0.0), (0.05, 0.0), (0.05, 20.0)):          # + skew: the abutment line lies on the deck plane, not level (39 corridor bridges)
+        p = dict(json.load(open(os.path.join(BP.DATA, 'examples', gf), encoding='utf-8')), gradient=gr, skew_deg=sk); d = BP.derive(p)
+        tag = '%s at %+.0f %% skew %.0f' % (p['id'], 100 * gr, sk); th = math.atan(gr)
+        insts = hts_gn.instances_of(K.assemble(p, 'BR_graded')); cols = lambda nm: pieces[nm]['cols'] if nm in pieces else []
+        hw = max(p['carriageway_m'] / 2 - 1.0, 0.0)
+        gaps = BH.drive_gaps(insts, cols, d['length_m'], gr, (0.0, -hw, hw))
+        check('%s: a wheel meets a kit hull within %.1f m of the road every 1 m along 3 lines' % (tag, BH.TOL), not gaps, (len(gaps), gaps[:3]))
+        hr = BH.headroom_hits(insts, lambda nm: bpy.data.objects[nm].data, d['length_m'], gr, (0.0, -hw, hw), CLEAR)
+        check('%s: nothing over the road inside the %.1f m clearance along 3 lines' % (tag, CLEAR), not hr, (len(hr), hr[:3]))
+        seats = [M.translation.z - M.translation.x * math.tan(th) for nm, M in insts if 'PierCap' in nm or 'AbutShelf' in nm]
+        check('%s: pier caps and abutment seats on one line parallel to the deck (2 cm)' % tag, seats and max(seats) - min(seats) < 0.02, (round(min(seats), 3), round(max(seats), 3)) if seats else None)
 print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
 sys.exit(0 if all(R) else 1)

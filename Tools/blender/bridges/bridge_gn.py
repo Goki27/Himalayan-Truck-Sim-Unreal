@@ -81,7 +81,7 @@ def abutments(g, P, shelf, ballast, stem, wing, seat_z, wing_half_w, bed_z, widt
         return g.deck_to_world(e * L, zdeck, TH)
     def line_pt(e, s, zdeck):        # point s along the skewed abutment line
         x, z = end_xyz(e, zdeck); yaw = SK + e * math.pi
-        return x - s * g.sin(SK), s * g.cos(SK), z, yaw
+        return x - s * g.sin(SK), s * g.cos(SK), z - s * g.sin(SK) * P['GR'], yaw       # on the deck plane: a skewed line on a graded deck is not level (31 Oct: 39 corridor bridges, up to 9 cm)
     def tile(j):                     # j over 2 * n: end e, tile k
         e = g.floor(j / n); k = g.mod(j, n); s = -Wsk / 2 + (k + 0.5) * 2.0 * sy
         return e, s
@@ -224,7 +224,7 @@ GENERATORS['masonry_arch'] = ('GN_HTS_Bridge_Arch', gn_arch)
 # ================================================================================================ steel through truss
 def gn_truss(pieces, suffix=''):
     """Through truss per span: end panels with inclined end posts, inner panels (Pratt: diagonals fall to mid span, second half turned 180 deg;
-    Warren: every other panel turned), floor beams at the panel points, top bracing, portals, RCC deck tiles and steel railings inside, piers between spans."""
+    Warren: every other panel turned), all on the deck frame (31 Oct: a level frame on a graded deck crossed the road), floor beams at the panel points, top bracing, portals, RCC deck tiles and steel railings inside, piers between spans."""
     g = GN('GN_HTS_Bridge_Truss' + suffix); P = common(g)
     NP = g.inp('Panels', 8.0, 2.0, 40.0, desc='panels per span (even)'); HD = g.inp('DepthM', 7.0, 3.0, 20.0, desc='truss depth between chord centres')
     TY = g.inp('TrussHalfSpacingM', 4.5, 1.0, 10.0); WARREN = g.inp('Warren', 0.0, 0.0, 1.0); LAT = g.inp('Lattice', 0.0, 0.0, 1.0, desc='1 = lattice: every panel crossed, vertical end posts')
@@ -239,20 +239,20 @@ def gn_truss(pieces, suffix=''):
     def inner(i):
         s, side, k, t = pp(i); return g.max(g.gt(k, 0.5) * g.lt(k, NP - 1.5), LAT)
     g.row(o_p, g.count(N * 2 * NP), lambda i: g.vec(pp(i)[0] * S + (pp(i)[2] + pp(i)[3]) * PL, TY * (1 - 2 * pp(i)[1]), zb),
-          rot=lambda i: g.vec(0, 0, pp(i)[3] * math.pi), scale=lambda i: g.vec(sx, 1, sz), keep=inner)
+          rot=lambda i: g.vec(0, 0, pp(i)[3] * math.pi), scale=lambda i: g.vec(sx, 1, sz), keep=inner, frame=deck_frame(g, P))
     # end panels: 2 per side per span
     def ep(i):
         s = g.floor(i / 4); r = g.mod(i, 4); side = g.floor(r / 2); e = g.mod(r, 2); return s, side, e
-    g.row(pieces['SM_HTS_Br_TrussEndPost'], g.count(N * 4 * LAT), lambda i: g.vec(ep(i)[0] * S + ep(i)[2] * S, TY * (1 - 2 * ep(i)[1]), zb), scale=lambda i: g.vec(1, 1, sz))
+    g.row(pieces['SM_HTS_Br_TrussEndPost'], g.count(N * 4 * LAT), lambda i: g.vec(ep(i)[0] * S + ep(i)[2] * S, TY * (1 - 2 * ep(i)[1]), zb), scale=lambda i: g.vec(1, 1, sz), frame=deck_frame(g, P))
     g.row(pieces['SM_HTS_Br_TrussEnd'], g.count(N * 4 * (1 - LAT)), lambda i: g.vec(ep(i)[0] * S + ep(i)[2] * S, TY * (1 - 2 * ep(i)[1]), zb),
-          rot=lambda i: g.vec(0, 0, ep(i)[2] * math.pi), scale=lambda i: g.vec(sx, 1, sz))
+          rot=lambda i: g.vec(0, 0, ep(i)[2] * math.pi), scale=lambda i: g.vec(sx, 1, sz), frame=deck_frame(g, P))
     # Pratt centre vertical
-    g.row(pieces['SM_HTS_Br_TrussVertical'], g.count(N * 2 * (1 - WARREN) * (1 - LAT)), lambda i: g.vec(g.floor(i / 2) * S + S / 2, TY * (1 - 2 * g.mod(i, 2)), zb), scale=lambda i: g.vec(1, 1, sz))
+    g.row(pieces['SM_HTS_Br_TrussVertical'], g.count(N * 2 * (1 - WARREN) * (1 - LAT)), lambda i: g.vec(g.floor(i / 2) * S + S / 2, TY * (1 - 2 * g.mod(i, 2)), zb), scale=lambda i: g.vec(1, 1, sz), frame=deck_frame(g, P))
     # floor beams at every panel point, top bracing on the inner bays, portals at the first / last top panel point
-    g.row(pieces['SM_HTS_Br_TrussFloorBeam'], g.count(N * (NP + 1)), lambda i: g.vec(g.floor(i / (NP + 1)) * S + g.mod(i, NP + 1) * PL, 0, zb), scale=lambda i: g.vec(1, 2 * TY, 1))
+    g.row(pieces['SM_HTS_Br_TrussFloorBeam'], g.count(N * (NP + 1)), lambda i: g.vec(g.floor(i / (NP + 1)) * S + g.mod(i, NP + 1) * PL, 0, zb), scale=lambda i: g.vec(1, 2 * TY, 1), frame=deck_frame(g, P))
     g.row(pieces['SM_HTS_Br_TrussTopBracing'], g.count(N * NP), lambda i: g.vec(g.floor(i / NP) * S + g.mod(i, NP) * PL, 0, zb + HD), scale=lambda i: g.vec(sx, 2 * TY, 1),
-          keep=lambda i: g.max(g.gt(g.mod(i, NP), 0.5) * g.lt(g.mod(i, NP), NP - 1.5), LAT))
-    g.row(pieces['SM_HTS_Br_TrussPortal'], g.count(N * 2), lambda i: g.vec(g.floor(i / 2) * S + PL * (1 - LAT) + g.mod(i, 2) * (S - 2 * PL * (1 - LAT)), 0, zb + HD), scale=lambda i: g.vec(1, 2 * TY, 1))
+          keep=lambda i: g.max(g.gt(g.mod(i, NP), 0.5) * g.lt(g.mod(i, NP), NP - 1.5), LAT), frame=deck_frame(g, P))
+    g.row(pieces['SM_HTS_Br_TrussPortal'], g.count(N * 2), lambda i: g.vec(g.floor(i / 2) * S + PL * (1 - LAT) + g.mod(i, 2) * (S - 2 * PL * (1 - LAT)), 0, zb + HD), scale=lambda i: g.vec(1, 2 * TY, 1), frame=deck_frame(g, P))
     tiles(g, pieces['SM_HTS_Br_DeckSlab_2x2'], P, L, W)
     WEAR = g.inp('DrawWear', 1.0, 0.0, 1.0, desc='asphalt tiles (56 mm wearing coat) on the deck slab: the drive surface at the road profile (31 Oct)')
     g.row(pieces['SM_HTS_Br_DeckWear_2x2'], g.count(g.fit(L, 2.0) * g.fit(W, 2.0) * WEAR), lambda i: g.vec(g.mod(i, g.fit(L, 2.0)) * L / g.fit(L, 2.0), -W / 2 + (g.floor(i / g.fit(L, 2.0)) + 0.5) * W / g.fit(W, 2.0), 0),
@@ -262,9 +262,10 @@ def gn_truss(pieces, suffix=''):
     seat = zb - 0.55
     abutments(g, P, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingCol_0p5_1m'], seat, W / 2, -H, width=2 * TY + 1.0, wing_cap=pieces['SM_HTS_Br_WingCap_0p5'])
     capd = V('rcc.pier_cap_h_m')
-    g.row(pieces['SM_HTS_Br_PierCap_L9'], g.count(N - 1), lambda i: g.vec((i + 1) * S, 0, seat), scale=lambda i: g.vec(1, (2 * TY + 1.0) / 9.0, 1))
-    g.stack(pieces['SM_HTS_Br_PierWall_L8_1m'], N - 1, lambda j: ((j + 1) * S, 0.0, seat - capd), lambda j: seat - capd + H - 0.3, scale_xy=lambda j: (1.33, 2 * TY / 8.0), nmax=150)
-    g.row(pieces['SM_HTS_Br_PierBase_L8'], g.count(N - 1), lambda i: g.vec((i + 1) * S, 0, -H + 0.3), scale=lambda i: g.vec(1.33, 2 * TY / 8.0, 1))
+    def joint(j): return g.deck_to_world((j + 1) * S, seat, P['TH'])        # the bearing seat on the deck frame (as gn_rcc)
+    g.row(pieces['SM_HTS_Br_PierCap_L9'], g.count(N - 1), lambda i: g.vec(joint(i)[0], 0, joint(i)[1]), scale=lambda i: g.vec(1, (2 * TY + 1.0) / 9.0, 1))
+    g.stack(pieces['SM_HTS_Br_PierWall_L8_1m'], N - 1, lambda j: (joint(j)[0], 0.0, joint(j)[1] - capd), lambda j: joint(j)[1] - capd + H - 0.3, scale_xy=lambda j: (1.33, 2 * TY / 8.0), nmax=150)
+    g.row(pieces['SM_HTS_Br_PierBase_L8'], g.count(N - 1), lambda i: g.vec(joint(i)[0], 0, -H + 0.3), scale=lambda i: g.vec(1.33, 2 * TY / 8.0, 1))
     return g.done()
 
 
@@ -278,14 +279,14 @@ def gn_bailey(pieces, suffix=''):
     zp = -(V('bailey.chess_t_m') + 0.102 + V('bailey.transom_d_m')) - 0.102           # panel bottom: chess, stringer, transom on the bottom chord
     def pq(i):
         b = g.floor(i / (2 * T)); r = g.mod(i, 2 * T); side = g.floor(r / T); t = g.mod(r, T); return b, side, t
-    g.row(pieces['SM_HTS_Br_BaileyPanel'], g.count(NB * 2 * T), lambda i: g.vec(pq(i)[0] * BP_L, (YI + pq(i)[2] * 0.25) * (1 - 2 * pq(i)[1]), zp))
-    g.row(pieces['SM_HTS_Br_BaileyTransom'], g.count(2 * NB + 1), lambda i: g.vec(i * V('bailey.transom_pitch_m'), 0, -(V('bailey.chess_t_m') + 0.102)))
-    g.row(pieces['SM_HTS_Br_BaileyStringers'], g.count(NB), lambda i: g.vec(i * BP_L, 0, -V('bailey.chess_t_m')))
-    g.row(pieces['SM_HTS_Br_BaileyChess'], g.count(NB), lambda i: g.vec(i * BP_L, 0, 0))
+    g.row(pieces['SM_HTS_Br_BaileyPanel'], g.count(NB * 2 * T), lambda i: g.vec(pq(i)[0] * BP_L, (YI + pq(i)[2] * 0.25) * (1 - 2 * pq(i)[1]), zp), frame=deck_frame(g, P))
+    g.row(pieces['SM_HTS_Br_BaileyTransom'], g.count(2 * NB + 1), lambda i: g.vec(i * V('bailey.transom_pitch_m'), 0, -(V('bailey.chess_t_m') + 0.102)), frame=deck_frame(g, P))
+    g.row(pieces['SM_HTS_Br_BaileyStringers'], g.count(NB), lambda i: g.vec(i * BP_L, 0, -V('bailey.chess_t_m')), frame=deck_frame(g, P))
+    g.row(pieces['SM_HTS_Br_BaileyChess'], g.count(NB), lambda i: g.vec(i * BP_L, 0, 0), frame=deck_frame(g, P))
     def eq(i):
         e = g.floor(i / (2 * T)); r = g.mod(i, 2 * T); side = g.floor(r / T); t = g.mod(r, T); return e, side, t
-    g.row(pieces['SM_HTS_Br_BaileyEndPost'], g.count(2 * 2 * T), lambda i: g.vec(eq(i)[0] * L, (YI + eq(i)[2] * 0.25) * (1 - 2 * eq(i)[1]), zp))
-    g.row(pieces['SM_HTS_Br_BaileyRamp'], g.count(2), lambda i: g.vec(i * L, 0, 0), rot=lambda i: g.vec(0, 0, i * math.pi))
+    g.row(pieces['SM_HTS_Br_BaileyEndPost'], g.count(2 * 2 * T), lambda i: g.vec(eq(i)[0] * L, (YI + eq(i)[2] * 0.25) * (1 - 2 * eq(i)[1]), zp), frame=deck_frame(g, P))
+    g.row(pieces['SM_HTS_Br_BaileyRamp'], g.count(2), lambda i: g.vec(i * L, 0, 0), rot=lambda i: g.vec(0, 0, i * math.pi), frame=deck_frame(g, P))
     P2 = dict(P, L=L)
     abutments(g, P2, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingCol_0p5_1m'],
               zp - 0.11, YI + 0.6, -H, width=2 * (YI + T * 0.25) + 0.6, wing_cap=pieces['SM_HTS_Br_WingCap_0p5'])

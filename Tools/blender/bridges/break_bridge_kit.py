@@ -141,5 +141,21 @@ blk.update()
 spd = [nm for nm, M in hts_gn.instances_of(ok) if 'Spandrel' in nm]
 check('z-fight check: spandrel tops at road level under the parapets are hidden, not reported', spd and not [z for z in zf if 'Spandrel' in z[0]], len(spd))
 
+# 10 headroom (31 Oct, road's look21 probe): a level truss frame on a graded deck put floor beams and portals across the road; the hull checks never saw
+# them (no UCX on beams / bracing / portals). The graded 2-span truss as built is clear; a portal dropped 2 m into the clearance must be caught.
+pg = json.load(open(os.path.join(BP.DATA, 'examples', 'test_truss_2x45p7_gm5.json'), encoding='utf-8')); dg = BP.derive(pg)
+tg = K.assemble(pg, 'BR_head'); hw = pg['carriageway_m'] / 2 - 1.0; CL = BP.V('truss.clear_h_m')
+check('headroom check passes the graded 2-span truss as built', not BH.headroom_hits(hts_gn.instances_of(tg), mesh_of, dg['length_m'], pg['gradient'], (0.0, -hw, hw), CL))
+pm = [o.data for o in bpy.data.objects if o.name.startswith('SM_HTS_Br_TrussPortal') and o.type == 'MESH']
+for me in pm:
+    for v in me.vertices: v.co.z -= 2.0
+    me.update()
+tg.update_tag()
+hh = BH.headroom_hits(hts_gn.instances_of(tg), mesh_of, dg['length_m'], pg['gradient'], (0.0, -hw, hw), CL)
+check('headroom check catches a portal dropped 2 m into the clearance', hh and all('Portal' in h[4] for h in hh), (len(hh), hh[:1]))
+for me in pm:
+    for v in me.vertices: v.co.z += 2.0
+    me.update()
+
 print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
 sys.exit(0 if all(R) else 1)

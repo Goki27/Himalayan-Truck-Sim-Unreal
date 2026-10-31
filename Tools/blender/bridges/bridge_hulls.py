@@ -111,3 +111,32 @@ def coplanar_under_wear(insts, cols_of, mesh_of, eps=0.005):
                     if not buried(p): out.append((nm, round(p.x, 2), round(p.y, 2)))
                     break
     return out
+
+
+def headroom_hits(insts, mesh_of, length, gradient, lines, clear, step=0.1, margin=0.0, skin=0.05):     # margin 0: the end portals stand over the deck ends
+    """Render triangles inside the clearance box over the road: a vertical ray from skin above the road profile (bridge_gn deck_frame, as drive_gaps) up
+    to clear (IRC:5 cl.104.4.2.1) along each line, every step across each piece's own x range. Render meshes, not hulls: floor beams, bracing and portals carry no UCX (31 Oct: a level
+    truss frame on a graded deck put them across the road and the hull checks passed). Returns [(s, y, road_z, hit_z, piece)]."""
+    th = math.atan(gradient); trees = {}; boxes = []
+    for nm, M in insts:
+        if nm not in trees:
+            me = mesh_of(nm); trees[nm] = (BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(f.vertices) for f in me.polygons]),
+                                           [Vector(c) for c in [(x, y, z) for x in (min(v.co.x for v in me.vertices), max(v.co.x for v in me.vertices))
+                                            for y in (min(v.co.y for v in me.vertices), max(v.co.y for v in me.vertices)) for z in (min(v.co.z for v in me.vertices), max(v.co.z for v in me.vertices))]])
+        w = [M @ c for c in trees[nm][1]]
+        boxes.append((min(p.x for p in w), max(p.x for p in w), min(p.y for p in w), max(p.y for p in w), M, M.inverted(), nm))
+    bad = []
+    x_lo, x_hi = margin * math.cos(th), (length - margin) * math.cos(th)
+    for bx0, bx1, by0, by1, M, Mi, nm in boxes:        # rays every step inside each piece's own x range: a 0.3 m portal between 1 m samples is not missed
+        a, b = max(bx0, x_lo), min(bx1, x_hi)
+        if a > b: continue
+        k = max(int(math.ceil((b - a) / step)), 1)
+        for y in lines:
+            if not (by0 - 1e-6 <= y <= by1 + 1e-6): continue
+            for j in range(k + 1):
+                x = a + (b - a) * j / k; zr = x * math.tan(th)
+                o = Vector((x, y, zr + skin)); ol = Mi @ o; dl = Mi.to_3x3() @ Vector((0, 0, 1)); L = dl.length
+                loc, nrm, idx, dist = trees[nm][0].ray_cast(ol, dl / L, (clear - skin) * L * 4)
+                if loc is not None and (M @ loc).z - o.z < clear - skin - 0.001:          # exactly the clearance meets the code
+                    bad.append((round(x / math.cos(th), 2), round(y, 2), round(zr, 3), round((M @ loc).z, 3), nm)); break
+    return sorted(bad)
