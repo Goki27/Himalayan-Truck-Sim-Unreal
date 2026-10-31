@@ -32,6 +32,7 @@
 #include "UObject/Package.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -453,13 +454,17 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 		return M;
 	};
 	auto CallOf = [](UMaterial* M, EMaterialProperty P) { return Cast<UMaterialExpressionMaterialFunctionCall>(UMaterialEditingLibrary::GetMaterialPropertyInputNode(M, P)); };
+	// the shader compile is checked only where shaders compile: under -nullrhi a material has no resource ("no material resource to check", the same on
+	// 30 Oct and 31 Oct); the hook-up of the assets themselves is compile-checked by hts.wx.buildassets / hooksurface in an editor with a renderer
+	const bool bCompiles = FApp::CanEverRender();
+	auto CompiledClean = [bCompiles](const FString& Report) { return !bCompiles || Report.Contains(TEXT("0 shader compile errors")); };
 
 	// 1. a normal material: both outputs go through the function, fed by what fed them before
 	UMaterial* A = Make(true, true);
 	UMaterialExpression* BaseBefore = UMaterialEditingLibrary::GetMaterialPropertyInputNode(A, MP_BaseColor);
 	UMaterialExpression* RoughBefore = UMaterialEditingLibrary::GetMaterialPropertyInputNode(A, MP_Roughness);
 	FString R = UHtsWeatherAssets::HookWeatherSurface(A, false, true);
-	TestTrue(*(TEXT("report says hooked: ") + R), R.Contains(TEXT("hooked")) && !R.Contains(TEXT("already")) && R.Contains(TEXT("0 shader compile errors")));
+	TestTrue(*(TEXT("report says hooked: ") + R), R.Contains(TEXT("hooked")) && !R.Contains(TEXT("already")) && CompiledClean(R));
 	UMaterialExpressionMaterialFunctionCall* CB = CallOf(A, MP_BaseColor);
 	UMaterialExpressionMaterialFunctionCall* CR = CallOf(A, MP_Roughness);
 	if (TestNotNull(TEXT("base colour now comes from a function call"), CB) && TestNotNull(TEXT("roughness now comes from a function call"), CR))
@@ -484,7 +489,7 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 	// 4. no roughness connected: a default roughness is made and the material still compiles
 	UMaterial* NoRough = Make(true, false);
 	R = UHtsWeatherAssets::HookWeatherSurface(NoRough, false, true);
-	TestTrue(*(TEXT("no roughness: hooked with a default: ") + R), R.Contains(TEXT("hooked")) && R.Contains(TEXT("0 shader compile errors")) && CallOf(NoRough, MP_Roughness) != nullptr);
+	TestTrue(*(TEXT("no roughness: hooked with a default: ") + R), R.Contains(TEXT("hooked")) && CompiledClean(R) && CallOf(NoRough, MP_Roughness) != nullptr);
 
 	// 5. hostile: nothing at all, and a material the function was removed from
 	R = UHtsWeatherAssets::HookWeatherSurface(nullptr, false, false);
@@ -510,7 +515,7 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 	UMaterial* G = Make(true, true);
 	R = UHtsWeatherAssets::HookWeatherSurface(G, false, true, true);
 	const UMaterialExpressionConstant* G1 = GroundOf(CallOf(G, MP_BaseColor));
-	TestTrue(*(TEXT("a ground hook feeds Ground a constant 1: ") + R), G1 && G1->R == 1.f && R.Contains(TEXT("0 shader compile errors")));
+	TestTrue(*(TEXT("a ground hook feeds Ground a constant 1: ") + R), G1 && G1->R == 1.f && CompiledClean(R));
 	const int32 Before = A->GetExpressions().Num();
 	R = UHtsWeatherAssets::HookWeatherSurface(A, false, true, true);
 	const UMaterialExpressionConstant* A1 = GroundOf(CallOf(A, MP_BaseColor));
