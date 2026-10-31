@@ -129,6 +129,8 @@ for fp in examples:
     if p['type'] in ('rcc_girder', 'rcc_slab', 'steel_truss', 'masonry_arch'):     # 31 Oct: the road mesh stops at the bridge: the kit's asphalt is the road, flush with it (no 56 mm step at the joints)
         gaps = BH.drive_gaps(insts, lambda nm: pieces[nm]['cols'] if nm in pieces else [], d['length_m'], p.get('gradient', 0.0), (0.0,), tol=0.01)
         check('%s: the drive surface is the road profile (1 cm) over the whole deck, joints included' % tag, not gaps, (len(gaps), gaps[:2]))
+    zf = BH.coplanar_under_wear(insts, lambda nm: pieces[nm]['cols'] if nm in pieces else [], lambda nm: bpy.data.objects[nm].data)       # 31 Oct, Kosi in game: the abutment fill's top in the asphalt's plane flickered through it (stone patches)
+    check('%s: no visible top face in the asphalt plane (5 mm) under the asphalt: no z-fighting' % tag, not zf, (len(zf), zf[:3]))
     bed = -p['deck_top_above_bed_m']
     check('%s: nothing below the bed - 2.35 m (downstream cut-off 2.3 m, SP:48 Fig 8.15)' % tag, lo.z >= bed - 2.35 - 0.01, (round(lo.z, 3), bed))
     L = d['length_m']; th = math.atan(p.get('gradient', 0.0))

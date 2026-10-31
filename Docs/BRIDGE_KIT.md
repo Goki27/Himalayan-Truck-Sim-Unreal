@@ -251,7 +251,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 715 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
+**`check_bridge_kit.py`, 725 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -267,7 +267,7 @@ The full piece table is in section 9.
   - jhula cable sag = span x ratio (3 cm) and the suspender count.
 - **Golden lists:** unchanged (1 cm).
 
-**`break_bridge_kit.py`, 42 tests:**
+**`break_bridge_kit.py`, 45 tests:**
 - **Refused or caught:**
   - missing textures (nothing written);
   - 12 hostile parameter files through the driver (all `ValueError`);
@@ -494,6 +494,17 @@ Per bridge: `claude_temp/bridges/ue/hulls_per_bridge.tsv`. The largest share is 
 - **Totals:** 67 / 715 / 42 / 58.
 - **Not done:** a graded arch (level ring, deck and spandrels on the grade) would need per-span crown heights. It is open if a real graded arch needs it.
 
+**Kosi in game: asphalt z-fighting over the abutments (31 Oct, look19 frame `t19_kosi_bridge.png`):**
+- **Seen:** stone paving patches at both ends of the asphalt and mottled asphalt in the game frames.
+- **Cause:** the abutment fill (`SM_HTS_Br_MasonryBlock_2x2_1m`) had its top at road level, the same plane as the asphalt tile top (`DeckWear`, -0.056..0). Two coplanar faces flicker.
+- **Fix (piece only):** the block hangs one wearing coat lower (-1.056..-0.056 m), like the RCC deck slab under its asphalt. Instance transforms are unchanged, so the golden lists and the C++ mirror stay as they are; the level takes the new mesh on re-import, without a rebuild.
+- **Tests:**
+  - kit: no up-facing face of another piece in an asphalt tile's top plane (5 mm) inside its footprint, unless buried in a hull (`bridge_hulls.coplanar_under_wear`). Red first on the 3 arches (Kosi 224 faces), green after;
+  - break: the fill raised back into the asphalt plane is caught (224 faces); spandrel tops at road level under the parapets are hidden, not reported.
+- **Totals:** 67 / 725 / 45 / 58.
+- **Not the kit (look19 frames, reported to road):** the kit renders one 7 m carriageway between two masonry parapets. The grey road deck with plain barriers beside it, the light strip down the asphalt's centre line, the exposed 10 m abutment end face (the approach fill does not reach the deck) and the red-brown sloped face at the near end (road ribbon skirt colour, also on the hairpins) are not kit pieces. Placed instances (look19 `bridge_instances.json`) are centred on the road's centre line (parapets at +-3.95 m).
+- **Deck height in the corridor:** the level uses the corridor's height above the bed (10.13 m in look19, 11.11 m planned), not the file's 5.9 m. The rise then reaches SP:13 span/4 = 7.7 m. The file keeps 5.9 m as the golden reference.
+
 ## 9. Source table (generated from `bridge_params.DIMS`)
 
 Tags:
@@ -675,7 +686,7 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | SM_HTS_Br_JhulaAnchor | jhula | 2 / 3 / 1.5 | 216 | - | cable anchorage block (concrete + masonry, S18), 2.0 x 3.0 x 1.5 m; origin top front centre |
 | SM_HTS_Br_JhulaTower_H10 | jhula | 1.72 / 3.4 / 11.18 | 1420 | - | masonry portal tower (Kumaon type, photo B01): whitewashed pylon with an arched gateway over the walkway, cable saddles on top; 10 m high, 3.2 m wide (photo, design); origin = walkway level at the tower centre; scale Z 0.8-1.25 |
 | SM_HTS_Br_JhulaTower_H6 | jhula | 1.4 / 3.4 / 7.18 | 956 | - | masonry portal tower (Kumaon type, photo B01): whitewashed pylon with an arched gateway over the walkway, cable saddles on top; 6 m high, 3.2 m wide (photo, design); origin = walkway level at the tower centre; scale Z 0.8-1.25 |
-| SM_HTS_Br_MasonryBlock_2x2_1m | stack | 2 / 2 / 1 | 128 | z | masonry block 2 x 2 m in plan, 1 m module: abutment and approach mass of arch bridges; origin top centre-start (x 0..2) |
+| SM_HTS_Br_MasonryBlock_2x2_1m | stack | 2 / 2 / 1 | 128 | z | masonry block 2 x 2 m in plan, 1 m module: abutment and approach mass of arch bridges; origin = road level at centre-start (x 0..2), the block hangs one wearing coat below it |
 | SM_HTS_Br_MasonryParapet_L2 | edge | 2 / 0.57 / 1.4 | 248 | - | masonry parapet 2 m (0.45 m thick, SP:13 cl.13.5.1) with a 0.15 m coping (IRC:40 cl.403.15) and a string course at road level; origin at the deck edge |
 | SM_HTS_Br_MasonryWingCap_0p5 | stack | 0.5 / 0.6 / 0.333 | 20 | - | wing wall cap: wedge 0.5 m long rising 1 in 1.5 toward the abutment (the embankment slope), 0.60 m thick; sits on the wing column top; origin = the column top at its near (high) edge, x = 0; it covers x -0.5..0 |
 | SM_HTS_Br_MasonryWingCol_0p5_1m | stack | 0.5 / 0.6 / 1 | 20 | z | wing wall column 0.5 m along -X, 0.60 m thick, 1 m module; origin top front centre; the generators stack one column per 0.5 m of the wing (length 1.5 x height, top on the 1:1.5 embankment + 0.1 m: IRC:SP:13-2004 cl.13.5.9, IRC:78 cl.710.6.6), splayed 45 deg |

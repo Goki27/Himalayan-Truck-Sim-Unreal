@@ -127,5 +127,19 @@ flat = [tuple(c[:6]) for c in ramp['cols']]
 check('piece check catches a flat box hull over the 0.45 m ramp', BH.piece_top_gaps(ramp['me'], flat) and not BH.piece_top_gaps(ramp['me'], ramp['cols']))
 check('drive check: a wheel under a NaN gradient finds nothing, not a crash', isinstance(BH.drive_gaps(hts_gn.instances_of(ob), cols, d['length_m'], float('nan'), (0.0,)), list))
 
+# 9 z-fighting (31 Oct, Kosi in game): the masonry fill's top back in the asphalt plane must be caught; under a parapet it is hidden, not reported
+mesh_of = lambda nm: bpy.data.objects[nm].data
+ok = K.assemble(json.load(open(os.path.join(BP.DATA, 'kosi_357309432.json'), encoding='utf-8')), 'BR_zf')
+check('z-fight check passes the Kosi arch as built', not BH.coplanar_under_wear(hts_gn.instances_of(ok), cols, mesh_of))
+blk = bpy.data.objects['SM_HTS_Br_MasonryBlock_2x2_1m_Old'].data; wc = BP.V('gen.wearing_coat_m')
+for v in blk.vertices: v.co.z += wc
+blk.update(); ok.update_tag()
+zf = BH.coplanar_under_wear(hts_gn.instances_of(ok), cols, mesh_of)
+check('z-fight check catches the abutment fill raised into the asphalt plane', len(zf) > 50 and all('MasonryBlock' in z[0] for z in zf), (len(zf), zf[:1]))
+for v in blk.vertices: v.co.z -= wc
+blk.update()
+spd = [nm for nm, M in hts_gn.instances_of(ok) if 'Spandrel' in nm]
+check('z-fight check: spandrel tops at road level under the parapets are hidden, not reported', spd and not [z for z in zf if 'Spandrel' in z[0]], len(spd))
+
 print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
 sys.exit(0 if all(R) else 1)

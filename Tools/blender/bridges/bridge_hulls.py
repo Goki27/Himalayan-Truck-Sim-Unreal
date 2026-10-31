@@ -85,3 +85,29 @@ def drive_gaps(insts, cols_of, length, gradient, lines, step=1.0, margin=0.5, ab
             hz = None if best is None else o.z - best
             if hz is None or abs(hz - zr) > tol: bad.append((round(s, 2), round(y, 2), round(zr, 3), hz if hz is None else round(hz, 3)))
     return bad
+
+
+def coplanar_under_wear(insts, cols_of, mesh_of, eps=0.005):
+    """Up-facing faces of other pieces lying in an asphalt tile's top plane (within eps) inside its footprint, and not buried in another
+    piece's hull (e.g. under a parapet): those z-fight with the asphalt (31 Oct, Kosi in game: stone patches through it). [(piece, x, y)]"""
+    wear = [M.inverted() for nm, M in insts if 'DeckWear' in nm]
+    if not wear: return []
+    solids = [(M.inverted(), c) for nm, M in insts if 'DeckWear' not in nm for c in cols_of(nm)]
+    def buried(p):
+        for Mi, c in solids:
+            q = Mi @ p
+            if c[0] < q.x < c[1] and c[2] < q.y < c[3] and c[4] < q.z + 0.01 < c[5]: return True
+        return False
+    out = []
+    for nm, M in insts:
+        if 'DeckWear' in nm: continue
+        N3 = M.to_3x3().inverted().transposed()
+        for f in mesh_of(nm).polygons:
+            if (N3 @ f.normal).normalized().z < 0.99: continue
+            p = M @ f.center
+            for Wi in wear:
+                q = Wi @ p
+                if 0.0 <= q.x <= 2.0 and -1.0 <= q.y <= 1.0 and abs(q.z) < eps:
+                    if not buried(p): out.append((nm, round(p.x, 2), round(p.y, 2)))
+                    break
+    return out

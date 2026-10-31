@@ -267,10 +267,11 @@ def masonry_parapet(fin, tint):
     p.col(0, 2, -t, 0.0, -0.30, h); return p
 
 
-@piece('stack', 'masonry block 2 x 2 m in plan, 1 m module: abutment and approach mass of arch bridges; origin top centre-start (x 0..2)', free_scale=('z',))
+@piece('stack', 'masonry block 2 x 2 m in plan, 1 m module: abutment and approach mass of arch bridges; origin = road level at centre-start (x 0..2), the block hangs one wearing coat below it', free_scale=('z',))
 def masonry_block(fin, tint):
-    p = _new('SM_HTS_Br_MasonryBlock_2x2_1m', fin, [('x', 0.0), ('x', 2.0), ('y', -1.0), ('y', 1.0), ('z', -1.0), ('z', 0.0)])
-    p.box(0, 2, -1, 1, -1.0, 0.0, 'stone', aged('stone_k', fin)); p.col(0, 2, -1, 1, -1.0, 0.0); return p
+    # top under the asphalt tile (DeckWear -WC..0), as the RCC deck slab: at z = 0 both top faces z-fought (31 Oct, Kosi in game: stone patches through the asphalt)
+    p = _new('SM_HTS_Br_MasonryBlock_2x2_1m', fin, [('x', 0.0), ('x', 2.0), ('y', -1.0), ('y', 1.0), ('z', -1.0 - WC), ('z', -WC)])
+    p.box(0, 2, -1, 1, -1.0 - WC, -WC, 'stone', aged('stone_k', fin)); p.col(0, 2, -1, 1, -1.0 - WC, -WC); return p
 
 
 @piece('stack', 'masonry arch pier with pointed cutwaters, 1 m module, 2.0 m thick along X, 10 m across with 1.5 m cutwaters; origin top centre; X and Y scale to the bridge (risk: stretched texture on narrow decks)', free_scale=('x', 'y', 'z'))
