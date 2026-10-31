@@ -121,6 +121,7 @@ Test_GraphV2.cpp, 24 tests. The synthetic ones (GraphV2_*) build small graph v2 
   - Manoeuvre_AnOverhangingStartIsNoPlanUnlessTheBreakerAllowsIt: of 26 overhanging offsets on a 14 m bend, the breaker backs out from 9. The rest swing out more than the allowance while backing, and on a straight it never works.
   - Manoeuvre_ABreakerReverseMayBackAwayFromAVehicleItAlreadyTouchesTheGapOf.
   - Corridor_TheEntryRuleKeepsASecondHeavyOffTheHairpin0Road.
+  - Corridor_TheEntryRuleHoldsAgainstThePlayerOnTheHairpin0Road (head, 31 Oct): with the player's truck on that stretch, standing and then driving, no bus is spawned on it facing him (0 of 34 places), and a bus planned in from the far junction is held there for 90 s and never enters. It passed on the first run; switching the entry reservation off makes all four of its checks fail.
 - **Found by the suite and fixed on the way:**
   - The breaker overrode the player's back-up hint. Scenario32 now passes again; breaker meetings skip a pending player hint.
   - With every timeout at 0, the breaker re-planned every step (MeetingRobust_AbsurdParameters took 52 s). It now re-plans at most every 2 s, and the reverse search is 400 m instead of 1,500 m.

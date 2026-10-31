@@ -999,3 +999,87 @@ HTS_TEST(Corridor_TheEntryRuleKeepsASecondHeavyOffTheHairpin0Road)
 	HTS_CHECK(Tried > 20);
 	HTS_CHECK_MSG(Refused == Tried, Show(Refused) + " of " + Show(Tried) + " refused");
 }
+
+HTS_TEST(Corridor_TheEntryRuleHoldsAgainstThePlayerOnTheHairpin0Road)
+{
+	// head 31 Oct: an AI heavy vehicle never enters a no-passing stretch the player's truck occupies coming the other way. Hairpin 0's road (3.75 m, no
+	// passing place for 1.4 km): the player's truck on it, standing and then driving; a bus spawned on it facing him is refused anywhere ahead of him, and
+	// a bus coming in from the next road beyond the end he drives to, with a plan into his road, waits at the junction the whole time
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	const std::vector<RouteHairpin> Hps = ReadHairpins(CorridorDir() + "/hairpins.csv");
+	HTS_REQUIRE(!Hps.empty());
+	Network Net;
+	FaultList NF;
+	NetworkOptions NO;
+	NO.Places.VergeUsableMax = 0.0;
+	Net.Build(C.G, NO, NF);
+	RoadLocator Loc;
+	Loc.Build(Net);
+	RoadLocation L;
+	GV_REQUIRE_MSG(Loc.Locate(Vec2(Hps[0].X - C.Frame.OffX, -Hps[0].Y - C.Frame.OffY), Hps[0].Z, -1, L), "hairpin 0 not on the network");
+	const Road& R = Net.RoadOf(L.Road);
+	WorldParams Wp;
+	Wp.bAllVisible = true;
+	TrafficWorld W;
+	W.Init(Net, Wp);
+	int Bus = -1, Pers = 0;
+	for (size_t I = 0; I < W.Types.size(); ++I)
+		if (W.Types[I].Name == "Hill bus" && Bus < 0) Bus = static_cast<int>(I);
+	for (size_t I = 0; I < W.Personalities.size(); ++I) if (W.Personalities[I].Name == "Normal") Pers = static_cast<int>(I);
+	HTS_REQUIRE(Bus >= 0);
+	// the player's Tahr-sized truck (D80 box): driving +s towards the road's end 1
+	Body P;
+	P.Road = L.Road;
+	P.S = L.S;
+	P.D = 0.0;
+	P.Dir = 1;
+	P.HalfLen = 4.8;
+	P.HalfWidth = 1.4;
+	P.bIsPlayer = true;
+	P.AgentId = -1;
+	W.SetPlayer(P);
+	// 1. spawns facing him on his road: refused everywhere ahead of him
+	int Tried = 0, Refused = 0;
+	for (double S = L.S + 20.0; S < R.Length() - 10.0; S += 25.0)
+	{
+		++Tried;
+		Refused += W.Spawn(L.Road, -1, S, Bus, Pers, 6.0) < 0 ? 1 : 0;
+	}
+	HTS_CHECK(Tried > 20);
+	HTS_CHECK_MSG(Refused == Tried, Show(Refused) + " of " + Show(Tried) + " refused");
+	// 2. a bus on the next road beyond end 1, planned into his road towards him
+	int Into = -1, From = -1, FromDir = 0;
+	double FromS = 0.0;
+	for (int K : Net.ConnectorsFrom(L.Road, 1))
+	{
+		const NetConnector& Out = Net.Connector(K);
+		const Road& R2 = Net.RoadOf(Out.ToRoad);
+		if (R2.Length() < 60.0) continue;
+		const int Dir2 = Out.ToEnd == 0 ? -1 : 1; // towards the junction
+		for (int Kb : Net.ConnectorsFrom(Out.ToRoad, Network::ExitEnd(Dir2)))
+			if (Net.Connector(Kb).ToRoad == L.Road && Net.Connector(Kb).ToEnd == 1) { Into = Kb; From = Out.ToRoad; FromDir = Dir2; FromS = Out.ToEnd == 0 ? 45.0 : R2.Length() - 45.0; }
+		if (Into >= 0) break;
+	}
+	GV_REQUIRE_MSG(Into >= 0, "no road beyond end 1 with a way back in");
+	const int Id = W.Spawn(From, FromDir, FromS, Bus, Pers, 6.0, 0, std::vector<int>{ Into });
+	HTS_REQUIRE(Id > 0);
+	bool bHeld = false, bEntered = false;
+	for (int Step = 0; Step < 1800; ++Step) // 90 s: 30 s standing, then 60 s driving at 3 m/s towards the junction
+	{
+		if (Step >= 600)
+		{
+			P.S = Min(P.S + 3.0 * 0.05, R.Length() - 40.0);
+			P.VAlong = 3.0;
+			W.SetPlayer(P);
+		}
+		W.Step(0.05);
+		const WorldVehicle* V = W.Find(Id);
+		HTS_REQUIRE(V != nullptr);
+		bEntered |= V->Brain.RoadId == L.Road;
+		bHeld |= V->bEntryHeld;
+	}
+	HTS_CHECK_MSG(!bEntered, "the bus drove onto the player's no-passing stretch");
+	HTS_CHECK_MSG(bHeld, "the bus was never held at the junction");
+	HTS_CHECK(W.Stats().Contacts == 0);
+}
