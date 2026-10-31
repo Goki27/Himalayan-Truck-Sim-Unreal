@@ -230,8 +230,8 @@ print('master built:', m.get_path_name())
 SETS = dict(
     NH=dict(Asphalt='asphalt_02', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
     SH=dict(Asphalt='asphalt_02', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
-    MDR=dict(Asphalt='road_damaged', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
-    ODR=dict(Asphalt='road_damaged_2', Worn='road_damaged', Dirt='gravel_road', Stone='ganges_river_pebbles'),
+    MDR=dict(Asphalt='asphalt_02', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
+    ODR=dict(Asphalt='asphalt_02', Worn='road_damaged', Dirt='gravel_road', Stone='ganges_river_pebbles'),
     VIL=dict(Asphalt='road_damaged', Worn='road_damaged_2', Dirt='brick_gravel', Stone='ganges_river_pebbles'),
     TRK=dict(Asphalt='gravel_road', Worn='river_small_rocks', Dirt='river_small_rocks', Stone='dry_river_pebbles'),
     JUNCTION=dict(Asphalt='asphalt_02', Worn='road_damaged_2', Dirt='gravel_road', Stone='dry_river_pebbles'),
