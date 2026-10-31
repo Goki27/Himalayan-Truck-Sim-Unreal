@@ -122,11 +122,17 @@ bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 	if (!ExposeDataTextures(M, Converted, OutError)) return false;
 	TArray<UPackage*> Save;
 	if (Converted > 0) Save.Add(M->GetOutermost());
+	bool bSeasonOnParent = true;
 	// every value must be a parameter of the parent: a renamed graph is caught here, not seen later as a grey landscape
 	for (const FParam& Pm : Params())
 	{
 		float Def = 0.f;
-		if (!M->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(FName(Pm.Name)), Def)) { OutError = FString::Printf(TEXT("%s has no scalar parameter %s"), ParentPath, Pm.Name); return false; }
+		if (!M->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(FName(Pm.Name)), Def))
+		{
+			// G9: the Season parameter reaches the shared parent only with the regenerate the head deferred (after the Kumaon restore + trial); until then it is noted, not fatal
+			if (FCString::Strcmp(Pm.Name, TEXT("Season")) == 0) { bSeasonOnParent = false; OutReport += FString::Printf(TEXT("  Season: the parent has no such parameter yet (the regenerate is deferred): the instance's value is not set\n")); continue; }
+			OutError = FString::Printf(TEXT("%s has no scalar parameter %s"), ParentPath, Pm.Name); return false;
+		}
 	}
 	// "no data" textures: zero in every channel (no cover, no road distance, no farmland, built-up or bare), made with the sRGB / compression / VT settings of the texture they
 	// replace, so the parameter's sampler type accepts them (the engine's Black is sRGB colour: on these linear parameters the instance failed to compile and the corridor
@@ -169,6 +175,7 @@ bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 	OutReport = FString::Printf(TEXT("parent %s (%d data samples made parameters now)\n"), ParentPath, Converted);
 	for (const FParam& Pm : Params())
 	{
+		if (!bSeasonOnParent && FCString::Strcmp(Pm.Name, TEXT("Season")) == 0) continue;
 		MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(Pm.Name)), static_cast<float>(Pm.Value));
 		OutReport += FString::Printf(TEXT("  %s = %g  (%s)\n"), Pm.Name, Pm.Value, Pm.Source);
 	}
@@ -187,7 +194,7 @@ bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 	}
 	// the ground's albedo: measured from the texture sources, the tints set to sourced values (the open ground read near white under overcast light, sky 31 Oct)
 	if (!SetAlbedo(M, MI, OutReport, OutError)) return false;
-	MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("Season"))), float(GSeason));      // G6: the season the sim renders (the parent carries the parameter unconnected until the switch exists)
+	if (bSeasonOnParent) MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("Season"))), float(GSeason));      // G6: the season the sim renders (the parent carries the parameter unconnected until the switch exists)
 	MI->PostEditChange();
 	MI->MarkPackageDirty();
 	if (bNew) FAssetRegistryModule::AssetCreated(MI);
