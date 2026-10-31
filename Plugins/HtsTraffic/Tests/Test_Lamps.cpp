@@ -230,15 +230,18 @@ HTS_TEST(Lamps_TheMainBeamIsR112ClassB)
 
 HTS_TEST(Lamps_TheProfileTextureIsTheBeamTheGpuSees)
 {
-	// the light points straight down with its up axis along the nose (UHtsVehicleLampsComponent): read back through the shader's own lookup,
-	// the texture times the returned peak is the beam, in front, to the sides and around the cut-off
-	const double Forward[3] = { 0.0, 0.0, -1.0 }, Up[3] = { 1.0, 0.0, 0.0 };
+	// the light's axis AxisDown under the nose, its up axis in the vertical plane (straight down = the point light of 27 Oct; ProfileAxisDownDeg =
+	// the spot UHtsVehicleLampsComponent draws since 31 Oct): read back through the shader's own lookup, the texture times the returned peak is
+	// the beam, in front, to the sides and around the cut-off
+	for (const double AxisDown : { 90.0, ProfileAxisDownDeg })
 	for (const bool bMain : { false, true })
 	{
+		const double P = AxisDown * Pi / 180.0;
+		const double Forward[3] = { std::cos(P), 0.0, -std::sin(P) }, Up[3] = { std::sin(P), 0.0, std::cos(P) };
 		std::vector<float> Tex(static_cast<size_t>(ProfileSize) * ProfileSize, -1.0f);
-		const double Peak = BeamProfile(bMain, 1.0, Tex.data());
+		const double Peak = BeamProfile(bMain, 1.0, AxisDown, Tex.data());
 		const double Nominal = bMain ? MainBeam().Candela : DippedBeam(1.19).Candela;
-		HTS_CHECK_NEAR(Peak, Nominal, Nominal * 0.02);
+		HTS_CHECK_NEAR(Peak, Nominal, Nominal * 0.05);   // the dipped peak is one node of the UMTRI table; the texels sample within 0.2 deg of it
 		float Lo = 1e9f, Hi = -1e9f;
 		for (const float X : Tex) { Lo = std::min(Lo, X); Hi = std::max(Hi, X); }
 		HTS_CHECK(Lo >= 0.0f && Hi <= 1.0f + 1e-6f && Hi > 0.95f);
@@ -262,7 +265,7 @@ HTS_TEST(Lamps_TheProfileTextureIsTheBeamTheGpuSees)
 			HTS_CHECK(ShaderLookup(Tex, Below, Forward, Up) > 10.0 * ShaderLookup(Tex, Above, Forward, Up));
 		}
 	}
-	HTS_CHECK(BeamProfile(false, 1.0, nullptr) == 0.0);
+	HTS_CHECK(BeamProfile(false, 1.0, 90.0, nullptr) == 0.0);
 }
 
 HTS_TEST(Lamps_TheLensGlowsAsSeenFromTheSide)
@@ -338,22 +341,6 @@ HTS_TEST(Lamps_TheNearRoadIsNotAsBrightAsTheReach)
 	HTS_CHECK_MSG(Lux10 >= 1.5 && Lux10 <= 6.0, "road 10 m ahead, one lamp: " + std::to_string(Lux10) + " lx");
 	// the whole beam stays inside the 24 V truck H4 low beam flux (OSRAM data sheet: 1,200 lm)
 	HTS_CHECK_MSG(BeamLumens(false, 1.0) >= 250.0 && BeamLumens(false, 1.0) <= 1200.0, "dipped beam " + std::to_string(BeamLumens(false, 1.0)) + " lm");
-}
-
-HTS_TEST(Lamps_TheDrawnBeamKeepsToTheLampsFlux)
-{
-	// the round spots that draw one lamp (the wide ones are drawn once for both lamps at twice the intensity, so one lamp's share is the sum) give
-	// no more light than the 24 V truck H4 low beam (OSRAM data sheet: 1,200 lm; R37 12 V: 1,000 lm) and follow the near-road fall-off of the shape they stand for
-	BeamSpot S[MaxBeamSpots];
-	const int N = HeadlampSpots(false, DippedBeam(1.19).AimDownDeg, S);
-	const double Lm = SpotsLumens(S, N);
-	HTS_CHECK_MSG(Lm >= 400.0 && Lm <= 1200.0, "drawn dipped beam, one lamp: " + std::to_string(Lm) + " lm");
-	double Peak = 0.0;
-	for (double E = -4.0; E <= 1.0; E += 0.1) for (double H = -10.0; H <= 10.0; H += 0.25) Peak = std::max(Peak, SpotsCandela(S, N, E, H));
-	const double C = DippedBeam(1.19).AimDownDeg;
-	for (const double H : { -1.5, 0.0, 3.5 })
-		HTS_CHECK_MSG(SpotsCandela(S, N, -C - 6.0, H) <= 0.45 * Peak, "drawn beam 6 deg under the line, heading " + std::to_string(H) + ": " + std::to_string(SpotsCandela(S, N, -C - 6.0, H)) + " cd of " + std::to_string(Peak));
-	HTS_CHECK(SpotsLumens(nullptr, 3) == 0.0 && SpotsLumens(S, 0) == 0.0);
 }
 
 HTS_TEST(Lamps_SignalLampsAreInTheirBands)
@@ -464,57 +451,14 @@ HTS_TEST(Debug_TheBeamsInNumbers)
 	}
 }
 
-HTS_TEST(Lamps_TheSpotBeamsLightTheRoadSanely)
-{
-	// the guard after the white-out of 27 Oct (qa4_hud_night_rain): a dipped lamp lights the road 10 m ahead with about 20-50 lux, never more
-	// than 100 lux anywhere on the road, little beyond 50 m; the cone's top edge stays near the horizon
-	const SpotBeam M = MainSpot();
-	for (const double H : { 1.19, 0.87, 0.6 })                      // the Yak's and the Markhor's lamp heights, and a low one
-	{
-		const SpotBeam D = DippedSpot(H);
-		const double At10 = RoadLux(D, H, 10.0);
-		HTS_CHECK_MSG(At10 >= 20.0 && At10 <= 50.0, "road lux at 10 m " + std::to_string(At10));
-		double Max = 0.0;
-		for (double A = 1.0; A <= 120.0; A += 0.25) Max = std::max(Max, RoadLux(D, H, A));
-		HTS_CHECK_MSG(Max <= 100.0, "road lux max " + std::to_string(Max));
-		HTS_CHECK(RoadLux(D, H, 50.0) < 1.0);
-		HTS_CHECK(D.OuterHalfDeg - D.PitchDownDeg <= 1.5);          // the top edge
-		HTS_CHECK_MSG(SpotCandelaAt(D, D.PitchDownDeg) <= 1750.0, "toward the horizon " + std::to_string(SpotCandelaAt(D, D.PitchDownDeg))); // R112 BL
-		HTS_CHECK(D.InnerHalfDeg < D.OuterHalfDeg && D.Candela <= 40000.0);
-		HTS_CHECK(D.RangeM >= 40.0 && D.RangeM <= 150.0 && M.RangeM > D.RangeM);
-	}
-	HTS_CHECK(DippedSpot(std::numeric_limits<double>::quiet_NaN()).Candela > 0.0); // no height: a sane beam all the same
-	const SpotBeam D = DippedSpot(1.19);
-	// main: R112 class B on the horizon
-	HTS_CHECK(M.Candela >= 40500.0 && M.Candela <= 215000.0 && M.PitchDownDeg == 0.0);
-	HTS_CHECK(SpotCandelaAt(M, 2.5) >= 20300.0 && SpotCandelaAt(M, 5.0) >= 5100.0);
-	HTS_CHECK(M.RangeM > D.RangeM);
-	// hostile input
-	HTS_CHECK(RoadLux(D, std::numeric_limits<double>::quiet_NaN(), 10.0) == 0.0);
-	HTS_CHECK(RoadLux(D, 1.2, -5.0) == 0.0 && RoadLux(D, 0.0, 10.0) == 0.0);
-	HTS_CHECK(SpotCandelaAt(D, std::numeric_limits<double>::quiet_NaN()) == 0.0);
-}
-
 HTS_TEST(Lamps_LensesGlowInASaneRange)
 {
 	// a lens disc is drawn at most MaxLensNits (a few hundred cd/m2), whatever its lamp
 	HTS_CHECK(MaxLensNits <= 1000.0);
-	HTS_CHECK(LensNits(DippedSpot(1.19).Candela) <= MaxLensNits && LensNits(MainSpot().Candela) <= MaxLensNits);
+	HTS_CHECK(LensNits(DippedBeam(1.19).Candela) <= MaxLensNits && LensNits(MainBeam().Candela) <= MaxLensNits);
 	const double Tail = LensNits(SignalLampOf(SignalLampKind::Position).Candela), Stop = LensNits(SignalLampOf(SignalLampKind::Stop).Candela);
 	HTS_CHECK(Tail > 10.0 && Stop > 2.0 * Tail);                    // a stop lamp still shows brighter than a tail lamp
 	HTS_CHECK(LensNits(-5.0) == 0.0 && LensNits(std::numeric_limits<double>::quiet_NaN()) == 0.0);
-}
-
-HTS_TEST(Debug_TheSpotsInNumbers)
-{
-	if (HtsTest::Setting("lamps").empty()) return;
-	for (const double H : { 1.19, 0.87 })
-	{
-		const SpotBeam D = DippedSpot(H);
-		std::printf("lamp %.2f m up: %.0f cd, cone %.2f / %.2f deg, pitched %.2f down; toward the horizon %.0f cd; road lux:", H, D.Candela, D.OuterHalfDeg, D.InnerHalfDeg, D.PitchDownDeg, SpotCandelaAt(D, D.PitchDownDeg));
-		for (const double A : { 5.0, 7.5, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0 }) std::printf(" %.0f m %.1f", A, RoadLux(D, H, A));
-		std::printf("\n");
-	}
 }
 
 HTS_TEST(Lamps_TailLampsBarelyLightTheRoad)
@@ -569,7 +513,7 @@ namespace
 {
 	/** R112 6.2.4 class B dipped beam, mirrored for left-hand traffic (Lamps_TheDippedBeamIsR112ClassBForLeftHandTraffic's list), for any
 	 *  intensity function I(up deg, right deg) with the cut-off 0.57 deg down (the photometric test's aim). Returns what fails. */
-	std::vector<std::string> R112DippedFails(const std::function<double(double, double)>& I, bool bDrawn = false)
+	std::vector<std::string> R112DippedFails(const std::function<double(double, double)>& I)
 	{
 		std::vector<std::string> Out;
 		auto Need = [&](bool bOk, const std::string& What, double V) { if (!bOk) Out.push_back(What + " " + std::to_string(static_cast<int>(V)) + " cd"); };
@@ -587,9 +531,8 @@ namespace
 		for (double Up = -1.72; Up <= -0.86; Up += 0.1) for (double R = -5.15; R <= 5.15; R += 0.5) ZoneIV = std::min(ZoneIV, I(Up, R));
 		for (double Up = 0.0; Up <= 4.0; Up += 0.1) for (double R = -8.0; R <= 8.0; R += 0.25) if (Up >= 1.5 || R >= 0.0) ZoneIII = std::max(ZoneIII, I(Up, R));
 		Need(ZoneI < 2.0 * I(-0.86, -1.72), "zone I over twice 50L:", ZoneI);
-		if (!bDrawn) Need(ZoneIV >= 2500.0, "zone IV under 2500:", ZoneIV);
+		Need(ZoneIV >= 2500.0, "zone IV under 2500:", ZoneIV);
 		Need(ZoneIII <= 625.0, "zone III over 625:", ZoneIII);
-		if (bDrawn) { Need(ZoneIV >= 1000.0, "zone IV (drawn: 1000) under", ZoneIV); return Out; } // the drawn beam (round spots): zone IV not flat (1,000 cd, not 2,500), no sign light above the cut-off (see HeadlampSpots)
 		Need(I(4.0, -8.0) + I(4.0, 0.0) + I(4.0, 8.0) >= 190.0, "points 1-3 under 190:", I(4.0, -8.0) + I(4.0, 0.0) + I(4.0, 8.0));
 		Need(I(2.0, -4.0) + I(2.0, 0.0) + I(2.0, 4.0) >= 375.0, "points 4-6 under 375:", I(2.0, -4.0) + I(2.0, 0.0) + I(2.0, 4.0));
 		Need(I(0.0, 8.0) >= 65.0, "point 7 under 65:", I(0.0, 8.0));
@@ -599,8 +542,8 @@ namespace
 	/** India's own table: AIS-010 (Part 1) Rev.1:2010 Table 1, class B, left-hand traffic (the standard is "based on ECE R112 Revision 1 Amendment 4
 	 *  ... certain changes were necessary in the Indian context", foreword 0.3-0.4). Lux on the screen at 25 m, times 625 = cd. Its maxima are stricter
 	 *  than the later R112 cd table (B50R 0.4 lx = 250 cd, 75R 12 lx = 7,500 cd, 50R 15 lx = 9,375 cd, zone III 0.7 lx = 437.5 cd); its minima are lower
-	 *  (R112's stay as the test above). Zone IV 3 lx = 1,875 cd is the one the round spots miss (bDrawn: 1,000). */
-	std::vector<std::string> Ais010Fails(const std::function<double(double, double)>& I, bool bDrawn = false)
+	 *  (R112's stay as the test above). Zone IV 3 lx = 1,875 cd (the one the round spots before 31 Oct missed: 1,000). */
+	std::vector<std::string> Ais010Fails(const std::function<double(double, double)>& I)
 	{
 		std::vector<std::string> Out;
 		auto Need = [&](bool bOk, const std::string& What, double V) { if (!bOk) Out.push_back("AIS-010 " + What + " " + std::to_string(static_cast<int>(V)) + " cd"); };
@@ -615,7 +558,7 @@ namespace
 		for (double Up = 0.0; Up <= 4.0; Up += 0.1) for (double R = -8.0; R <= 8.0; R += 0.25) if (Up >= 1.5 || R >= 0.0) ZoneIII = std::max(ZoneIII, I(Up, R));
 		for (double Up = -1.72; Up <= -0.86; Up += 0.1) for (double R = -5.15; R <= 5.15; R += 0.5) ZoneIV = std::min(ZoneIV, I(Up, R));
 		Need(ZoneIII <= 0.7 * 625.0, "zone III over 437:", ZoneIII);
-		Need(ZoneIV >= (bDrawn ? 1000.0 : 3.0 * 625.0), "zone IV under:", ZoneIV);
+		Need(ZoneIV >= 3.0 * 625.0, "zone IV under:", ZoneIV);
 		return Out;
 	}
 	std::string Joined(const std::vector<std::string>& V) { std::string S; for (const std::string& X : V) S += X + "; "; return S; }
@@ -623,105 +566,15 @@ namespace
 
 HTS_TEST(Lamps_TheDippedBeamMeetsIndiasAis010TableForLeftHandTraffic)
 {
-	// the producer, 30 Oct: "we are building for India". The shape (the profile / IES source) and the drawn spots against AIS-010 Part 1 Table 1
+	// the producer, 30 Oct: "we are building for India". The shape (the profile's source) against AIS-010 Part 1 Table 1; the profile as the GPU draws
+	// it: Lamps_TheProfiledBeamIsR112AndAis010AsTheGpuDrawsIt
 	const auto Shape = [](double Up, double Right) { return DippedBeam(1.19).Candela * DippedBeamShare(Up, Right, 0.57); };
 	const std::vector<std::string> F1 = Ais010Fails(Shape);
 	HTS_CHECK_MSG(F1.empty(), "shape: " + Joined(F1));
-	BeamSpot S[MaxBeamSpots];
-	const int N = HeadlampSpots(false, 0.57, S);
-	const auto Drawn = [&](double Up, double Right) { return SpotsCandela(S, N, Up, Right); };
-	const std::vector<std::string> F2 = Ais010Fails(Drawn, true);
-	HTS_CHECK_MSG(F2.empty(), "drawn: " + Joined(F2));
-}
-
-HTS_TEST(Lamps_TheSpotBeamIsR112ClassBForLeftHandTraffic)
-{
-	// the producer, 28 Oct: "the beam is a 1 m pencil" (one round cone pitched 5.7 deg down: +-6 deg of road). The beam the engine draws (a few
-	// round spots a lamp) against the same R112 class B points as the shape it stands for, and spread to the verges
-	BeamSpot S[MaxBeamSpots];
-	const int N = HeadlampSpots(false, 0.57, S);
-	HTS_REQUIRE(N >= 2 && N <= MaxBeamSpots);
-	const auto I = [&](double Up, double Right) { return SpotsCandela(S, N, Up, Right); };
-	const std::vector<std::string> Fails = R112DippedFails(I, true); // the drawn beam: zone IV 1,000 cd, no sign light (HeadlampSpots)
-	HTS_CHECK_MSG(Fails.empty(), Joined(Fails));
-	// the spread: the verges 20 deg to each side of the near road (3 deg down: 23 m ahead of a lamp 1.2 m up) get light, the kerb side more
-	HTS_CHECK_MSG(I(-3.0, -20.0) >= 500.0 && I(-3.0, 20.0) >= 500.0, "20 deg aside " + std::to_string(I(-3.0, -20.0)) + " / " + std::to_string(I(-3.0, 20.0)) + " cd");
-	HTS_CHECK(I(-1.5, -10.0) > I(-1.5, 10.0));                      // left-hand traffic: the kerb (left) side reaches further
-	// the truck's own aim (1.19 m up, -1.75 %): the white-out guard of 27 Oct (at most 100 lux on the road from 5 m on), and light on the lane to
-	// 50 m and more
-	BeamSpot T[MaxBeamSpots];
-	const double H = 1.19;
-	const int NT = HeadlampSpots(false, DippedBeam(H).AimDownDeg, T);
-	double Max = 0.0;
-	for (double A = 5.0; A <= 120.0; A += 0.5) for (double Side = -8.0; Side <= 8.0; Side += 1.0) Max = std::max(Max, SpotsRoadLux(T, NT, H, A, Side)); // from 5 m: under the bumper is not seen from the cab
-	HTS_CHECK_MSG(Max <= 100.0, "road lux max " + std::to_string(Max));
-	HTS_CHECK_MSG(SpotsRoadLux(T, NT, H, 10.0, 0.0) >= 1.8 && SpotsRoadLux(T, NT, H, 10.0, 0.0) <= 4.5, "10 m ahead " + std::to_string(SpotsRoadLux(T, NT, H, 10.0, 0.0)) + " lux"); // 30 Oct: UMTRI-2003-37 window (1.8 .. 4.5 a lamp; the median lamp gives 2.6 at that angle); was 5 .. 14 (a design value); was at least 10 (22 drawn): the near road clipped to white
-	HTS_CHECK_MSG(SpotsRoadLux(T, NT, H, 15.0, -5.0) >= 0.5 && SpotsRoadLux(T, NT, H, 15.0, 5.0) >= 0.5, "the verges 5 m aside at 15 m");
-	HTS_CHECK_MSG(SpotsRoadLux(T, NT, H, 50.0, -1.0) >= 0.15, "the lane 50 m ahead " + std::to_string(SpotsRoadLux(T, NT, H, 50.0, -1.0)) + " lux");
-	// broken input
-	HTS_CHECK(SpotsCandela(nullptr, 3, 0.0, 0.0) == 0.0 && SpotsCandela(S, N, std::numeric_limits<double>::quiet_NaN(), 0.0) == 0.0);
-	HTS_CHECK(SpotsRoadLux(T, NT, 0.0, 10.0, 0.0) == 0.0 && SpotsRoadLux(T, NT, H, -3.0, 0.0) == 0.0);
-	HTS_CHECK(HeadlampSpots(false, std::numeric_limits<double>::quiet_NaN(), S) == N && std::isfinite(S[0].ElevDeg));
-}
-
-HTS_TEST(Lamps_TheMainSpotBeamIsR112ClassB)
-{
-	BeamSpot S[MaxBeamSpots];
-	const int N = HeadlampSpots(true, 1.0, S);
-	BeamSpot D[MaxBeamSpots];
-	const int ND = HeadlampSpots(false, 1.0, D);
-	HTS_REQUIRE(N == ND);
-	const auto I = [&](double Up, double Right) { return SpotsCandela(S, N, Up, Right); };
-	double Max = 0.0;
-	for (double Up = -10.0; Up <= 10.0; Up += 0.25) for (double R = -40.0; R <= 40.0; R += 0.5) Max = std::max(Max, I(Up, R));
-	HTS_CHECK(Max >= 40500.0 && Max <= 215000.0);                   // 6.3.3, 6.3.3.2
-	HTS_CHECK(I(0.0, 0.0) >= 0.8 * Max);                            // HV in the 80 % isolux
-	HTS_CHECK(I(0.0, 2.5) >= 20300.0 && I(0.0, -2.5) >= 20300.0);   // H-2.5
-	HTS_CHECK(I(0.0, 5.0) >= 5100.0 && I(0.0, -5.0) >= 5100.0);     // H-5
-	HTS_CHECK(2.0 * Max <= 430000.0);                               // R48 6.1.9.1
-	HTS_CHECK(I(-3.0, -20.0) >= SpotsCandela(D, ND, -3.0, -20.0));  // the dipped beam stays on (R48 6.2.7.2)
-	// reach: 1 lux on a target in the lane, well past 100 m (the dipped beam's hot spot is 140 m)
-	HTS_CHECK(I(0.0, 0.0) / (150.0 * 150.0) >= 1.0);
-}
-
-HTS_TEST(Lamps_TheTrafficBeamIsCheapAndDoesNotGlare)
-{
-	// the nearest traffic vehicles: two spots for both lamps (the reach and a wide pool): no glare toward oncoming eyes (B50R and zone III for
-	// the pair), light on the lane ahead and to the sides, the road under it never washed out (lamps 0.8 m up)
-	BeamSpot B[2];
-	HTS_REQUIRE(TrafficHeadlampSpots(false, 0.57, B) == 2);
-	const auto I = [&](double Up, double Right) { return SpotsCandela(B, 2, Up, Right); };
-	HTS_CHECK_MSG(I(0.57, 3.43) <= 2.0 * 350.0, "B50R " + std::to_string(I(0.57, 3.43)));
-	double ZoneIII = 0.0;
-	for (double Up = 0.0; Up <= 4.0; Up += 0.1) for (double R = -8.0; R <= 8.0; R += 0.25) if (Up >= 1.5 || R >= 0.0) ZoneIII = std::max(ZoneIII, I(Up, R));
-	HTS_CHECK_MSG(ZoneIII <= 2.0 * 625.0, "zone III " + std::to_string(ZoneIII));
-	HTS_CHECK(I(-0.86, -1.72) >= 2.0 * 9000.0 && I(-0.86, 0.0) >= 2.0 * 5100.0); // 50L (a design 9,000 a lamp), 50V
-	HTS_CHECK(I(-3.0, -12.0) >= 1000.0 && I(-3.0, 12.0) >= 1000.0); // some width
-	BeamSpot T[2];
-	TrafficHeadlampSpots(false, DippedBeam(0.8).AimDownDeg, T);
-	double Max = 0.0;
-	for (double A = 5.0; A <= 60.0; A += 0.5) for (double Side = -6.0; Side <= 6.0; Side += 1.0) Max = std::max(Max, SpotsRoadLux(T, 2, 0.8, A, Side));
-	HTS_CHECK_MSG(Max <= 100.0, "road lux max " + std::to_string(Max));
-	BeamSpot M[2];
-	TrafficHeadlampSpots(true, 0.57, M);
-	HTS_CHECK(M[0].Candela >= 2.0 * 40500.0 && M[0].Candela <= 2.0 * 215000.0 && M[0].RangeM > B[0].RangeM);
-	BeamSpot Nan[2];
-	TrafficHeadlampSpots(false, std::numeric_limits<double>::quiet_NaN(), Nan);
-	HTS_CHECK(std::isfinite(Nan[0].ElevDeg) && std::isfinite(Nan[1].ElevDeg));
 }
 
 namespace
 {
-	// the fit's parameters a spot: candela, outer half-angle, inner as a share of outer, top edge over the cut-off, heading
-	struct FitSpot { double Cd, Outer, InnerShare, Top, Heading; };
-	double Shortfall(double V, double Min) { return V >= Min ? 0.0 : (Min - V) / Min; }
-	double Excess(double V, double Max) { return V <= Max ? 0.0 : (V - Max) / Max; }
-	std::vector<BeamSpot> SpotsOf(const std::vector<FitSpot>& P, double C)
-	{
-		std::vector<BeamSpot> S;
-		for (const FitSpot& F : P) S.push_back(BeamSpot{ std::max(F.Cd, 0.0), F.Outer, F.Outer * std::clamp(F.InnerShare, 0.05, 0.98), -C + F.Top - F.Outer, F.Heading, 140.0 });
-		return S;
-	}
 	/** UMTRI-2003-37 Table 4, median cd of 20 European halogen low beams (12.8 V), rows 1 D .. 5 D below the axis; the left half is the oncoming side of a right-hand-traffic lamp (our right, +heading in left-hand traffic),
 	 *  the right half the kerb side (our left, -heading). Columns: left 45L .. 0 (23 values), right 0.5R .. 45R (22 values). Checked against the PDF (refs/UMTRI-2003-37.SOURCE.txt). */
 	struct UmtriRow { double DownDeg; double Left[23]; double Right[22]; };
@@ -748,149 +601,6 @@ namespace
 		}
 		return N ? Sum / N : 0.0;
 	}
-	/** All the light of a lamp's spots, lumen, on a coarse grid (the fit calls it thousands of times; SpotsLumens uses 0.1 x 0.25 deg). */
-	double CoarseLumens(const std::vector<BeamSpot>& S)
-	{
-		double Sum = 0.0;
-		for (double E = -45.0; E <= 20.0; E += 0.5)
-		{
-			const double W = std::cos(E * Pi / 180.0) * (0.5 * Pi / 180.0) * (1.0 * Pi / 180.0);
-			for (double H = -90.0; H < 90.0; H += 1.0) Sum += SpotsCandela(S.data(), static_cast<int>(S.size()), E, H) * W;
-		}
-		return Sum;
-	}
-	/** What Lamps_TheSpotBeamIsR112ClassBForLeftHandTraffic asks, as one number (0 = every check passes), with a small push toward less light. */
-	double BeamLoss(const std::vector<FitSpot>& P)
-	{
-		const std::vector<BeamSpot> S = SpotsOf(P, 0.57);
-		const auto I = [&](double Up, double R) { return SpotsCandela(S.data(), static_cast<int>(S.size()), Up, R); };
-		double L = 0.0;
-		// the maxima follow India's AIS-010 Table 1 (B50R 250, 75R 7,500, 50R 9,375, zone III 437 cd), tighter than R112's (350 / 10,600 / 13,200 / 625)
-		L += Excess(I(0.57, 3.43), 230.0) + Excess(I(1.0, -2.5), 1600.0) + Shortfall(I(-0.57, -1.15), 11000.0) + Excess(I(-0.57, 3.43), 7000.0);
-		L += Shortfall(I(-0.86, -1.72), 11000.0) + Excess(I(-0.86, 3.43), 8800.0) + Shortfall(I(-0.86, 0.0), 5600.0);
-		L += Shortfall(I(-1.72, -9.0), 1900.0) + Shortfall(I(-1.72, 9.0), 1900.0);
-		double ZoneI = 0.0, ZoneIV = 1e9, ZoneIII = 0.0;
-		for (double Up = -1.72; Up >= -4.0; Up -= 0.1) for (double R = -9.0; R <= 9.0; R += 0.5) ZoneI = std::max(ZoneI, I(Up, R));
-		for (double Up = -1.72; Up <= -0.86; Up += 0.1) for (double R = -5.15; R <= 5.15; R += 0.5) ZoneIV = std::min(ZoneIV, I(Up, R));
-		for (double Up = 0.0; Up <= 4.0; Up += 0.1) for (double R = -8.0; R <= 8.0; R += 0.25) if (Up >= 1.5 || R >= 0.0) ZoneIII = std::max(ZoneIII, I(Up, R));
-		L += Excess(ZoneI, 1.9 * I(-0.86, -1.72)) + Excess(ZoneIII, 410.0) + Shortfall(ZoneIV, 1100.0);
-		L += Shortfall(I(-3.0, -20.0), 600.0) + Shortfall(I(-3.0, 20.0), 600.0) + Shortfall(I(-1.5, -10.0), 0.9 * I(-1.5, 10.0));
-		L += 0.5 * UmtriError(I);   // 30 Oct: the real median low beam (UMTRI-2003-37): no hard-edged hot spot, no over-lit verges
-		L += 3.0 * Excess(CoarseLumens(S), 1000.0);   // a lamp cannot give more than its bulb (1,200 lm H4): the old table drew 1,666
-		const std::vector<BeamSpot> T = SpotsOf(P, DippedBeam(1.19).AimDownDeg);
-		const int NT = static_cast<int>(T.size());
-		double Max = 0.0;
-		for (double A = 5.0; A <= 60.0; A += 1.0) for (double Side = -8.0; Side <= 8.0; Side += 2.0) Max = std::max(Max, SpotsRoadLux(T.data(), NT, 1.19, A, Side));
-		L += Excess(Max, 90.0) + Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 10.0, 0.0), 1.8) + Excess(SpotsRoadLux(T.data(), NT, 1.19, 10.0, 0.0), 4.2);   // 30 Oct: UMTRI-based 10 m window (shape gives 2.6 lx a lamp)
-		for (const double Hd : { -1.5, 0.0, 3.5 }) L += Excess(I(-0.57 - 6.0, Hd), 7000.0);   // the near road (30 Oct): 6 deg under the line at most ~40 % of the peak
-		L += Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 15.0, -5.0), 0.6) + Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 15.0, 5.0), 0.6) + Shortfall(SpotsRoadLux(T.data(), NT, 1.19, 50.0, -1.0), 0.17);
-		double Cd = 0.0;
-		for (const FitSpot& F : P) Cd += std::max(F.Cd, 0.0) * F.Outer * F.Outer;
-		return L * 100.0 + Cd * 1e-9;
-	}
-}
-
-/** Fits the dipped beam's spots to the R112 class B points (left-hand traffic) by coordinate descent from HeadlampSpots' table; prints the table
- *  to put into HtsLamps.cpp. --filter Debug_FitTheBeamSpots --set fit=1. Only when asked for. */
-HTS_TEST(Debug_FitTheBeamSpots)
-{
-	if (HtsTest::Setting("fit").empty()) return;
-	std::vector<FitSpot> P = {
-		{ 17899.0, 3.56, 0.826, 0.75, -1.5 }, { 1659.0, 4.47, 0.879, 0.70, 3.5 }, { 2012.0, 4.55, 0.96, 1.00, -6.5 }, { 2012.0, 10.40, 0.931, 0.70, -15.0 },
-		{ 2012.0, 15.75, 0.978, 0.40, 12.5 }, { 1500.0, 8.0, 0.4, 0.5, 5.0 }, { 1500.0, 8.0, 0.4, 0.5, -5.0 }, { 800.0, 14.0, 0.4, 0.3, 0.0 },
-	};
-	{
-		const std::vector<BeamSpot> S0 = SpotsOf(P, 0.57);
-		const std::vector<BeamSpot> T0 = SpotsOf(P, DippedBeam(1.19).AimDownDeg);
-		const auto I0 = [&](double U, double R) { return SpotsCandela(S0.data(), static_cast<int>(S0.size()), U, R); };
-		double Mx = 0.0, MxA = 0.0;
-		for (double A = 5.0; A <= 60.0; A += 1.0) for (double Side = -8.0; Side <= 8.0; Side += 2.0) { const double V = SpotsRoadLux(T0.data(), static_cast<int>(T0.size()), 1.19, A, Side); if (V > Mx) { Mx = V; MxA = A; } }
-		std::printf("    start: fails %s\n    side -3/-20 %.0f, -3/+20 %.0f, road max %.1f lux at %.0f m, 10 m %.1f, verges %.2f / %.2f, 50 m %.3f lux, loss %.3f\n", Joined(R112DippedFails(I0, true)).c_str(), I0(-3.0, -20.0), I0(-3.0, 20.0), Mx, MxA,
-			SpotsRoadLux(T0.data(), static_cast<int>(T0.size()), 1.19, 10.0, 0.0), SpotsRoadLux(T0.data(), static_cast<int>(T0.size()), 1.19, 15.0, -5.0), SpotsRoadLux(T0.data(), static_cast<int>(T0.size()), 1.19, 15.0, 5.0), SpotsRoadLux(T0.data(), static_cast<int>(T0.size()), 1.19, 50.0, -1.0), BeamLoss(P));
-	}
-	double Best = BeamLoss(P);
-	unsigned Seed = 7u;
-	const auto Rnd = [&Seed]() { Seed = Seed * 1103515245u + 12345u; return ((Seed >> 8) % 20001) / 10000.0 - 1.0; };
-	for (int Restart = 0; Restart < 24; ++Restart)
-	{
-	if (Restart > 0)
-	{
-		std::vector<FitSpot> Kick = P;
-		for (FitSpot& F : Kick) { F.Cd *= 1.0 + 0.3 * Rnd(); F.Top += 0.3 * Rnd(); F.Heading += 1.0 * Rnd(); F.Outer *= 1.0 + 0.1 * Rnd(); F.InnerShare = std::clamp(F.InnerShare + 0.1 * Rnd(), 0.05, 0.98); }
-		if (BeamLoss(Kick) < Best * 1.5) P = Kick;
-		Best = BeamLoss(P);
-	}
-	const double Step0[5] = { 0.25, 0.15, 0.08, 0.3, 1.5 }; // relative for candela and outer, absolute for the rest
-	for (double Scale = 1.0; Scale > 0.01; Scale *= 0.6)
-		for (int Round = 0; Round < 12; ++Round)
-		{
-			bool bBetter = false;
-			for (size_t K = 0; K < P.size(); ++K)
-				for (int Q = 0; Q < 5; ++Q)
-					for (const double Sign : { 1.0, -1.0 })
-					{
-						std::vector<FitSpot> Try = P;
-						double* V[5] = { &Try[K].Cd, &Try[K].Outer, &Try[K].InnerShare, &Try[K].Top, &Try[K].Heading };
-						if (Q <= 1) *V[Q] *= 1.0 + Sign * Step0[Q] * Scale; else *V[Q] += Sign * Step0[Q] * Scale;
-						if (Try[K].Outer < 3.0 || Try[K].Outer > 40.0) continue;
-						const double L = BeamLoss(Try);
-						if (L < Best) { Best = L; P = Try; bBetter = true; }
-					}
-			if (!bBetter) break;
-		}
-	}
-	std::printf("    loss %.4f\n", Best);
-	for (const FitSpot& F : P) std::printf("    { %.0f, %.2f, %.2f, %.2f, %.2f },\n", F.Cd, F.Outer, F.Outer * F.InnerShare, F.Top, F.Heading);
-	const std::vector<BeamSpot> S = SpotsOf(P, 0.57);
-	std::printf("    fails: %s\n", Joined(R112DippedFails([&](double U, double R) { return SpotsCandela(S.data(), static_cast<int>(S.size()), U, R); }, true)).c_str());
-	std::printf("    UMTRI rms ln error %.3f\n", std::sqrt(UmtriError([&](double U, double R) { return SpotsCandela(S.data(), static_cast<int>(S.size()), U, R); })));
-}
-
-namespace
-{
-	/** What Lamps_TheTrafficBeamIsCheapAndDoesNotGlare asks of a traffic vehicle's two spots (both lamps' light in each), as one number. */
-	double TrafficLoss(const std::vector<FitSpot>& P)
-	{
-		const std::vector<BeamSpot> S = SpotsOf(P, 0.57);
-		const auto I = [&](double Up, double R) { return SpotsCandela(S.data(), static_cast<int>(S.size()), Up, R); };
-		double ZoneIII = 0.0;
-		for (double Up = 0.0; Up <= 4.0; Up += 0.1) for (double R = -8.0; R <= 8.0; R += 0.25) if (Up >= 1.5 || R >= 0.0) ZoneIII = std::max(ZoneIII, I(Up, R));
-		double L = Excess(I(0.57, 3.43), 2.0 * 300.0) + Excess(ZoneIII, 2.0 * 560.0) + Shortfall(I(-0.86, -1.72), 2.0 * 9000.0) + Shortfall(I(-0.86, 0.0), 2.0 * 5600.0);
-		L += Shortfall(I(-3.0, -12.0), 2.0 * 550.0) + Shortfall(I(-3.0, 12.0), 2.0 * 550.0);
-		const std::vector<BeamSpot> T = SpotsOf(P, DippedBeam(1.0).AimDownDeg);
-		double Max = 0.0;
-		for (double A = 5.0; A <= 60.0; A += 1.0) for (double Side = -6.0; Side <= 6.0; Side += 2.0) Max = std::max(Max, SpotsRoadLux(T.data(), static_cast<int>(T.size()), 0.8, A, Side));
-		L += Excess(Max, 90.0);
-		return L * 100.0;
-	}
-}
-
-/** The traffic's two spots, fitted like Debug_FitTheBeamSpots. --filter Debug_FitTheTrafficSpots --set fit=1. */
-HTS_TEST(Debug_FitTheTrafficSpots)
-{
-	if (HtsTest::Setting("fit").empty()) return;
-	std::vector<FitSpot> P = { { 2.0 * 18750.0, 4.6, 0.9, 0.6, -1.5 }, { 2.0 * 3000.0, 30.0, 0.85, 0.3, 0.0 } };
-	double Best = TrafficLoss(P);
-	const double Step0[5] = { 0.25, 0.15, 0.08, 0.3, 1.5 };
-	for (double Scale = 1.0; Scale > 0.01; Scale *= 0.6)
-		for (int Round = 0; Round < 20; ++Round)
-		{
-			bool bBetter = false;
-			for (size_t K = 0; K < P.size(); ++K)
-				for (int Q = 0; Q < 5; ++Q)
-					for (const double Sign : { 1.0, -1.0 })
-					{
-						std::vector<FitSpot> Try = P;
-						double* V[5] = { &Try[K].Cd, &Try[K].Outer, &Try[K].InnerShare, &Try[K].Top, &Try[K].Heading };
-						if (Q <= 1) *V[Q] *= 1.0 + Sign * Step0[Q] * Scale; else *V[Q] += Sign * Step0[Q] * Scale;
-						if (Try[K].Outer < 3.0 || Try[K].Outer > 40.0) continue;
-						const double L = TrafficLoss(Try);
-						if (L < Best) { Best = L; P = Try; bBetter = true; }
-					}
-			if (!bBetter) break;
-		}
-	std::printf("    traffic loss %.4f\n", Best);
-	for (const FitSpot& F : P) std::printf("    { %.0f, %.2f, %.2f, %.2f, %.2f },\n", F.Cd, F.Outer, F.Outer * F.InnerShare, F.Top, F.Heading);
 }
 
 HTS_TEST(Lamps_TheRoadAheadFallsOffAsUmtriMeasuredIt)
@@ -902,14 +612,16 @@ HTS_TEST(Lamps_TheRoadAheadFallsOffAsUmtriMeasuredIt)
 	static const Row Umtri[] = { { 2.0, 17250, 16128 }, { 2.5, 14114, 14123 }, { 3.0, 10310, 10709 }, { 3.5, 8288, 8515 }, { 4.0, 6174, 6248 }, { 4.5, 5001, 5133 }, { 5.0, 4014, 3920 } };
 	constexpr double Cut = 1.0, LineD = 0.85;
 	const double Peak = DippedBeam(1.19).Candela;
-	const auto Share = [&](double Down) { return DippedBeamShare(-Cut - (Down - LineD), 2.0, Cut); };   // Down = degrees below the lamp axis in the data, Below = Down - 0.85
+	// Down = degrees below the lamp axis in the data, Below = Down - 0.85; the model read at the data's own two columns (0.5R = our 0.5 deg to the kerb, and 0), mirrored for left-hand traffic
+	const auto Share = [&](double Down, double Heading) { return DippedBeamShare(-Cut - (Down - LineD), Heading, Cut); };
 	for (const Row& R : Umtri)
 	{
 		const double Real = 0.5 * (R.Cd05R / 17250.0 + R.Cd0 / 16128.0);
-		HTS_CHECK_MSG(std::fabs(Share(R.Down) / Share(2.0) - Real) <= 0.06 * Real + 0.02, std::to_string(R.Down) + " deg down: model " + std::to_string(Share(R.Down) / Share(2.0)) + " of the peak, UMTRI median " + std::to_string(Real));
+		const double Model = 0.5 * (Share(R.Down, -0.5) / Share(2.0, -0.5) + Share(R.Down, 0.0) / Share(2.0, 0.0));
+		HTS_CHECK_MSG(std::fabs(Model - Real) <= 0.06 * Real + 0.02, std::to_string(R.Down) + " deg down: model " + std::to_string(Model) + " of the peak, UMTRI median " + std::to_string(Real));
 	}
 	// beyond the table (the report prints 5 D at most): the same fall-off carries on, never up
-	HTS_CHECK(Share(8.0) < Share(5.0) && Share(12.0) < Share(8.0) && Share(12.0) > 0.0);
+	HTS_CHECK(Share(8.0, 2.0) < Share(5.0, 2.0) && Share(12.0, 2.0) < Share(8.0, 2.0) && Share(12.0, 2.0) > 0.0);
 	// the road 10 m ahead in the lamp's lane, one lamp: about what the median lamp gave at 3.8 deg (4.7 lx for a 0.66 m lamp), less for a truck lamp that sees the road 6.8 deg down
 	const double Down10 = std::atan(1.19 / 10.0) * 180.0 / Pi, Dist = std::sqrt(100.0 + 1.19 * 1.19);
 	const double Lux10 = Peak * DippedBeamShare(-Down10, -1.5, DippedBeam(1.19).AimDownDeg) * (1.19 / Dist) / (Dist * Dist);
@@ -918,17 +630,20 @@ HTS_TEST(Lamps_TheRoadAheadFallsOffAsUmtriMeasuredIt)
 
 HTS_TEST(Lamps_BreakTheNearRoadFallOff)
 {
-	// break attempts: the table plus tail must be continuous, never rise, never reach 0 or jump, for every aim and heading, and a hostile elevation changes nothing
+	// break attempts: the table plus tail must be continuous, never reach 0 or jump, for every aim and heading, and a hostile elevation changes
+	// nothing. Under the line a real lamp rises to its hot spot 2 D and at wide angles down to 4 D (UMTRI-2003-37, 31 Oct: the shape is that
+	// table), so it may rise inside the measured rows; past them (the extrapolated tail) it only falls
 	for (const double Cut : { 0.5, 1.0, 1.75, 3.0 })
 		for (const double H : { -20.0, -3.0, 0.0, 3.0, 40.0 })
 		{
-			double Prev = DippedBeamShare(-Cut - 1.0, H, Cut);
-			for (double Below = 1.05; Below <= 25.0; Below += 0.05)
+			// from the end of the cut-off's 0.35 deg rise; the data itself climbs up to 16 % per 0.05 deg between 1 D and 1.5 D on the oncoming side
+			double Prev = DippedBeamShare(-Cut - 0.35, H, Cut);
+			for (double Below = 0.4; Below <= 25.0; Below += 0.05)
 			{
 				const double S = DippedBeamShare(-Cut - Below, H, Cut);
-				HTS_CHECK(S <= Prev + 1e-12);                                  // never rises under the line
-				HTS_CHECK(S > 0.0 || Prev <= 1e-9);
-				HTS_CHECK(Prev - S <= 0.06 * Prev + 1e-9);                     // no step: at most 6 % per 0.05 deg
+				HTS_CHECK(S > 0.0);                                            // never dark under the line
+				HTS_CHECK_MSG(std::fabs(S - Prev) <= 0.2 * std::max(S, Prev) + 1e-9, "a step at " + std::to_string(Below) + " deg under the line, heading " + std::to_string(H)); // no jump: at most 20 % per 0.05 deg
+				if (Below - 0.85 > 5.0) HTS_CHECK(S <= Prev + 1e-12);         // the tail past the data only falls
 				Prev = S;
 			}
 		}
@@ -937,20 +652,177 @@ HTS_TEST(Lamps_BreakTheNearRoadFallOff)
 		HTS_CHECK(DippedBeamShare(E, 0.0, 1.0) == 0.0 || (std::isfinite(DippedBeamShare(E, 0.0, 1.0)) && DippedBeamShare(E, 0.0, 1.0) >= 0.0));
 }
 
-HTS_TEST(Lamps_TheDrawnBeamIsTheMedianEuropeanLowBeamNotASpotlight)
+namespace
 {
-	// 30 Oct (the producer: "spotlight"; the head: the white wedges on verges and cut faces): the beam the engine draws against the median of UMTRI-2003-37 (20 European halogen low beams, rows 1 D .. 5 D, 30 deg
-	// each side, x1.16 for the truck's lamp) as a mean squared natural-log error with a 100 cd floor. The table before this fit scored 1.03 (a factor 2.8 on average: hard-edged 17,899 cd disc, verges 2-6 times too
-	// bright, nothing at 20 deg and more); now about 0.57 (1.8). The hot spot's edge is soft (inner under 60 % of outer: Unreal's squared falloff over 1.2 deg instead of 0.6), the verges 20 deg out are not
-	// brighter than twice the median lamp at 3 D, and no spot is brighter than the hot spot.
-	BeamSpot S[MaxBeamSpots];
-	const int N = HeadlampSpots(false, 0.57, S);
-	const auto Drawn = [&](double Up, double Right) { return SpotsCandela(S, N, Up, Right); };
-	const double Rms = std::sqrt(UmtriError(Drawn));
-	HTS_CHECK_MSG(Rms <= 0.65, "rms ln error against the UMTRI median " + std::to_string(Rms));
-	HTS_CHECK_MSG(S[0].InnerHalfDeg <= 0.6 * S[0].OuterHalfDeg, "the hot spot's edge is soft: inner " + std::to_string(S[0].InnerHalfDeg) + " of outer " + std::to_string(S[0].OuterHalfDeg));
-	for (const double H : { -20.0, 20.0 }) HTS_CHECK_MSG(Drawn(-(3.0 - 0.28), H) <= 2.0 * 1.16 * (H < 0 ? 708.0 : 1141.0) + 400.0, "3 D, " + std::to_string(H) + " deg: " + std::to_string(Drawn(-(3.0 - 0.28), H)) + " cd");
-	for (int I = 1; I < N; ++I) HTS_CHECK(S[I].Candela < S[0].Candela);
-	const double Lm = SpotsLumens(S, N);
-	HTS_CHECK_MSG(Lm <= 1050.0, "one lamp's light " + std::to_string(Lm) + " lm");
+	/** A headlamp as the GPU draws it since 31 Oct: BeamProfile's texture on a spot ProfileAxisDownDeg under the nose (its up axis in the vertical
+	 *  plane), read back through the shader's own lookup and clipped to the spot's outer cone (Unreal draws nothing past it). */
+	struct GpuBeam
+	{
+		std::vector<float> Tex;
+		double Peak = 0.0, Forward[3] = {}, Up[3] = {};
+		GpuBeam(bool bMain, double CutoffDownDeg) : Tex(static_cast<size_t>(ProfileSize) * ProfileSize)
+		{
+			const double P = ProfileAxisDownDeg * Pi / 180.0;
+			Forward[0] = std::cos(P); Forward[2] = -std::sin(P); Up[0] = std::sin(P); Up[2] = std::cos(P);
+			Peak = BeamProfile(bMain, CutoffDownDeg, ProfileAxisDownDeg, Tex.data());
+		}
+		double operator()(double ElevDeg, double HeadingDeg) const
+		{
+			double R[3]; RayOf(ElevDeg, HeadingDeg, R);
+			if (Dot(R, Forward) < std::cos(ProfileConeHalfDeg * Pi / 180.0)) return 0.0;
+			return Peak * ShaderLookup(Tex, R, Forward, Up);
+		}
+	};
+}
+
+HTS_TEST(Lamps_TheProfiledBeamIsR112AndAis010AsTheGpuDrawsIt)
+{
+	// 31 Oct, the head: "the beam pattern from ECE R112 / AIS-010 for left-hand traffic". The round spots could not draw zone IV or the sign light
+	// above the cut-off; a profile can. Every R112 class B point and India's AIS-010 Table 1, read from the texture the way the GPU reads it, the
+	// lamp aimed as in the photometric test (cut-off 0.57 deg down).
+	const GpuBeam G(false, 0.57);
+	const auto I = [&](double Up, double Right) { return G(Up, Right); };
+	const std::vector<std::string> R112 = R112DippedFails(I), Ais = Ais010Fails(I);
+	HTS_CHECK_MSG(R112.empty(), "R112: " + Joined(R112));
+	HTS_CHECK_MSG(Ais.empty(), Joined(Ais));
+	// a cut-off line, not a fade: from 0.3 deg under the line to 0.3 deg over it the light falls more than ten times (the shape's own test), on
+	// the oncoming side where the line is level
+	for (const double H : { 1.0, 2.0, 4.0, 6.0 })
+		HTS_CHECK_MSG(I(-0.87, H) > 10.0 * I(-0.27, H), "cut-off at " + std::to_string(H) + " deg right: " + std::to_string(I(-0.87, H)) + " cd under, " + std::to_string(I(-0.27, H)) + " over");
+	// the median European low beam (UMTRI-2003-37): the shape is its table (31 Oct), the texture keeps it within a factor 1.1 (the round spots
+	// were 0.57 = a factor 1.8, the shape with a Gaussian spread before the table 0.62)
+	const double Shape = std::sqrt(UmtriError([](double U, double R) { return DippedBeam(1.19).Candela * DippedBeamShare(U, R, 0.57); }));
+	const double Gpu = std::sqrt(UmtriError(I));
+	HTS_CHECK_MSG(Shape <= 0.02 && Gpu <= 0.1, "rms ln error against UMTRI: drawn " + std::to_string(Gpu) + ", shape " + std::to_string(Shape));
+	// the main beam as drawn: R112 6.3.3 class B
+	const GpuBeam M(true, 0.57);
+	HTS_CHECK_MSG(M(0.0, 0.0) >= 0.8 * MainBeam().Candela, "main HV " + std::to_string(M(0.0, 0.0)));
+	HTS_CHECK(M(0.0, 2.5) >= 20300.0 && M(0.0, -2.5) >= 20300.0 && M(0.0, 5.0) >= 5100.0 && M(0.0, -5.0) >= 5100.0);
+}
+
+HTS_TEST(Lamps_TheProfiledBeamLightsTheRoadSanely)
+{
+	// the road guards the round spots were held to (27-30 Oct), now on the beam as drawn, one lamp at the truck's own aim (1.19 m up, -1.75 %):
+	// the white-out guard of 27 Oct (at most 100 lux on the road from 5 m on: under the bumper is not seen from the cab), the road 10 m ahead in
+	// UMTRI-2003-37's window (1.8 .. 4.5 lx a lamp; the median lamp gives 2.6 at that angle), the verges 5 m aside at 15 m and the lane 50 m ahead lit
+	constexpr double H = 1.19;
+	const GpuBeam G(false, DippedBeam(H).AimDownDeg);
+	const auto Lux = [&](double Ahead, double Side) {
+		const double Flat = std::hypot(Ahead, Side), Dist = std::hypot(Flat, H);
+		return G(-std::atan2(H, Flat) * 180.0 / Pi, std::atan2(Side, Ahead) * 180.0 / Pi) * (H / Dist) / (Dist * Dist); };
+	double Max = 0.0;
+	for (double A = 5.0; A <= 120.0; A += 0.5) for (double Side = -8.0; Side <= 8.0; Side += 1.0) Max = std::max(Max, Lux(A, Side));
+	HTS_CHECK_MSG(Max <= 100.0, "road lux max " + std::to_string(Max));
+	HTS_CHECK_MSG(Lux(10.0, 0.0) >= 1.8 && Lux(10.0, 0.0) <= 4.5, "10 m ahead " + std::to_string(Lux(10.0, 0.0)) + " lux");
+	// (the spots' guard was 0.5, a design value; the median lamp gives 0.46 on the kerb side, 0.57 on the oncoming side)
+	HTS_CHECK_MSG(Lux(15.0, -5.0) >= 0.4 && Lux(15.0, 5.0) >= 0.4, "the verges 5 m aside at 15 m " + std::to_string(Lux(15.0, -5.0)) + " / " + std::to_string(Lux(15.0, 5.0)));
+	HTS_CHECK_MSG(Lux(50.0, -1.0) >= 0.15, "the lane 50 m ahead " + std::to_string(Lux(50.0, -1.0)) + " lux");
+	// the spread: the verges 20 deg to each side of the near road get light; near the line (the far reach) the kerb side (left) is brighter
+	const GpuBeam P(false, 0.57);
+	HTS_CHECK_MSG(P(-3.0, -20.0) >= 500.0 && P(-3.0, 20.0) >= 500.0, "20 deg aside " + std::to_string(P(-3.0, -20.0)) + " / " + std::to_string(P(-3.0, 20.0)) + " cd");
+	HTS_CHECK(P(-0.8, -10.0) > 1.5 * P(-0.8, 10.0));
+}
+
+HTS_TEST(Lamps_TheCutOffMeetsTheRoadWhereR48AimsIt)
+{
+	// 31 Oct, the head: "the low-beam cut-off on the road at the right distance". R48 6.2.6.1.2 aims a lamp over 1.0 m at -1.5 .. -2.0 % and one up to
+	// 1.0 m at -1.0 .. -1.5 %: the line meets a level road at height / aim (the Tahr's 1.19 m at -1.75 %: 68 m). In a lane on the oncoming side,
+	// where the line is level, the drawn beam lights the road fully well short of that, is half gone shortly before it, and the road a quarter
+	// further on is dark.
+	for (const double Height : { 1.19, 0.87 })
+	{
+		const BeamShape D = DippedBeam(Height);
+		const GpuBeam G(false, D.AimDownDeg);
+		const double LineM = Height / std::tan(D.AimDownDeg * Pi / 180.0);
+		constexpr double SideM = 1.5;
+		const auto Cd = [&](double AheadM) { return G(-std::atan2(Height, std::hypot(AheadM, SideM)) * 180.0 / Pi, std::atan2(SideM, AheadM) * 180.0 / Pi); };
+		const double Full = Cd(0.6 * LineM);
+		double Half = 0.0;
+		for (double X = 0.6 * LineM; X <= 2.0 * LineM && Half == 0.0; X += 0.25) if (Cd(X) < 0.5 * Full) Half = X;
+		const std::string At = std::to_string(Height) + " m lamp, line at " + std::to_string(LineM) + " m: ";
+		HTS_CHECK_MSG(Half >= 0.8 * LineM && Half <= LineM, At + "half the light gone at " + std::to_string(Half) + " m");
+		HTS_CHECK_MSG(Cd(1.25 * LineM) <= 0.1 * Full, At + std::to_string(Cd(1.25 * LineM)) + " cd a quarter past the line, " + std::to_string(Full) + " short of it");
+		HTS_CHECK_MSG(LineM >= 50.0 && LineM <= 80.0, At + "out of R48's aim");
+	}
+}
+
+HTS_TEST(Lamps_TheProfiledSpotsConeHoldsTheWholeBeam)
+{
+	// Unreal draws nothing past a spot's outer cone: every direction the beam lights lies inside ProfileConeHalfDeg of the spot's axis (the sign
+	// light up to 4 deg over the horizon, the verges 30 deg aside, the road just ahead), and the light the GPU draws is the beam's own flux
+	const double P = ProfileAxisDownDeg * Pi / 180.0, Axis[3] = { std::cos(P), 0.0, -std::sin(P) };
+	HTS_CHECK(ProfileConeHalfDeg > 0.0 && ProfileConeHalfDeg <= 80.0);   // USpotLightComponent's widest cone
+	for (const bool bMain : { false, true })
+	{
+		double Lost = 0.0;
+		for (double E = -89.5; E <= 89.5; E += 0.5)
+			for (double H = -179.5; H <= 179.5; H += 0.5)
+			{
+				double R[3]; RayOf(E, H, R);
+				if (Dot(R, Axis) < std::cos((ProfileConeHalfDeg - 1.0) * Pi / 180.0))
+					Lost = std::max(Lost, bMain ? MainBeamCandela(E, H, 1.0) : DippedBeam(1.19).Candela * DippedBeamShare(E, H, 1.0));
+			}
+		HTS_CHECK_MSG(Lost <= 1.0, (bMain ? "main" : "dipped") + std::string(" beam outside the cone: ") + std::to_string(Lost) + " cd");
+		const GpuBeam G(bMain, 1.0);
+		double Lm = 0.0;
+		for (double E = -60.0; E <= 30.0; E += 0.1)
+		{
+			const double W = std::cos(E * Pi / 180.0) * (0.1 * Pi / 180.0) * (0.25 * Pi / 180.0);
+			for (double H = -90.0; H < 90.0; H += 0.25) Lm += G(E, H) * W;
+		}
+		const double Want = BeamLumens(bMain, 1.0);
+		HTS_CHECK_MSG(std::fabs(Lm - Want) <= 0.05 * Want, (bMain ? "main" : "dipped") + std::string(" beam drawn ") + std::to_string(Lm) + " lm, the shape " + std::to_string(Want) + " lm");
+	}
+}
+
+/** The shape against the UMTRI median, cell by cell (model / (1.16 x median), the error UmtriError squares). --filter Debug_TheShapeAgainstUmtri --set grid=1 */
+HTS_TEST(Debug_TheShapeAgainstUmtri)
+{
+	if (HtsTest::Setting("grid").empty()) return;
+	const auto Shape = [](double U, double R) { return DippedBeam(1.19).Candela * DippedBeamShare(U, R, 0.57); };
+	std::printf("rms %.3f; rows: down deg; columns: heading (- kerb, + oncoming); cells: model / (1.16 x UMTRI)\n        ", std::sqrt(UmtriError(Shape)));
+	const double Cols[] = { -30, -25, -20, -15, -10, -8, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30 };
+	for (const double C : Cols) std::printf("%6.0f", C);
+	std::printf("\n");
+	for (const UmtriRow& R : UmtriRows)
+	{
+		std::printf("  %4.1f D", R.DownDeg);
+		for (const double C : Cols)
+		{
+			double Real = -1.0;   // the data: heading + (oncoming) = the data's Left columns, - (kerb) = its Right columns
+			for (int K = 0; K < 23; ++K) if (C >= 0.0 && UmtriLeftDeg[K] == C) Real = R.Left[K];
+			for (int K = 0; K < 22; ++K) if (C < 0.0 && UmtriRightDeg[K] == -C) Real = R.Right[K];
+			if (Real < 0.0) { std::printf("     -"); continue; }
+			std::printf("%6.2f", Shape(-(R.DownDeg - 0.28), C) / (1.16 * Real));
+		}
+		std::printf("\n");
+	}
+}
+
+HTS_TEST(Lamps_BreakTheProfile)
+{
+	// hostile axes and aims: never a number that is not finite, never outside 0 .. 1; an axis that is not a number or not between 0 and 180 deg
+	// gives a dark lamp (peak 0), which shows on screen instead of a beam that points somewhere unknown
+	const double NaN = std::numeric_limits<double>::quiet_NaN(), Inf = std::numeric_limits<double>::infinity();
+	std::vector<float> Tex(static_cast<size_t>(ProfileSize) * ProfileSize);
+	const auto Sane = [&]() { for (const float X : Tex) if (!(X >= 0.0f && X <= 1.0f)) return false; return true; };
+	for (const double Axis : { NaN, Inf, -Inf, -10.0, 181.0, 1e300 })
+	{
+		std::fill(Tex.begin(), Tex.end(), -1.0f);
+		HTS_CHECK_MSG(BeamProfile(false, 1.0, Axis, Tex.data()) == 0.0 && Sane() && *std::max_element(Tex.begin(), Tex.end()) == 0.0f, "axis " + std::to_string(Axis));
+	}
+	for (const double Cut : { NaN, Inf, -Inf, -5.0, 45.0, 1e300 })
+		for (const bool bMain : { false, true })
+		{
+			std::fill(Tex.begin(), Tex.end(), -1.0f);
+			const double Peak = BeamProfile(bMain, Cut, ProfileAxisDownDeg, Tex.data());
+			HTS_CHECK_MSG(std::isfinite(Peak) && Peak >= 0.0 && Sane(), "cut-off " + std::to_string(Cut));
+		}
+	for (const double Axis : { 0.0, 30.0, ProfileAxisDownDeg, 90.0, 180.0 })   // every legal axis: a sane texture with its peak at 1
+	{
+		std::fill(Tex.begin(), Tex.end(), -1.0f);
+		const double Peak = BeamProfile(false, 1.0, Axis, Tex.data());
+		HTS_CHECK_MSG(Peak > 0.0 && Sane() && *std::max_element(Tex.begin(), Tex.end()) == 1.0f, "axis " + std::to_string(Axis));
+	}
+	HTS_CHECK(BeamProfile(true, 1.0, ProfileAxisDownDeg, nullptr) == 0.0);
 }

@@ -101,6 +101,7 @@ AHtsSkyWeatherActor::AHtsSkyWeatherActor()
 	HeightFog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("HeightFog"));
 	HeightFog->SetupAttachment(Root);
 	HeightFog->SetVolumetricFog(true);
+	HeightFog->SetVolumetricFogScatteringDistribution(static_cast<float>(HtsEnv::FogDropletPhaseG));   // water droplets scatter forward (HtsEnv::FogDropletPhaseG); the engine's 0.2 lit the rain round the lamps white
 
 	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
 	PostProcess->SetupAttachment(Root);
@@ -416,6 +417,7 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 		HeightFog->SetFogDensity(static_cast<float>(FMath::Clamp(L.FogExtinctionPerM * HeightFogUnitsPerExtinction * FogDensityScale, 0.0, 6.0)));
 		HeightFog->SetFogHeightFalloff(static_cast<float>(0.03 + 0.5 * L.FogAmount01));
 		HeightFog->SetVolumetricFog(bVolumetricFog && L.FogExtinctionPerM > 0.0004);
+		if (bForce) HeightFog->SetVolumetricFogScatteringDistribution(static_cast<float>(HtsEnv::FogDropletPhaseG));   // also over a value saved in the level
 		HeightFog->SetVolumetricFogExtinctionScale(VolumetricFogExtinctionScale);
 	}
 	if (bForce || FMath::Abs(Cam.Z - LastFogPosition.Z) > 200.0)

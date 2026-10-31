@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/TextureLightProfile.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
 #include "HtsLamps.h"
@@ -217,7 +218,7 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 			FVector::VectorPlaneProject(Off, Nose).Size() < 1.0 && FVector::DotProduct(Off, Nose) > 5.0);
 		TestTrue(TEXT("headlamps cast shadows"), H->CastShadows);
 		TestEqual(TEXT("in candela"), H->IntensityUnits, ELightUnits::Candelas);
-		TestEqual(TEXT("no fog scattering (the rain fog glowed white)"), H->VolumetricScatteringIntensity, 0.0f);
+		TestEqual(TEXT("fog scattering as hts.Lamps.Scatter says (1 = physical)"), H->VolumetricScatteringIntensity, IConsoleManager::Get().FindConsoleVariable(TEXT("hts.Lamps.Scatter"))->GetFloat());
 		TestFalse(TEXT("dark at first"), H->IsVisible());
 	}
 	TestTrue(TEXT("the left headlamp is on the left (world -Y)"), L.GetHeadLight(0)->GetComponentLocation().Y < L.GetHeadLight(1)->GetComponentLocation().Y);
@@ -245,32 +246,35 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 	// night: dipped beam, position lamps
 	Hts::LampState S; S.bDipped = true; S.bPosition = true;
 	L.SetState(S);
-	// the beam is Hts::HeadlampSpots (28 Oct: one round cone was a 1 m pencil): the hot spot at each lamp, the wide spots once between them at twice
-	// the intensity (the two lamps' light), cut-off at the truck's own aim
-	Hts::BeamSpot Sp[Hts::MaxBeamSpots];
-	const int32 NSp = Hts::HeadlampSpots(false, Hts::DippedBeam(L.GetLampHeightM()).AimDownDeg, Sp);
-	const double Lux10 = 2.0 * Hts::SpotsRoadLux(Sp, NSp, L.GetLampHeightM(), 10.0, 0.0);
-	TestTrue(FString::Printf(TEXT("the guard: %.1f lux on the road 10 m ahead from both lamps (20 .. 100)"), Lux10), Lux10 >= 20.0 && Lux10 <= 100.0);
-	const Hts::BeamSpot& D = Sp[0];
-	TestEqual(TEXT("the wide spots: one light each"), L.GetWideLightCount(), NSp - 1);
-	for (int32 I = 1; I < NSp; ++I)
+	// the beam (31 Oct): one spot a lamp shaped by the run-time light profile of Hts::BeamProfile (the UMTRI median under R112 / AIS-010's cut-off
+	// for left-hand traffic); the road 10 m ahead as the core's guard has it (Lamps_TheRoadAheadFallsOffAsUmtriMeasuredIt: 1.5 .. 6 lx a lamp)
+	const double Cut = Hts::DippedBeam(L.GetLampHeightM()).AimDownDeg, Hm = L.GetLampHeightM(), Dist10 = FMath::Sqrt(100.0 + Hm * Hm);
+	const double Lux10 = 2.0 * Hts::DippedBeam(Hm).Candela * Hts::DippedBeamShare(-FMath::RadiansToDegrees(FMath::Atan2(Hm, 10.0)), 0.0, Cut) * (Hm / Dist10) / (Dist10 * Dist10);
+	TestTrue(FString::Printf(TEXT("the guard: %.1f lux on the road 10 m ahead from both lamps (3 .. 12)"), Lux10), Lux10 >= 3.0 && Lux10 <= 12.0);
+	const Hts::BeamShape D = Hts::DippedBeam(Hm);
+	for (const bool bMainProfile : { false, true })
 	{
-		USpotLightComponent* W = L.GetWideLight(I - 1);
-		TestTrue(TEXT("a wide spot: on, both lamps' light, no shadow"), W && W->IsVisible() && FMath::IsNearlyEqual(W->Intensity, static_cast<float>(2.0 * Sp[I].Candela), 1.0f) && !W->CastShadows);
-		if (W) TestTrue(TEXT("a wide spot: its cone"), FMath::IsNearlyEqual(W->OuterConeAngle, static_cast<float>(Sp[I].OuterHalfDeg), 0.01f));
+		UTextureLightProfile* P = L.GetProfile(bMainProfile);
+		TestTrue(TEXT("a light profile at the profile's size"), P && P->GetSizeX() == Hts::ProfileSize && P->GetSizeY() == Hts::ProfileSize);
+		const double Nominal = bMainProfile ? Hts::MainBeam().Candela : D.Candela;
+		TestTrue(FString::Printf(TEXT("its peak %.0f cd is the beam's (%.0f)"), L.GetProfilePeak(bMainProfile), Nominal), FMath::IsNearlyEqual(L.GetProfilePeak(bMainProfile), Nominal, 0.05 * Nominal));
 	}
+	const IConsoleVariable* Atlas = IConsoleManager::Get().FindConsoleVariable(TEXT("r.IESAtlas.Resolution"));
+	TestTrue(TEXT("the profile atlas holds the profile's resolution"), Atlas && Atlas->GetInt() >= Hts::ProfileSize);
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Nose);
 	for (int32 I = 0; I < 2; ++I)
 	{
 		USpotLightComponent* H = L.GetHeadLight(I);
 		TestTrue(TEXT("dipped: on"), H->IsVisible());
-		TestEqual(TEXT("dipped: its candela"), H->Intensity, static_cast<float>(D.Candela));
-		TestEqual(TEXT("dipped: its cone"), H->OuterConeAngle, static_cast<float>(D.OuterHalfDeg));
+		TestTrue(TEXT("dipped: the dipped profile, not the light's own brightness"), H->IESTexture == L.GetProfile(false) && !H->bUseIESBrightness);
+		TestEqual(TEXT("dipped: its candela"), H->Intensity, static_cast<float>(L.GetProfilePeak(false)));
+		TestEqual(TEXT("dipped: the widest cone"), H->OuterConeAngle, static_cast<float>(Hts::ProfileConeHalfDeg));
+		// the frame Hts::BeamProfile is written for: the axis ProfileAxisDownDeg under the nose, the light's up in the vertical plane, its right the truck's
+		// right (so the kerb side of the profile is the truck's left)
 		const FVector Dir = H->GetForwardVector();
-		TestTrue(FString::Printf(TEXT("dipped: down the road (%.3f along the nose)"), FVector::DotProduct(Dir, Nose)), FVector::DotProduct(Dir, Nose) > 0.99);
 		const double Down = -FMath::RadiansToDegrees(FMath::Asin(Dir.Z));
-		TestTrue(FString::Printf(TEXT("dipped: pitched %.2f deg down (%.2f wanted), top edge %.2f deg over the horizon"), Down, -D.ElevDeg, H->OuterConeAngle - Down), FMath::IsNearlyEqual(Down, -D.ElevDeg, 0.05) && H->OuterConeAngle - Down < 1.0);
-		const FVector Flat = FVector(Dir.X, Dir.Y, 0.0).GetSafeNormal();
-		TestTrue(TEXT("dipped: the hot spot leans toward the kerb (left-hand traffic)"), FVector::DotProduct(FVector::CrossProduct(FVector::UpVector, Nose), Flat) < -0.01);
+		TestTrue(FString::Printf(TEXT("dipped: axis %.2f deg down (%.1f wanted), along the nose"), Down, Hts::ProfileAxisDownDeg), FMath::IsNearlyEqual(Down, Hts::ProfileAxisDownDeg, 0.05) && FVector::DotProduct(FVector(Dir.X, Dir.Y, 0.0).GetSafeNormal(), Nose) > 0.999);
+		TestTrue(FString::Printf(TEXT("dipped: the light's right is the truck's right (%.3f)"), FVector::DotProduct(H->GetRightVector(), Right)), FVector::DotProduct(H->GetRightVector(), Right) > 0.999);
 		TestTrue(TEXT("dipped: drawn no further than its range"), H->AttenuationRadius <= static_cast<float>(D.RangeM * 100.0) + 1.0f);
 	}
 	TestTrue(TEXT("position: the rear lamps glow"), L.GetRearLight(0)->IsVisible() && L.GetRearLight(1)->IsVisible());
@@ -284,13 +288,13 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 		TestTrue(TEXT("the lens glows"), L.GetLens(I)->IsVisible() && M && M->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("EmissiveColor")), E));
 		TestTrue(FString::Printf(TEXT("lens %d glows a few hundred cd/m2 at most (%.0f)"), I, E.GetMax()), E.GetMax() > 1.0f && E.GetMax() <= static_cast<float>(Hts::MaxLensNits));
 	}
-	// main beam: on the horizon, its candela, drawn further
+	// main beam: its profile (the lobe on the horizon), its candela, drawn further
 	S.bMain = true; L.SetState(S);
-	TestEqual(TEXT("main: its candela"), L.GetHeadLight(0)->Intensity, static_cast<float>(Hts::MainBeam().Candela));
-	TestTrue(TEXT("main: level"), FMath::Abs(L.GetHeadLight(0)->GetForwardVector().Z) < 1e-3);
+	TestTrue(TEXT("main: the main profile"), L.GetHeadLight(0)->IESTexture == L.GetProfile(true) && L.GetHeadLight(1)->IESTexture == L.GetProfile(true));
+	TestEqual(TEXT("main: its candela"), L.GetHeadLight(0)->Intensity, static_cast<float>(L.GetProfilePeak(true)));
 	TestTrue(TEXT("main: reaches further"), L.GetHeadLight(0)->AttenuationRadius > D.RangeM * 100.0);
 	S.bMain = false; L.SetState(S);
-	TestEqual(TEXT("dipped again"), L.GetHeadLight(1)->Intensity, static_cast<float>(D.Candela));
+	TestTrue(TEXT("dipped again"), L.GetHeadLight(1)->IESTexture == L.GetProfile(false) && L.GetHeadLight(1)->Intensity == static_cast<float>(L.GetProfilePeak(false)));
 	// braking: the stop lamps, stronger and a little further
 	S.bStop = true; L.SetState(S);
 	TestEqual(TEXT("stop: 130 cd"), L.GetRearLight(1)->Intensity, static_cast<float>(Hts::SignalLampOf(Hts::SignalLampKind::Stop).Candela));

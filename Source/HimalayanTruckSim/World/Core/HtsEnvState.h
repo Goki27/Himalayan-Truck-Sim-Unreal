@@ -26,6 +26,11 @@ namespace HtsEnv
 	constexpr int BandCount = 9;                 // altitude bands of the surface state: 0, 500, ... 4,000 m
 	constexpr double BandSpacingM = 500.0;
 	constexpr double ReferenceAltitudeM = 1000.0;   // the altitude the regional rain intensity refers to
+	/** The volumetric fog's scattering direction (Henyey-Greenstein asymmetry, the height fog's VolumetricFogScatteringDistribution): water droplets
+	 *  in the visible, 0.83 .. 0.87 for spheres, about 97 % of the light scattered forward of 90 deg (Kokhanovsky, "Optical properties of terrestrial
+	 *  clouds", sec. 3.1.4 / 3.2.4). The engine's default 0.2 sends a third back toward a driver behind his own lamps. Haze aerosols scatter less
+	 *  forward (not sourced: a risk only where the volumetric fog runs in haze). */
+	constexpr double FogDropletPhaseG = 0.85;
 
 	struct Config
 	{

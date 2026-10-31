@@ -840,3 +840,14 @@ HTS_TEST(EnvState_AnOvercastSkyLightsInNeutralGreyNotBlue)
 		}
 	}
 }
+
+HTS_TEST(EnvState_TheFogScattersForwardAsWaterDropletsDo)
+{
+	// 31 Oct (the headlamps in fog and rain): the volumetric fog's Henyey-Greenstein phase is the one of water droplets in the visible: g 0.83 .. 0.87
+	// for spheres, about 97 % of the light scattered forward of 90 deg (Kokhanovsky, "Optical properties of terrestrial clouds", sec. 3.1.4 / 3.2.4).
+	// The engine's default (0.2) sends a third back to a driver behind his own lamps: the white wall of the first rain frames.
+	const auto Backward = [](double G) { return (1.0 - G * G) / (2.0 * G) * (1.0 / std::sqrt(1.0 + G * G) - 1.0 / (1.0 + G)); };   // the HG phase integrated over 90 .. 180 deg
+	HTS_CHECK(FogDropletPhaseG >= 0.83 && FogDropletPhaseG <= 0.87);
+	HTS_CHECK_MSG(Backward(FogDropletPhaseG) >= 0.02 && Backward(FogDropletPhaseG) <= 0.04, "backward share " + std::to_string(Backward(FogDropletPhaseG)));
+	HTS_CHECK(Backward(0.2) > 0.3);   // the engine's default
+}

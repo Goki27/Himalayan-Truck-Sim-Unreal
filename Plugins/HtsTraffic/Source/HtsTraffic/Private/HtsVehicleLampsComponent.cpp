@@ -4,10 +4,12 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/Package.h"
 
 namespace
 {
@@ -18,8 +20,8 @@ namespace
 	const FLinearColor GAmber(1.0f, 0.45f, 0.05f), GRed(1.0f, 0.04f, 0.02f), GHeadWhite(1.0f, 0.9f, 0.75f);
 	// the most a headlamp face is drawn at (cd/m2): a real face is 1e5 .. 1e6, but the scene colour is a half float after the exposure's scale, so
 	// the engine's cap is found on screen (the B0 ramp of the night A/B: 500 -> 5,000 -> 50,000 looking for NaN squares in the bloom)
-	TAutoConsoleVariable<float> CVarHtsLampsScatter(TEXT("hts.Lamps.Scatter"), 0.f,
-		TEXT("The headlamps' scatter in the volumetric fog (the lights' VolumetricScatteringIntensity): 0 = none (default since the rain fog glowed round the truck on 28 Oct); try 0.15-0.5 together with hts.wx.fogphase 0.7."));
+	TAutoConsoleVariable<float> CVarHtsLampsScatter(TEXT("hts.Lamps.Scatter"), 1.f,
+		TEXT("The headlamps' scatter in the volumetric fog (the lights' VolumetricScatteringIntensity): 1 = physical (default since 31 Oct: the profiled beam sends light only where a real lamp does, so the fog round the truck stays dark; the 28 Oct glow came from lights that shone all round), 0 = none."));
 	TAutoConsoleVariable<float> CVarHtsLampsLensMaxNits(TEXT("hts.Lamps.LensMaxNits"), 20000.f,
 		TEXT("The most a lit headlamp face is drawn at, cd/m2 (a real one shows 100,000 .. 1,000,000). Raise until the bloom shows NaN squares, then back."));
 	// the cylinder of the engine's basic shapes (1 m across, 1 m tall, axis Z) flattened into a lens disc; the FBX phong material every imported
@@ -31,20 +33,21 @@ namespace
 	{
 		return Out * FMath::Cos(FMath::DegreesToRadians(DownDeg)) - FVector::UpVector * FMath::Sin(FMath::DegreesToRadians(DownDeg));
 	}
-	/** A beam spot's axis in the body's space: ElevDeg up and HeadingDeg to the right of the vehicle's forward (the right is up x forward). */
-	FVector SpotAxis(const FVector& Fwd, const Hts::BeamSpot& S)
-	{
-		const double E = FMath::DegreesToRadians(S.ElevDeg), H = FMath::DegreesToRadians(S.HeadingDeg);
-		return Fwd * (FMath::Cos(E) * FMath::Cos(H)) + FVector::CrossProduct(FVector::UpVector, Fwd) * (FMath::Cos(E) * FMath::Sin(H)) + FVector::UpVector * FMath::Sin(E);
-	}
-	void AimSpot(USpotLightComponent* L, const FVector& Fwd, const Hts::BeamSpot& S, double Scale)
-	{
-		L->SetRelativeRotation(FRotationMatrix::MakeFromX(SpotAxis(Fwd, S)).Rotator());
-		L->SetIntensity(static_cast<float>(S.Candela * Scale));
-		L->SetOuterConeAngle(static_cast<float>(S.OuterHalfDeg));
-		L->SetInnerConeAngle(static_cast<float>(S.InnerHalfDeg));
-		L->SetAttenuationRadius(static_cast<float>(S.RangeM * 100.0));
-	}
+}
+
+FRotator UHtsVehicleLampsComponent::ProfileFrame(const FVector& Fwd)
+{
+	// the frame Hts::BeamProfile is written for: X pitched ProfileAxisDownDeg under the vehicle's forward, Z (the light's up) in the vertical plane,
+	// so the light's Y (Z x X) is the vehicle's right (up x forward)
+	const double P = FMath::DegreesToRadians(Hts::ProfileAxisDownDeg);
+	return FRotationMatrix::MakeFromXZ(Fwd * FMath::Cos(P) - FVector::UpVector * FMath::Sin(P), Fwd * FMath::Sin(P) + FVector::UpVector * FMath::Cos(P)).Rotator();
+}
+
+void UHtsVehicleLampsComponent::EnsureProfileAtlas()
+{
+	// the atlas resamples every profile to its own size (256 by default): a 512 profile would lose its cut-off (Lamps_TheCutOffMeetsTheRoadWhereR48AimsIt)
+	if (IConsoleVariable* Atlas = IConsoleManager::Get().FindConsoleVariable(TEXT("r.IESAtlas.Resolution")))
+		if (Atlas->GetInt() < Hts::ProfileSize) Atlas->Set(Hts::ProfileSize, ECVF_SetByCode);
 }
 
 UHtsVehicleLampsComponent::UHtsVehicleLampsComponent()
@@ -57,13 +60,12 @@ void UHtsVehicleLampsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	const bool bOn = Shown.bDipped || Shown.bMain;
-	// the headlamps' light in the fog and rain (30 Oct A/B): 0 as before; the lights' scatter intensity follows the cvar while a lamp burns
+	// the headlamps' light in the fog and rain: the lights' scatter intensity follows the cvar while a lamp burns
 	const float Scatter = CVarHtsLampsScatter.GetValueOnGameThread();
 	if (bOn && Scatter != AppliedScatter)
 	{
 		AppliedScatter = Scatter;
 		for (USpotLightComponent* H : Head) if (H) H->SetVolumetricScatteringIntensity(Scatter);
-		for (USpotLightComponent* W : Wide) if (W) W->SetVolumetricScatteringIntensity(Scatter);
 	}
 	const UWorld* World = GetWorld();
 	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
@@ -109,6 +111,43 @@ USpotLightComponent* UHtsVehicleLampsComponent::MakeSignal(const double* At, con
 	return L;
 }
 
+UTextureLightProfile* UHtsVehicleLampsComponent::MakeBeamProfile(UObject* Outer, bool bMain, double CutoffDownDeg, double& OutPeak)
+{
+	// the editor's IES import makes the same kind of texture (RGBA16F, clamped, no mips); built here like UTexture2D::CreateTransient, so it needs
+	// no asset and works in a cooked game (27 Oct)
+	const int32 S = Hts::ProfileSize;
+	TArray<float> Share;
+	Share.SetNumUninitialized(S * S);
+	OutPeak = Hts::BeamProfile(bMain, CutoffDownDeg, Hts::ProfileAxisDownDeg, Share.GetData());
+	UTextureLightProfile* T = NewObject<UTextureLightProfile>(Outer ? Outer : GetTransientPackage(), NAME_None, RF_Transient);
+	FTexturePlatformData* Data = new FTexturePlatformData();
+	Data->SizeX = S;
+	Data->SizeY = S;
+	Data->SetNumSlices(1);
+	Data->PixelFormat = PF_FloatRGBA;
+	FTexture2DMipMap* Mip = new FTexture2DMipMap(S, S, 1);
+	Data->Mips.Add(Mip);
+	Mip->BulkData.Lock(LOCK_READ_WRITE);
+	FFloat16Color* Px = reinterpret_cast<FFloat16Color*>(Mip->BulkData.Realloc(static_cast<int64>(S) * S * sizeof(FFloat16Color)));
+	for (int32 I = 0; I < S * S; ++I)
+	{
+		const FFloat16 V(Share[I]);
+		Px[I].R = V; Px[I].G = V; Px[I].B = V; Px[I].A = V;
+	}
+	Mip->BulkData.Unlock();
+	T->SetPlatformData(Data);
+	T->bNotOfflineProcessed = true;
+	T->SRGB = false;
+	T->CompressionSettings = TC_HDR;
+	T->Filter = TF_Bilinear;
+	T->AddressX = TA_Clamp;
+	T->AddressY = TA_Clamp;
+	T->Brightness = -1.0f;       // a shape only: the light's own intensity (the beam's peak in candela) sets the brightness
+	T->TextureMultiplier = 1.0f; // ULightComponent::ComputeLightBrightness multiplies by it
+	T->UpdateResource();
+	return T;
+}
+
 UStaticMeshComponent* UHtsVehicleLampsComponent::MakeLens(const double* At, const FVector& Out, double DiameterCm)
 {
 	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, GLensMesh);
@@ -147,40 +186,36 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 	HeadHeightM = 0.005 * (L.HeadL[2] + L.HeadR[2]);
 	HeadLensCm = L.HeadLensCm;
 
+	EnsureProfileAtlas();
+	const double Cutoff = Hts::DippedBeam(HeadHeightM).AimDownDeg;
+	DippedProfile = MakeBeamProfile(this, false, Cutoff, DippedPeak);
+	MainProfile = MakeBeamProfile(this, true, Cutoff, MainPeak);
 	for (const double* At : { L.HeadL, L.HeadR })
 	{
 		USpotLightComponent* H = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
 		H->SetupAttachment(this);
 		H->SetRelativeLocation(FVector(At[0], At[1], At[2]) + Forward * LightAheadCm);
+		H->SetRelativeRotation(ProfileFrame(Forward));
+		H->SetOuterConeAngle(static_cast<float>(Hts::ProfileConeHalfDeg));
+		H->SetInnerConeAngle(static_cast<float>(Hts::ProfileConeHalfDeg - 1.0));
+		H->SetIESTexture(DippedProfile);
+		H->bUseIESBrightness = false;              // the profile is a shape; the intensity is the peak in candela
 		H->SetIntensityUnits(ELightUnits::Candelas);
+		H->SetIntensity(static_cast<float>(DippedPeak));
+		H->SetAttenuationRadius(static_cast<float>(Hts::DippedBeam(HeadHeightM).RangeM * 100.0));
 		H->SetUseTemperature(true);
 		H->SetTemperature(static_cast<float>(Hts::MainBeam().Kelvin));
 		H->SetSourceRadius(static_cast<float>(0.5 * L.HeadLensCm));
-		H->SetVolumetricScatteringIntensity(0.0f); // the rain fog would glow round the truck
+		H->SetVolumetricScatteringIntensity(CVarHtsLampsScatter.GetValueOnGameThread());
+		AppliedScatter = CVarHtsLampsScatter.GetValueOnGameThread();
 		H->SetCastShadows(true);
+		// the engine injects a light that casts a volumetric shadow into the fog by a separate pass that has no light profile (VolumetricFog.usf,
+		// InjectShadowedLocalLightPS): the whole 80 deg cone lit the rain white (31 Oct, L1). Without it the fog takes the beam through MegaLights'
+		// volume, which draws the profile (MegaLightsVolume.ush, r.MegaLights.IESProfiles)
+		H->SetCastVolumetricShadow(false);
 		H->SetVisibility(false);
 		H->RegisterComponent();
 		Head.Add(H);
-	}
-	// the beam's wide spots: once, between the two lamps, with both lamps' light (they are two metres apart: from a few metres off the two
-	// lights look like one), no shadows
-	const FVector Middle = 0.5 * (FVector(L.HeadL[0], L.HeadL[1], L.HeadL[2]) + FVector(L.HeadR[0], L.HeadR[1], L.HeadR[2])) + Forward * LightAheadCm;
-	for (int32 I = 1; I < Hts::MaxBeamSpots; ++I)
-	{
-		Hts::BeamSpot Probe[Hts::MaxBeamSpots];
-		if (I >= Hts::HeadlampSpots(false, 1.0, Probe)) break;
-		USpotLightComponent* W = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
-		W->SetupAttachment(this);
-		W->SetRelativeLocation(Middle);
-		W->SetIntensityUnits(ELightUnits::Candelas);
-		W->SetUseTemperature(true);
-		W->SetTemperature(static_cast<float>(Hts::MainBeam().Kelvin));
-		W->SetSourceRadius(static_cast<float>(0.5 * L.HeadLensCm));
-		W->SetVolumetricScatteringIntensity(0.0f);
-		W->SetCastShadows(false);
-		W->SetVisibility(false);
-		W->RegisterComponent();
-		Wide.Add(W);
 	}
 	Rear = { MakeSignal(L.TailL, -Forward, GRed, Hts::SignalLampKind::Position), MakeSignal(L.TailR, -Forward, GRed, Hts::SignalLampKind::Position) };
 	Indicator = { MakeSignal(L.IndFL, Forward, GAmber, Hts::SignalLampKind::FrontIndicator), MakeSignal(L.IndFR, Forward, GAmber, Hts::SignalLampKind::FrontIndicator),
@@ -194,11 +229,13 @@ void UHtsVehicleLampsComponent::Setup(UStaticMeshComponent* Body, const Hts::Lam
 	MakeLens(IndAt(L.IndFL, Forward, T), Forward, L.IndicatorLensCm); MakeLens(IndAt(L.IndFR, Forward, T), Forward, L.IndicatorLensCm);
 	MakeLens(IndAt(L.IndRL, -Forward, T), -Forward, L.IndicatorLensCm); MakeLens(IndAt(L.IndRR, -Forward, T), -Forward, L.IndicatorLensCm);
 	Shown = Hts::LampState();
-	Hts::BeamSpot D[Hts::MaxBeamSpots];
-	const int32 ND = Hts::HeadlampSpots(false, Hts::DippedBeam(HeadHeightM).AimDownDeg, D);
-	const auto Lux = [&](double Ahead, double Side) { return 2.0 * Hts::SpotsRoadLux(D, ND, HeadHeightM, Ahead, Side); }; // both lamps
-	UE_LOG(LogTemp, Log, TEXT("LAMPLUX dipped beam, %d spots a lamp %.2f m up (hot spot %.0f cd): road %.1f lux at 10 m, %.1f at 20 m, %.2f at 50 m, verges 5 m aside at 15 m %.2f / %.2f lux, %d lights; %s"),
-		ND, HeadHeightM, D[0].Candela, Lux(10.0, 0.0), Lux(20.0, 0.0), Lux(50.0, -1.0), Lux(15.0, -5.0), Lux(15.0, 5.0), Head.Num() + Wide.Num(),
+	// the road under both lamps from the shape the profile draws (lux on the level road, AheadM in front, SideM to the right of the middle)
+	const auto Lux = [&](double Ahead, double Side) {
+		const double Flat = FMath::Sqrt(Ahead * Ahead + Side * Side), Dist = FMath::Sqrt(Flat * Flat + HeadHeightM * HeadHeightM);
+		const double Cd = Hts::DippedBeam(HeadHeightM).Candela * Hts::DippedBeamShare(-FMath::RadiansToDegrees(FMath::Atan2(HeadHeightM, Flat)), FMath::RadiansToDegrees(FMath::Atan2(Side, Ahead)), Cutoff);
+		return 2.0 * Cd * (HeadHeightM / Dist) / (Dist * Dist); };
+	UE_LOG(LogTemp, Log, TEXT("LAMPLUX dipped beam, a profiled spot a lamp %.2f m up (peak %.0f cd, %d px profile): road %.1f lux at 10 m, %.1f at 20 m, %.2f at 50 m, verges 5 m aside at 15 m %.2f / %.2f lux, the cut-off meets the road %.0f m ahead, %d lights; %s"),
+		HeadHeightM, DippedPeak, Hts::ProfileSize, Lux(10.0, 0.0), Lux(20.0, 0.0), Lux(50.0, -1.0), Lux(15.0, -5.0), Lux(15.0, 5.0), HeadHeightM / FMath::Tan(FMath::DegreesToRadians(Cutoff)), Head.Num(),
 		LampMode() == 0 ? TEXT("lamps OFF (hts.Lamps.Player 0)") : LampMode() == 1 ? TEXT("lamps forced on (hts.Lamps.Player 1)") : TEXT("lamps automatic (hts.Lamps.Player -1)"));
 }
 
@@ -219,20 +256,16 @@ void UHtsVehicleLampsComponent::SetState(const Hts::LampState& Wanted)
 	if (bHeadChange)
 	{
 		const bool bOn = S.bDipped || S.bMain;
-		Hts::BeamSpot Spots[Hts::MaxBeamSpots];
-		const int32 N = Hts::HeadlampSpots(S.bMain, Hts::DippedBeam(HeadHeightM).AimDownDeg, Spots);
 		for (USpotLightComponent* H : Head)
 		{
 			if (!H) continue;
-			if (bOn) AimSpot(H, Forward, Spots[0], 1.0);
+			if (bOn)
+			{
+				H->SetIESTexture(GetProfile(S.bMain));
+				H->SetIntensity(static_cast<float>(GetProfilePeak(S.bMain)));
+				H->SetAttenuationRadius(static_cast<float>((S.bMain ? Hts::MainBeam().RangeM : Hts::DippedBeam(HeadHeightM).RangeM) * 100.0));
+			}
 			H->SetVisibility(bOn);
-		}
-		for (int32 I = 0; I < Wide.Num(); ++I)
-		{
-			if (!Wide[I]) continue;
-			const bool bThis = bOn && I + 1 < N;
-			if (bThis) AimSpot(Wide[I], Forward, Spots[I + 1], 2.0);
-			Wide[I]->SetVisibility(bThis);
 		}
 		for (int32 I = 0; I < 2; ++I)
 		{

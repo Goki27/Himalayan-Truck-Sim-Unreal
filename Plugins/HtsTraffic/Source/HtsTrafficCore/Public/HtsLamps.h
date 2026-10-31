@@ -65,35 +65,13 @@ namespace Hts
 	/** What a lens shows to someone outside its beam: the intensity 10 deg to the side on the horizon (cd); its luminance is this over its area. */
 	HTSTRAFFICCORE_API double LensCandela(bool bMain, double CutoffDownDeg);
 
-	/** The beam as the engine draws it today: a spot light (full inside Inner, nothing past Outer, Unreal's falloff in between) pitched down so
-	 *  its top edge sits about 1 deg over the horizon (a round cone cannot draw R112's cut-off; the profile below can, once it is checked on
-	 *  screen). No fog scattering: the rain fog would glow in every direction. */
+	/** A signal lamp's light as the engine draws it: a spot (full inside Inner, nothing past Outer, Unreal's falloff in between). The headlamps
+	 *  are drawn by their light profile since 31 Oct (BeamProfile; the round spots of 27-30 Oct could not draw R112's cut-off). */
 	struct SpotBeam { double Candela = 0.0, OuterHalfDeg = 0.0, InnerHalfDeg = 0.0, PitchDownDeg = 0.0, RangeM = 0.0; };
-	HTSTRAFFICCORE_API SpotBeam DippedSpot(double LampHeightM);
-	HTSTRAFFICCORE_API SpotBeam MainSpot();
 	HTSTRAFFICCORE_API double SpotCandelaAt(const SpotBeam& Beam, double OffAxisDeg);
-	/** The illuminance on a level road AheadM in front of a lamp LampHeightM up (lux, horizontal surface): what the guard tests and the
-	 *  LAMPLUX log line hold the beam to. */
+	/** The illuminance on a level road AheadM in front of a lamp LampHeightM up (lux, horizontal surface). */
 	HTSTRAFFICCORE_API double RoadLux(const SpotBeam& Beam, double LampHeightM, double AheadM);
-	/** One round spot of a beam drawn as several: its intensity on the axis, the cone (full inside Inner, Unreal's squared falloff to Outer), the
-	 *  axis's elevation (up +) and heading (right +) from the lamp's level forward, and how far it is drawn. */
-	struct BeamSpot { double Candela = 0.0, OuterHalfDeg = 0.0, InnerHalfDeg = 0.0, ElevDeg = 0.0, HeadingDeg = 0.0, RangeM = 0.0; };
-	constexpr int MaxBeamSpots = 8;
-	/** The spots that draw one headlamp (28 Oct, the producer: "the beam is a 1 m pencil"; one round cone pitched down lit +-6 deg): the dipped
-	 *  beam as a hot spot toward the kerb, a kerb-side and an oncoming-side spot and a wide near flood, summed within R112 class B for LEFT-hand
-	 *  traffic at its test points with the cut-off CutoffDownDeg under the horizon (the same points DippedBeamShare passes); the main beam adds
-	 *  its lobe on the horizon. Plain spots, no light profile: the 27 Oct night picture with a profile lit the whole fog. Returns the count. */
-	HTSTRAFFICCORE_API int HeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[MaxBeamSpots]);
-	/** The summed intensity of N spots toward ElevDeg / HeadingDeg (cd). */
-	HTSTRAFFICCORE_API double SpotsCandela(const BeamSpot* Spots, int N, double ElevDeg, double HeadingDeg);
-	/** All the light of N spots (lumen): the integral of SpotsCandela over the sphere. */
-	HTSTRAFFICCORE_API double SpotsLumens(const BeamSpot* Spots, int N);
-	/** The illuminance on a level road AheadM in front of and SideM to the right of a lamp LampHeightM up, from N spots (lux, horizontal). */
-	HTSTRAFFICCORE_API double SpotsRoadLux(const BeamSpot* Spots, int N, double LampHeightM, double AheadM, double SideM);
-	/** A traffic vehicle's cheap beam: two spots for both lamps together (the reach and a wide pool), no shadow; only the nearest few vehicles
-	 *  get them (UHtsTrafficSubsystem budgets them). Returns 2. */
-	HTSTRAFFICCORE_API int TrafficHeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[2]);
-	/** How many traffic vehicles get real beams at once: the nearest lit ones to the truck (main chat, 28 Oct: 2 spots each, the lot within 0.3 ms). */
+	/** How many traffic vehicles get real beams at once: the nearest lit ones to the truck (one profiled spot each, both lamps' light, no shadow). */
 	constexpr int MaxTrafficBeamVehicles = 4;
 
 	/** What the face of a lit headlamp shows a viewer in the direction ElevDeg (up +) / HeadingDeg (right +) from the lamp's forward, in cd/m2: the
@@ -111,11 +89,17 @@ namespace Hts
 	HTSTRAFFICCORE_API double LensNits(double Candela);
 
 	/** Unreal's light profile texture is ProfileSize x ProfileSize: column = angle from the light's axis (0 .. 180 deg), row = angle round it. */
-	constexpr int ProfileSize = 256;
-	/** Fills Out (ProfileSize x ProfileSize, row major, may be null) with the beam for a light that points straight DOWN with its up axis along
-	 *  the vehicle's nose (so the horizon ahead lies across the middle of the texture, 0.7 deg a texel), divided by the beam's peak; returns the
-	 *  peak in candela (the light's intensity), 0 when Out is null. */
-	HTSTRAFFICCORE_API double BeamProfile(bool bMain, double CutoffDownDeg, float* Out);
+	constexpr int ProfileSize = 512;   // 0.35 deg a texel: the cut-off stays a line on the road at 60-80 m (Unreal's r.IESAtlas.Resolution must match)
+	/** A headlamp in the engine since 31 Oct: ONE spot a lamp, its axis ProfileAxisDownDeg under the nose (its up axis in the vertical plane), its
+	 *  outer cone ProfileConeHalfDeg (Unreal's widest), shaped by BeamProfile: R112's cut-off line, zone IV and the sign light, which round spots
+	 *  could not draw. Pitched so the cone holds the road just ahead, the verges and 35 deg over the horizon, and the horizon ahead lies across
+	 *  the texture's columns (0.7 deg a texel up and down). */
+	constexpr double ProfileAxisDownDeg = 45.0;
+	constexpr double ProfileConeHalfDeg = 80.0;
+	/** Fills Out (ProfileSize x ProfileSize, row major, may be null) with the beam, divided by its peak, for a light whose axis is AxisDownDeg
+	 *  under the vehicle's nose with its up axis in the vertical plane (90 = straight down, up along the nose); returns the peak in candela (the
+	 *  light's intensity), 0 when Out is null. An axis that is not 0 .. 180 deg gives a dark profile (all 0, peak 0). */
+	HTSTRAFFICCORE_API double BeamProfile(bool bMain, double CutoffDownDeg, double AxisDownDeg, float* Out);
 
 	struct SignalLampLight { double Candela = 0.0, RangeM = 0.0; };
 	enum class SignalLampKind : uint8_t { Position, Stop, FrontIndicator, RearIndicator };

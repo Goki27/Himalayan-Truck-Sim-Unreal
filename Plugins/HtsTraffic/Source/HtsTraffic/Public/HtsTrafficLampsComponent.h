@@ -24,7 +24,7 @@ public:
 	 *  the blink. bBrake: the brake lamps. */
 	void SetState(bool bHeadlights, int32 IndicatorSide, bool bBlinkOn, bool bBrake = false);
 	bool BrakeLampsOn() const { return bBrakeOn; }
-	/** A real beam (Hts::TrafficHeadlampSpots: two spots, no shadow) while the headlights burn; the subsystem gives it to the nearest few lit
+	/** A real beam (one spot shaped by the beam's light profile, both lamps' light, no shadow) while the headlights burn; the subsystem gives it to the nearest few lit
 	 *  vehicles only (Hts::MaxTrafficBeamVehicles). CutoffDownDeg: the dipped beam's aim. */
 	void SetBeam(bool bOn, bool bMain, double CutoffDownDeg);
 	bool BeamOn() const { return bBeamOn; }
@@ -42,7 +42,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Head;      // left, right
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Indicator; // front left, rear left, front right, rear right
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Brake;     // left, right (rear)
-	UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> Beam;       // the reach, the wide pool (made on first use)
+	UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> Beam;       // the profiled beam (made on first use)
 	bool bBeamOn = false, bBeamMain = false;
 	bool bHeadOn = false;
 	bool bBrakeOn = false;

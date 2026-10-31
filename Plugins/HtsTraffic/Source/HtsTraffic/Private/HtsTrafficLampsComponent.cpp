@@ -2,7 +2,28 @@
 
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Engine/TextureLightProfile.h"
+#include "HAL/IConsoleManager.h"
 #include "HtsLamps.h"
+#include "HtsVehicleLampsComponent.h"
+
+namespace
+{
+	/** The traffic beams' light profiles, one per beam kind and aim (the subsystem's aim is one constant, so two in all), made on first use and
+	 *  shared by every traffic vehicle for the session (rooted: never collected). */
+	UTextureLightProfile* TrafficProfile(bool bMain, double CutoffDownDeg, double& OutPeak)
+	{
+		struct FMade { bool bMain; double Cutoff; double Peak; TWeakObjectPtr<UTextureLightProfile> Tex; };
+		static TArray<FMade> Made;
+		for (const FMade& M : Made)
+			if (M.bMain == bMain && M.Cutoff == CutoffDownDeg && M.Tex.IsValid()) { OutPeak = M.Peak; return M.Tex.Get(); }
+		UHtsVehicleLampsComponent::EnsureProfileAtlas();
+		UTextureLightProfile* T = UHtsVehicleLampsComponent::MakeBeamProfile(nullptr, bMain, CutoffDownDeg, OutPeak);
+		T->AddToRoot();
+		Made.Add(FMade{ bMain, CutoffDownDeg, OutPeak, T });
+		return T;
+	}
+}
 
 void UHtsTrafficLampsComponent::SetBeam(bool bOn, bool bMain, double CutoffDownDeg)
 {
@@ -10,37 +31,33 @@ void UHtsTrafficLampsComponent::SetBeam(bool bOn, bool bMain, double CutoffDownD
 	if (bOn == bBeamOn && (!bOn || bMain == bBeamMain)) return; // nothing changes: no component is touched
 	if (bOn && Beam.Num() == 0)
 	{
-		// the middle of the front face at the lamps' height (both lamps' light in two spots), drawn without shadows
-		for (int32 I = 0; I < 2; ++I)
-		{
-			USpotLightComponent* S = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
-			S->SetupAttachment(this);
-			S->SetRelativeLocation(FVector(HalfSize.X + 5.0, 0.0, -0.2 * HalfSize.Z));
-			S->SetIntensityUnits(ELightUnits::Candelas);
-			S->SetUseTemperature(true);
-			S->SetTemperature(static_cast<float>(Hts::MainBeam().Kelvin));
-			S->SetVolumetricScatteringIntensity(0.0f);
-			S->SetCastShadows(false);
-			S->SetVisibility(false);
-			S->RegisterComponent();
-			Beam.Add(S);
-		}
+		// 31 Oct: ONE spot at the middle of the front face at the lamps' height with both lamps' light, shaped by the same light profile as the
+		// player's lamps (the UMTRI median under R112 / AIS-010's cut-off; it replaced two round spots that drew discs on the rock); no shadows
+		USpotLightComponent* S = NewObject<USpotLightComponent>(this, NAME_None, RF_Transient);
+		S->SetupAttachment(this);
+		S->SetRelativeLocation(FVector(HalfSize.X + 5.0, 0.0, -0.2 * HalfSize.Z));
+		S->SetRelativeRotation(UHtsVehicleLampsComponent::ProfileFrame(FVector::ForwardVector));   // the component's +X is the vehicle's nose
+		S->SetOuterConeAngle(static_cast<float>(Hts::ProfileConeHalfDeg));
+		S->SetInnerConeAngle(static_cast<float>(Hts::ProfileConeHalfDeg - 1.0));
+		S->bUseIESBrightness = false;
+		S->SetIntensityUnits(ELightUnits::Candelas);
+		S->SetUseTemperature(true);
+		S->SetTemperature(static_cast<float>(Hts::MainBeam().Kelvin));
+		S->SetCastShadows(false);
+		S->SetVisibility(false);
+		S->RegisterComponent();
+		Beam.Add(S);
 	}
-	Hts::BeamSpot Spots[2];
-	Hts::TrafficHeadlampSpots(bMain, CutoffDownDeg, Spots);
-	for (int32 I = 0; I < Beam.Num(); ++I)
+	for (USpotLightComponent* S : Beam)
 	{
-		USpotLightComponent* S = Beam[I];
 		if (!S) continue;
 		if (bOn)
 		{
-			const double E = FMath::DegreesToRadians(Spots[I].ElevDeg), H = FMath::DegreesToRadians(Spots[I].HeadingDeg);
-			// the component's +X is the vehicle's nose, +Y its right (Unreal's left-handed frame)
-			S->SetRelativeRotation(FRotationMatrix::MakeFromX(FVector(FMath::Cos(E) * FMath::Cos(H), FMath::Cos(E) * FMath::Sin(H), FMath::Sin(E))).Rotator());
-			S->SetIntensity(static_cast<float>(Spots[I].Candela));
-			S->SetOuterConeAngle(static_cast<float>(Spots[I].OuterHalfDeg));
-			S->SetInnerConeAngle(static_cast<float>(Spots[I].InnerHalfDeg));
-			S->SetAttenuationRadius(static_cast<float>(Spots[I].RangeM * 100.0));
+			double Peak = 0.0;
+			S->SetIESTexture(TrafficProfile(bMain, CutoffDownDeg, Peak));
+			S->SetIntensity(static_cast<float>(2.0 * Peak));                            // both lamps
+			S->SetAttenuationRadius(static_cast<float>((bMain ? Hts::MainBeam().RangeM : Hts::DippedBeam(0.8).RangeM) * 100.0));
+			if (const IConsoleVariable* Scatter = IConsoleManager::Get().FindConsoleVariable(TEXT("hts.Lamps.Scatter"))) S->SetVolumetricScatteringIntensity(Scatter->GetFloat());
 		}
 		S->SetVisibility(bOn);
 	}

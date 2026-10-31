@@ -90,19 +90,41 @@ namespace Hts
 
 	namespace
 	{
-		/** The intensity of the road in front relative to the plateau under the cut-off line, by degrees under the line. Data: UMTRI-2003-37 Table 4 (20 European halogen low beams, sales-weighted median, 12.8 V): the peak is 2 D below the axis, the
-		 *  cut-off line (half of the rise) 0.85 D, so the plateau ends 1.15 D under the line; the points are the mean of the median at 0.5R and at 0, normalised to the peak: 2.5 D .847, 3 D .631, 3.5 D .504, 4 D .373, 4.5 D .304, 5 D .238.
-		 *  Beyond the 5 D the report prints, the fall-off of the last degree carries on (e-fold 2.2 deg): an extrapolation, class E. */
-		double NearRoadDepth(double Below)
+		/** UMTRI-2003-37 (Schoettle, Sivak, Flannagan, Kosmatka, Nov 2003) Table 4: the sales-weighted median of 20 European halogen low beams (12.8 V,
+		 *  the left lamp), candela at 1 .. 5 deg down and 45 deg left .. 45 deg right, written for RIGHT-hand traffic (the kerb is the data's right),
+		 *  the cut-off line (half of the rise) at 0.85 D. The PDF the producer saved, checked 30 Oct (claude_temp/sky_p5/refs/UMTRI-2003-37.pdf). */
+		constexpr int UmRows = 6, UmCols = 45;
+		constexpr double UmLineDownDeg = 0.85, UmPeakCd = 17250.0;
+		const double UmDown[UmRows] = { 1.0, 1.5, 2.0, 3.0, 4.0, 5.0 };
+		const double UmRight[UmCols] = { -45, -40, -35, -30, -25, -20, -15, -10, -9, -8, -7, -6, -5, -4.5, -4, -3.5, -3, -2.5, -2, -1.5, -1, -0.5, 0,
+			0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 35, 40, 45 };
+		const double UmCd[UmRows][UmCols] = {
+			{ 18, 23, 34, 66, 140, 222, 343, 858, 1087, 1303, 1548, 1939, 2226, 2435, 2773, 3080, 3317, 3606, 3909, 4303, 4829, 5678, 7744,
+			  10418, 13340, 14238, 14134, 13278, 11974, 10568, 8604, 7041, 6129, 4925, 4177, 3431, 2614, 2046, 805, 374, 184, 78, 40, 12, 6 },
+			{ 19, 23, 42, 87, 243, 463, 1026, 2436, 3093, 3743, 4641, 5189, 6291, 6563, 7364, 8362, 8653, 9187, 9874, 10615, 12409, 12675, 14242,
+			  15185, 16848, 16582, 15552, 14166, 13119, 11891, 10502, 9244, 7760, 6239, 5083, 4285, 3000, 2373, 1172, 496, 179, 86, 44, 12, 7 },
+			{ 20, 28, 45, 105, 341, 714, 1663, 3702, 4294, 5022, 5394, 6228, 7748, 8529, 9397, 10211, 10905, 11736, 12599, 13716, 14302, 14482, 16128,
+			  17250, 16410, 15291, 14418, 13589, 12543, 11683, 11033, 9952, 8830, 7254, 6132, 5300, 4196, 3382, 1812, 580, 269, 102, 52, 12, 7 },
+			{ 25, 32, 48, 134, 437, 1141, 2396, 4131, 5018, 5701, 6075, 6647, 7379, 7808, 8286, 8882, 9378, 9740, 10003, 9994, 10008, 10925, 10709,
+			  10310, 10145, 10099, 10333, 10285, 9780, 9063, 8390, 8038, 7842, 6715, 5876, 5188, 4737, 4466, 2152, 708, 326, 141, 57, 13, 5 },
+			{ 18, 47, 57, 191, 516, 1301, 2373, 3443, 3733, 4165, 4336, 4638, 4926, 5208, 5395, 5568, 5642, 5719, 5891, 6089, 6423, 6369, 6248,
+			  6174, 6288, 6205, 6026, 5862, 5811, 5743, 5585, 5419, 5298, 4756, 4197, 4061, 3805, 3599, 2282, 931, 370, 171, 55, 13, 5 },
+			{ 24, 41, 75, 207, 601, 1384, 2190, 2756, 2941, 3081, 3099, 3425, 3693, 3779, 3801, 3832, 3838, 4037, 4091, 4032, 3917, 3856, 3920,
+			  4014, 3983, 4065, 4210, 4239, 4222, 4200, 4175, 4096, 3977, 3694, 3462, 3133, 2914, 2801, 1794, 944, 356, 148, 63, 12, 5 },
+		};
+		/** The median lamp at DownDeg under the axis and RightDeg in the data's own frame (right-hand traffic), divided by its peak. Past 5 D the
+		 *  fall-off of the last degree carries on (e-fold 2.2 deg, class E: the report prints 5 D at most); past 45 deg aside (6-24 cd measured
+		 *  there) it fades to 0 at 60 deg (class D), so the spot's cone holds all of it. */
+		double UmtriShare(double DownDeg, double RightDeg)
 		{
-			static const double X[] = { 1.2, 1.65, 2.15, 2.65, 3.15, 3.65, 4.15 };
-			static const double Y[] = { 1.0, 0.847, 0.631, 0.504, 0.373, 0.304, 0.238 };
-			constexpr int N = 7;
-			if (!(Below > X[0])) return 1.0;
-			if (Below >= X[N - 1]) return Y[N - 1] * std::exp(-(Below - X[N - 1]) / 2.2);
-			for (int I = 1; I < N; ++I)
-				if (Below <= X[I]) return Y[I - 1] + (Y[I] - Y[I - 1]) * (Below - X[I - 1]) / (X[I] - X[I - 1]);
-			return Y[N - 1];
+			const double A = std::fabs(RightDeg), Fade = A > 45.0 ? std::max(0.0, (60.0 - A) / 15.0) : 1.0;
+			const double Rt = std::clamp(RightDeg, -45.0, 45.0), Dn = std::clamp(DownDeg, UmDown[0], UmDown[UmRows - 1]);
+			int C = 0; while (C < UmCols - 2 && UmRight[C + 1] < Rt) ++C;
+			int R = 0; while (R < UmRows - 2 && UmDown[R + 1] < Dn) ++R;
+			const double U = (Rt - UmRight[C]) / (UmRight[C + 1] - UmRight[C]), V = (Dn - UmDown[R]) / (UmDown[R + 1] - UmDown[R]);
+			const double Cd = (UmCd[R][C] * (1 - U) + UmCd[R][C + 1] * U) * (1 - V) + (UmCd[R + 1][C] * (1 - U) + UmCd[R + 1][C + 1] * U) * V;
+			const double Tail = DownDeg > UmDown[UmRows - 1] ? std::exp(-(DownDeg - UmDown[UmRows - 1]) / 2.2) : 1.0;
+			return Cd / UmPeakCd * Tail * Fade;
 		}
 	}
 
@@ -114,18 +136,16 @@ namespace Hts
 		// the cut-off: level on the oncoming side (the right), rising at 15 deg from the middle on the kerb side (the left), at most 1.6 deg up
 		const double Line = -CutoffDownDeg + (H < 0.0 ? std::min(-H, 6.0) * std::tan(Rad(15.0)) : 0.0);
 		const double Below = Line - ElevDeg;                                       // deg under the cut-off line
-		// across: the hot spot 1.5 deg to the kerb, plus the wide foreground that lights the verges
-		// (30 Oct) narrower on the oncoming (right) side: AIS-010 Table 1 caps 50R at 15 lx = 9,375 cd and 75R at 7,500 cd, below the kerb side's minima
-		const double Hc = H + 1.5;
-		const double Across = 0.85 * std::exp(-Hc * Hc / (Hc > 0.0 ? 28.0 : 50.0)) + 0.15 * std::exp(-H * H / (2.0 * 18.0 * 18.0));
 		if (Below >= 0.0)
 		{
-			// a sharp rise in the first 0.35 deg under the line, full to 1.2 deg, then the road in front falls off slowly
-			const double T = std::min(Below / 0.35, 1.0);
-			const double Rise = T * T * (3.0 - 2.0 * T);
-			// 30 Oct: the road in front falls off as the median low beam of UMTRI-2003-37 does (see NearRoadDepth); it was a design value (4 deg e-fold)
-			const double Depth = NearRoadDepth(Below);
-			return Rise * Depth * Across;
+			// 31 Oct: under the line the beam IS the UMTRI-2003-37 median (mirrored for left-hand traffic: our right, the oncoming side, is the
+			// data's left), its line at our aim; it replaced a hot spot and a wide Gaussian that were too narrow deep down and too bright at the
+			// verges near the line. Between the line and the data's first row (1 D) the first row rises from the line over 0.35 deg.
+			const double Down = -ElevDeg - CutoffDownDeg + UmLineDownDeg;
+			if (Down >= UmDown[0]) return UmtriShare(Down, -H);
+			const auto Rise = [](double B) { const double T = std::clamp(B / 0.35, 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
+			const double BelowAtRow = Line + CutoffDownDeg + UmDown[0] - UmLineDownDeg;   // >= 0.15: the line never sits under the first row
+			return UmtriShare(UmDown[0], -H) * Rise(Below) / Rise(BelowAtRow);
 		}
 		// above the line: the little light R112 wants for the signs (points 1-8), well under zone III's 625 cd
 		return 0.012 * std::exp(Below / 5.0) * std::exp(-H * H / (2.0 * 15.0 * 15.0));
@@ -177,46 +197,34 @@ namespace Hts
 		return std::min(std::max(BeamCandela(bMain, ElevDeg, H, CutoffDownDeg), HeadLensFloorCd) / Area, MaxNits);
 	}
 
-	double BeamProfile(bool bMain, double CutoffDownDeg, float* Out)
+	double BeamProfile(bool bMain, double CutoffDownDeg, double AxisDownDeg, float* Out)
 	{
 		if (!Out) return 0.0;
-		// Unreal's lookup (IESLightProfilesCommon.ush) for a light pointing down with its up axis along the nose: the column is the angle from
-		// straight down (90 + elevation), the row the angle round it, which is 90 deg less the heading. Texel centres at (i + 0.5) / size.
 		const int S = ProfileSize;
-		std::vector<double> Cd(static_cast<size_t>(S) * S);
+		std::vector<double> Cd(static_cast<size_t>(S) * S, 0.0);
 		double Peak = 0.0;
-		for (int Y = 0; Y < S; ++Y)
-			for (int X = 0; X < S; ++X)
-			{
-				const double E = (X + 0.5) / S * 180.0 - 90.0;
-				const double Round = ((Y + 0.5) / S - 0.5) * 360.0;
-				const double V = BeamCandela(bMain, E, 90.0 - Round, CutoffDownDeg);
-				Cd[static_cast<size_t>(Y) * S + X] = V;
-				Peak = std::max(Peak, V);
-			}
+		// Unreal's lookup (IESLightProfilesCommon.ush): the column is the angle Theta from the light's axis X, the row the angle Phi round it from
+		// the light's Y (= Z x X, here the vehicle's right) toward its Z (up). With X pitched P under the nose and Z in the vertical plane, a texel's
+		// direction in the lamp's frame (forward, right, up) is cos(Theta) X + sin(Theta) (cos(Phi) Y + sin(Phi) Z). Texel centres at (i + 0.5) / size.
+		if (Finite(AxisDownDeg) && AxisDownDeg >= 0.0 && AxisDownDeg <= 180.0)
+		{
+			const double P = Rad(AxisDownDeg);
+			const double Xf = std::cos(P), Xu = -std::sin(P), Zf = std::sin(P), Zu = std::cos(P);
+			for (int Y = 0; Y < S; ++Y)
+				for (int X = 0; X < S; ++X)
+				{
+					const double Theta = (X + 0.5) / S * Pi, Phi = ((Y + 0.5) / S - 0.5) * 2.0 * Pi;
+					const double Fwd = std::cos(Theta) * Xf + std::sin(Theta) * std::sin(Phi) * Zf;
+					const double Right = std::sin(Theta) * std::cos(Phi);
+					const double Up = std::cos(Theta) * Xu + std::sin(Theta) * std::sin(Phi) * Zu;
+					const double E = std::asin(std::clamp(Up, -1.0, 1.0)) * 180.0 / Pi, H = std::atan2(Right, Fwd) * 180.0 / Pi;
+					const double V = BeamCandela(bMain, E, H, CutoffDownDeg);
+					Cd[static_cast<size_t>(Y) * S + X] = V;
+					Peak = std::max(Peak, V);
+				}
+		}
 		for (size_t I = 0; I < Cd.size(); ++I) Out[I] = Peak > 0.0 ? static_cast<float>(Cd[I] / Peak) : 0.0f;
 		return Peak;
-	}
-
-	SpotBeam DippedSpot(double LampHeightM)
-	{
-		// the axis meets the road 12 m ahead, the cone's top edge 0.2 deg over the horizon, full intensity in its inner half (toward the horizon it gives a few hundred cd, about
-		// R112's B50 limit of 350); the intensity gives 25 lux on the road 10 m ahead: design values held by Lamps_TheSpotBeamsLightTheRoadSanely
-		const double H = Finite(LampHeightM) && LampHeightM > 0.3 ? LampHeightM : 1.0;
-		SpotBeam B;
-		B.PitchDownDeg = std::atan(H / 12.0) * 180.0 / Pi;
-		B.OuterHalfDeg = B.PitchDownDeg + 0.2;
-		B.InnerHalfDeg = 0.5 * B.OuterHalfDeg;
-		B.RangeM = 60.0;
-		B.Candela = 1.0;
-		B.Candela = std::min(25.0 / std::max(RoadLux(B, H, 10.0), 1e-9), 40000.0);
-		return B;
-	}
-
-	SpotBeam MainSpot()
-	{
-		// R112 class B: Imax 40,500 .. 215,000 cd on the horizon, H-2.5 at least 20,300 and H-5 at least 5,100 cd
-		return SpotBeam{ 75000.0, 10.0, 2.5, 0.0, 150.0 };
 	}
 
 	double SpotCandelaAt(const SpotBeam& Beam, double OffAxisDeg)
@@ -234,98 +242,6 @@ namespace Hts
 		const double Dist2 = AheadM * AheadM + LampHeightM * LampHeightM;
 		if (Dist2 > Beam.RangeM * Beam.RangeM) return 0.0;
 		return SpotCandelaAt(Beam, Down - Beam.PitchDownDeg) * (LampHeightM / std::sqrt(Dist2)) / Dist2;
-	}
-
-	namespace
-	{
-		struct LampDir { double X, Y, Z; };
-		LampDir DirOf(double ElevDeg, double HeadingDeg)
-		{
-			const double E = Rad(ElevDeg), H = Rad(HeadingDeg);
-			return { std::cos(E) * std::cos(H), std::cos(E) * std::sin(H), std::sin(E) };
-		}
-		double SpotOne(const BeamSpot& S, const LampDir& D)
-		{
-			const LampDir A = DirOf(S.ElevDeg, S.HeadingDeg);
-			const double CosA = std::clamp(A.X * D.X + A.Y * D.Y + A.Z * D.Z, -1.0, 1.0);
-			const double CosO = std::cos(Rad(S.OuterHalfDeg)), CosI = std::cos(Rad(S.InnerHalfDeg));
-			const double F = std::clamp((CosA - CosO) / std::max(CosI - CosO, 1e-9), 0.0, 1.0);
-			return S.Candela * F * F;
-		}
-	}
-
-	int HeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[MaxBeamSpots])
-	{
-		const double C = Finite(CutoffDownDeg) ? std::clamp(CutoffDownDeg, 0.0, 3.0) : 1.0;
-		// each spot's axis sits its outer half-angle under its top edge; the tops follow R112's cut-off for left-hand traffic: lowest on the
-		// oncoming side (right), up the 15 deg kink on the kerb side (left). Fitted by Debug_FitTheBeamSpots to R112 class B's points for left-
-		// hand traffic (glare B50R / BL / zone III, reach 75L / 50L / 50V, width 25L / 25R, the 75R / 50R and zone I caps; held by
-		// Lamps_TheSpotBeamIsR112ClassBForLeftHandTraffic) plus +-20 deg of spread and the road guards. Round cones cannot draw R112's flat
-		// zone IV band (2,500 cd under the whole line): 1,000 cd there, and no sign light above the cut-off (points 1-8). Drawn to sqrt(cd) m
-		struct Def { double Cd, Outer, Inner, TopAboveCutoff, Heading, RangeM; };
-		static const Def Dipped[] = {
-			// 30 Oct: refitted to the UMTRI-2003-37 median low beam (Table 4, 20 European lamps) together with the R112 / AIS-010 points: soft edges (inner far under outer), the verges no longer 2-6 times too bright, 8 spots
-			// (the first shadowed, the rest shared by both lamps, no shadow). Debug_FitTheBeamSpots with the UMTRI loss; rms ln error 0.57 (a factor 1.8; the old table 1.03 / 2.8), the lamp flux under 1,000 lm in the fit.
-			{ 18277.0, 3.00, 1.49, 1.15, -1.50, 140.0 },  // the hot spot toward the kerb: the long reach (75L, 50L, the lane 50-70 m ahead), soft edge
-			{ 2287.0, 9.15, 8.48, 0.70, 4.12, 45.0 },     // the oncoming side, wide
-			{ 3713.0, 4.45, 4.26, 2.04, -7.40, 45.0 },    // the kerb side, up the kink
-			{ 2012.0, 16.30, 9.42, 3.66, -17.17, 45.0 },  // the kerb verge
-			{ 2010.0, 13.58, 13.31, 1.39, 12.32, 45.0 },  // the oncoming verge
-			{ 1544.0, 4.91, 2.75, 1.40, 3.50, 45.0 },     // the oncoming lane under the line
-			{ 5310.0, 3.21, 1.63, 2.42, -5.00, 45.0 },    // the kerb road ahead, close
-			{ 1054.0, 5.01, 3.61, 1.20, 1.50, 45.0 },     // the lane in front
-		};
-		int N = 0;
-		for (const Def& D : Dipped)
-			Out[N++] = BeamSpot{ D.Cd, D.Outer, D.Inner, -C + D.TopAboveCutoff - D.Outer, D.Heading, D.RangeM };
-		// the main beam: its lobe on the horizon (R112 6.3.3 class B) in the hot spot's place (one lamp, its dipped filament off: HV stays in the
-		// 80 % isolux), the wide spots stay on (R48 6.2.7.2)
-		if (bMain) Out[0] = BeamSpot{ MainBeam().Candela, 6.0, 2.5, 0.0, 0.0, MainBeam().RangeM };
-		return N;
-	}
-
-	double SpotsCandela(const BeamSpot* Spots, int N, double ElevDeg, double HeadingDeg)
-	{
-		if (!Spots || N <= 0 || !Finite(ElevDeg) || !Finite(HeadingDeg)) return 0.0;
-		const LampDir D = DirOf(ElevDeg, HeadingDeg);
-		double Sum = 0.0;
-		for (int I = 0; I < N; ++I) Sum += SpotOne(Spots[I], D);
-		return Sum;
-	}
-
-	double SpotsLumens(const BeamSpot* Spots, int N)
-	{
-		if (!Spots || N <= 0) return 0.0;
-		// lumen = the integral of candela over the solid angle, d(omega) = cos(elevation) d(elevation) d(heading); the spots lie within -45 .. +20 deg up, +-90 deg across
-		constexpr double StepE = 0.1, StepH = 0.25;
-		double Sum = 0.0;
-		for (double E = -45.0; E <= 20.0; E += StepE)
-		{
-			const double W = std::cos(Rad(E)) * Rad(StepE) * Rad(StepH);
-			for (double H = -90.0; H < 90.0; H += StepH) Sum += SpotsCandela(Spots, N, E, H) * W;
-		}
-		return Sum;
-	}
-
-	double SpotsRoadLux(const BeamSpot* Spots, int N, double LampHeightM, double AheadM, double SideM)
-	{
-		if (!Finite(LampHeightM) || !Finite(AheadM) || !Finite(SideM) || LampHeightM <= 0.0 || AheadM <= 0.0) return 0.0;
-		const double Flat2 = AheadM * AheadM + SideM * SideM, Dist2 = Flat2 + LampHeightM * LampHeightM, Dist = std::sqrt(Dist2);
-		const double Elev = -std::atan2(LampHeightM, std::sqrt(Flat2)) * 180.0 / Pi, Heading = std::atan2(SideM, AheadM) * 180.0 / Pi;
-		double Sum = 0.0;
-		for (int I = 0; I < N && Spots; ++I)
-			if (Dist <= Spots[I].RangeM) Sum += SpotOne(Spots[I], DirOf(Elev, Heading));
-		return Sum * (LampHeightM / Dist) / Dist2;
-	}
-
-	int TrafficHeadlampSpots(bool bMain, double CutoffDownDeg, BeamSpot (&Out)[2])
-	{
-		// both lamps' light in two spots at the middle of the front: the reach and a wide pool, fitted by Debug_FitTheTrafficSpots (no glare at
-		// B50R or zone III for the pair, 50L / 50V reach, the road +-12 deg aside); the main beam's lobe takes the reach spot's place
-		const double C = Finite(CutoffDownDeg) ? std::clamp(CutoffDownDeg, 0.0, 3.0) : 1.0;
-		Out[0] = bMain ? BeamSpot{ 2.0 * MainBeam().Candela, 6.0, 2.5, 0.0, 0.0, 200.0 } : BeamSpot{ 28125.0, 3.91, 3.52, -C + 0.60 - 3.91, -1.5, 140.0 };
-		Out[1] = BeamSpot{ 6600.0, 34.5, 32.09, -C + 0.60 - 34.5, 0.0, 40.0 };
-		return 2;
 	}
 
 	double LensNits(double Candela)

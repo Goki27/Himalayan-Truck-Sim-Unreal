@@ -1681,10 +1681,16 @@ bool FHtsTrafficLampsByLightTest::RunTest(const FString& Parameters)
 			{
 				++Beams;
 				FarthestBeam = FMath::Max(FarthestBeam, D);
+				// 31 Oct: one spot shaped by the beam's light profile (both lamps' light), its axis Hts::ProfileAxisDownDeg under the vehicle's nose
 				const USpotLightComponent* S0 = L->GetBeamLight(0);
-				const USpotLightComponent* S1 = L->GetBeamLight(1);
-				TestTrue(TEXT("a beam: two spots, lit, no shadow"), S0 && S1 && S0->IsVisible() && S1->IsVisible() && !S0->CastShadows && !S1->CastShadows);
-				if (S0) TestTrue(TEXT("a beam: down the road ahead of its vehicle"), FVector::DotProduct(S0->GetForwardVector(), It->GetActorForwardVector()) > 0.95);
+				TestTrue(TEXT("a beam: one profiled spot, lit, no shadow"), S0 && !L->GetBeamLight(1) && S0->IsVisible() && !S0->CastShadows && S0->IESTexture && !S0->bUseIESBrightness);
+				if (S0)
+				{
+					const FVector Dir = S0->GetForwardVector(), Nose = It->GetActorForwardVector();
+					const double Down = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, FVector(Nose.X, Nose.Y, 0.0).GetSafeNormal()), -1.0, 1.0)));
+					TestTrue(FString::Printf(TEXT("a beam: its axis %.1f deg under the nose (%.0f), the light's right the vehicle's right"), Down, Hts::ProfileAxisDownDeg),
+						FMath::IsNearlyEqual(Down, Hts::ProfileAxisDownDeg, 3.0) && Dir.Z < 0.0 && FVector::DotProduct(S0->GetRightVector(), It->GetActorRightVector()) > 0.99);
+				}
 			}
 			else NearestWithout = FMath::Min(NearestWithout, D);
 		}
