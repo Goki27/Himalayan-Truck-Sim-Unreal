@@ -41,8 +41,8 @@ namespace
 
 	// ---- the full-screen weather material -------------------------------------------------------------------------------------------------------
 	// Inputs (all from the collection or the view): Color the scene colour after the tone mapper, Depth the scene depth in cm (the sky is far), UV the screen position 0..1, ViewSize, Time, Rain, Snow, Stars,
-	// Flash (lightning), WindX / WindY. Rain and snow are drawn in three layers at 8, 28 and 98 m (rain) and 6, 24 and 96 m (snow), each only where the scene is farther than its layer, so a streak never
-	// shows in front of a near wall; the stars only where the depth says sky. Written to be cheap: no texture reads, three short loops.
+	// Flash (lightning), WindX / WindY. Rain (lit by the light around it and sized by perspective, HtsEnvRainLook.h) and snow are drawn in three layers at 2, 6 and 18 m (rain) and 6, 24 and 96 m (snow), each only where the scene is farther than its layer, so a streak never
+	// shows in front of a near wall; the stars only where the depth says sky. Written to be cheap: five texture reads (the light around a drop), three short loops.
 	const TCHAR* const PostProcessCode = TEXT(R"HLSL(
 float3 col = Color.rgb;
 float d = Depth.x;
@@ -55,27 +55,41 @@ if (Dbg.x > 0.5 && Dbg.x < 1.5) col = lerp(col, float3(1.0, 0.0, 1.0), 0.35);
 if (Dbg.x > 1.5 && Dbg.x < 2.5) skyMask = 1.0;
 if (Dbg.x > 2.5) return saturate(log10(max(d, 1.0)) / 8.0).xxx;
 
-// rain streaks
-float rainAmt = 0.0;
+// rain streaks (HtsEnvRainLook.h): a drop emits nothing, it shows the light around it: RainDropGain (1.6) x the mean of five taps of the picture around the
+// pixel, so with no light there is no rain to see (31 Oct, visual review 28: the old overlay added a constant colour after the tone mapper). Perspective sets
+// the size: at d metres a drop falling 6.55 m/s (a 2 mm drop) for the 1/30 s exposure draws v t / (2 d tan(vfov / 2)) of the screen height, D / (2 d tan) wide
+// (spread over a pixel and dimmed by the ratio when thinner); layers at 2, 6 and 18 m, farther rain is the fog's haze. The cells hash with integers (no float sin)
+float cotHalf = View.ViewToClip[1][1];
+float px = 1.0 / max(res.y, 1.0);
+float3 around = float3(0.0, 0.0, 0.0);
+[unroll] for (int a = 0; a < 5; a++)
+	around += SceneTextureLookup(UV + float2(cos(a * 1.2566), sin(a * 1.2566)) * float2(0.03 / aspect, 0.03), 14, false).rgb;
+around *= 0.2;
+float rainCov = 0.0;
 float lean = clamp((WindX.x - WindY.x * 0.3) * 0.02, -0.35, 0.35) + 0.04;
 for (int L = 0; L < 3; L++)
 {
-	float layerD = 800.0 * pow(3.5, (float)L);
-	float inFront = saturate((d - layerD) / (layerD * 0.25));
-	float2 g = float2(UV.x * aspect * (70.0 + 55.0 * L), UV.y * (9.0 + 5.0 * L));
+	float dm = 2.0 * pow(3.0, (float)L);
+	float inFront = saturate((d - dm * 100.0) / (dm * 25.0));
+	float lenS = 0.2183 * cotHalf / (2.0 * dm);
+	float widS = 0.002 * cotHalf / (2.0 * dm);
+	float cellH = 2.5 * lenS;
+	float2 g = float2(UV.x * aspect, UV.y) / cellH;
 	g.x += g.y * lean * 0.6;
-	g.y += t * (9.0 + 3.0 * L) + L * 17.0;
+	g.y -= t / (2.5 * 0.0333333) + L * 17.0;
 	float2 cell = floor(g);
 	float2 f = frac(g);
-	float h = frac(sin(dot(cell, float2(12.9898, 78.233)) + L * 7.1) * 43758.5453);
+	uint2 rc = (uint2)(int2)cell;
+	uint rh = rc.x * 0x8da6b343u ^ rc.y * 0xd8163841u ^ (uint)(L + 3) * 0xcb1ab31fu;
+	rh ^= rh >> 16; rh *= 0x7feb352du; rh ^= rh >> 15; rh *= 0x846ca68bu; rh ^= rh >> 16;
+	float h = (rh >> 8) * (1.0 / 16777216.0);
 	float on = (h < Rain.x * (0.55 - 0.12 * L)) ? 1.0 : 0.0;   // never "step(h, 0)": the hash is exactly 0 in a few cells and a dry sky would get streaks
 	float x0 = 0.25 + 0.5 * frac(h * 91.7);
-	float w = 0.05 + 0.03 * L;
-	float len = 0.45 + 0.5 * frac(h * 17.3);
-	float streak = saturate(1.0 - abs(f.x - x0) / w) * smoothstep(0.0, 0.12, f.y) * (1.0 - smoothstep(len * 0.5, len, f.y));
-	rainAmt += on * streak * inFront * (0.9 - 0.2 * L) * (0.45 + 0.55 * frac(h * 91.7 + 0.37));
+	float wCell = max(widS, px) / cellH;
+	float streak = saturate(1.0 - abs(f.x - x0) / wCell) * smoothstep(0.0, 0.05, f.y) * (1.0 - smoothstep(0.35, 0.4, f.y));
+	rainCov += on * streak * inFront * (widS / max(widS, px));
 }
-col = lerp(col, col + float3(0.50, 0.55, 0.62), saturate(rainAmt) * 0.45);
+col = lerp(col, 1.6 * around, saturate(rainCov));
 
 // snow flakes
 float snowAmt = 0.0;
