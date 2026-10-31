@@ -1335,6 +1335,13 @@ bool FHtsTrafficSignalsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a flash and the right indicator at once"), Test->HeadlightsOn() && Test->LitIndicator() == 1);
 	Test->SetState(false, 0, true);
 	TestTrue(TEXT("no indicator: no indicator lamp, whatever the blink"), !Test->HeadlightsOn() && Test->LitIndicator() == 0);
+	// the point lamps are omni glow stand-ins, not the lamps' own light: they stay out of the volumetric fog as the player's signal lamps do (31 Oct,
+	// sky hold5: they were the rain veil, the pre-tonemap haze over the road fell from 0.12 to 0.01 with the traffic cleared); the fog sees the profiled beam only
+	TArray<UPointLightComponent*> Points;
+	Holder->GetComponents(Points);
+	int32 Omni = 0, Scattering = 0;
+	for (const UPointLightComponent* P : Points) if (P && !P->IsA<USpotLightComponent>()) { ++Omni; if (P->VolumetricScatteringIntensity != 0.f) ++Scattering; }
+	TestTrue(*FString::Printf(TEXT("8 point lamps (%d), none scatters in the volumetric fog (%d do)"), Omni, Scattering), Omni == 8 && Scattering == 0);
 	Holder->Destroy();
 	Sys->ClearVehicles();
 	return true;

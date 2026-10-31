@@ -79,6 +79,7 @@ UPointLightComponent* UHtsTrafficLampsComponent::MakeLamp(const FVector& At, con
 	L->SetLightColor(Colour);
 	L->SetIntensity(Intensity);
 	L->SetAttenuationRadius(Radius);
+	L->SetVolumetricScatteringIntensity(0.0f);   // an omni stand-in for the lamp's glow, not its light: in rain fog it made a veil (31 Oct); the beam spot scatters
 	L->SetCastShadows(false);
 	L->SetVisibility(false);
 	L->RegisterComponent();
