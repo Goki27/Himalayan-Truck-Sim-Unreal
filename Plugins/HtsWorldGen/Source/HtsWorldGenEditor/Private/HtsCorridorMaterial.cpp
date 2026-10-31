@@ -34,6 +34,8 @@ namespace
 	};
 }
 
+static int32 GSeason = 2;      // G6: the season the sim renders (0..3, -Season=); declared before Make(), which writes it to the instance, and read by SetAlbedo for the target
+
 const TArray<HtsCorridorMaterial::FParam>& HtsCorridorMaterial::Params()
 {
 	static const TArray<FParam> P = {
@@ -61,6 +63,7 @@ const TArray<HtsCorridorMaterial::FParam>& HtsCorridorMaterial::Params()
 		{ TEXT("VergeBareM"), 2.5, TEXT("bare (no grass) to 2.5 m beyond the carriageway edge: the formation band is the shoulder (0.9 / 1.25 / 0.5 m, HtsCorridorRoads::RdsShoulderM) + the lined drain 0.6 m = 1.5-1.85 m, plus 0.65 m for the bilinear read of the 4 m texel (K30 margin); design value: grass stops at the drain") },
 		{ TEXT("VergeGrassM"), 4.0, TEXT("full grass from 4 m beyond the carriageway edge: producer rule R8 (nothing solid within 4 m of the road); the fade 2.5-4 m is a design value") },
 		{ TEXT("BuiltUpBare"), 0.0, MatNoGround },
+		{ TEXT("Season"), 2.0, TEXT("the season the sim renders, 0 pre-monsoon (Apr-Jun) / 1 monsoon (Jul-Sep) / 2 post-monsoon (Oct-Nov) / 3 winter (Dec-Mar), the head's four of 31 Oct; 2 = the default date 14 October 12:00 (HtsEnvState.cpp); -Season=<n> overrides; the parent carries the parameter unconnected until the per-season tints exist (the follow-up), the instance's grass tints aim at the season's measured target (ROAD_SOURCE_FORENSICS 9.29)") },
 	};
 	return P;
 }
@@ -184,6 +187,7 @@ bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 	}
 	// the ground's albedo: measured from the texture sources, the tints set to sourced values (the open ground read near white under overcast light, sky 31 Oct)
 	if (!SetAlbedo(M, MI, OutReport, OutError)) return false;
+	MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("Season"))), float(GSeason));      // G6: the season the sim renders (the parent carries the parameter unconnected until the switch exists)
 	MI->PostEditChange();
 	MI->MarkPackageDirty();
 	if (bNew) FAssetRegistryModule::AssetCreated(MI);
@@ -221,6 +225,14 @@ namespace
 	TOptional<FLinearColor> GGroundRead;
 	struct FGroundTarget { double Y; FVector3d Chroma; FString Source; };
 	TOptional<FGroundTarget> GGroundTarget;
+	// G6: the measured ground targets per season (forensics 9.29, CC Kumaon photographs, ground regions only, asphalt-relative): Y, chromaticity r g b
+	struct FSeasonTarget { const TCHAR* Name; double Y; FVector3d Chroma; const TCHAR* Source; };
+	const FSeasonTarget MatSeasons[4] = {
+		{ TEXT("pre-monsoon (Apr-Jun)"), 0.09, FVector3d(0.45, 0.32, 0.23), TEXT("wm_way_to_jageshwar_temple_almora.jpg 26 May 2017, the pine-needle litter bank on wet asphalt 0.07 (design: the litter, the grass not measured)") },
+		{ TEXT("monsoon (Jul-Sep)"), 0.06, FVector3d(0.30, 0.43, 0.27), TEXT("wm_beautiful_danger_zone.jpg 9 Jul 2016, the green slope's ground cover on the sign's white 0.8 (overcast: b may read high by ~0.02)") },
+		{ TEXT("post-monsoon (Oct-Nov)"), 0.085, FVector3d(0.34, 0.41, 0.25), TEXT("14 October = 0.77 x the monsoon ground + 0.23 x the November ground (wm_bageshwar_kanda_road_01.jpg 24 Nov 2019, verge + bank on asphalt 0.12), a labelled design value") },
+		{ TEXT("winter (Dec-Mar)"), 0.14, FVector3d(0.40, 0.34, 0.26), TEXT("wm_ranikhet_1.jpg 3 Jan 2010, the sunlit straw verge and mound (chromaticity; the road clipped, so Y 0.14 = design between the November bank 0.10 and verge 0.22)") },
+	};
 	constexpr double MatRockMinY = 0.10, MatRockMaxY = 0.30;    // head 31 Oct (rock 0.1-0.3; granite 0.20-0.25, Engineering ToolBox via sky's report): kept when inside, pulled to 0.20 when outside
 
 	double MatY(const FLinearColor& C) { return 0.2126 * C.R + 0.7152 * C.G + 0.0722 * C.B; }
@@ -259,6 +271,7 @@ namespace
 
 void HtsCorridorMaterial::SetGroundRead(const TOptional<FLinearColor>& Read) { GGroundRead = Read; }
 void HtsCorridorMaterial::SetGroundTarget(double Y, const FVector3d& Chroma, const FString& Source) { GGroundTarget = FGroundTarget{ Y, Chroma, Source }; }
+bool HtsCorridorMaterial::SetSeason(int32 Season) { if (Season < 0 || Season > 3) return false; GSeason = Season; return true; }
 
 bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI, FString& OutReport, FString& OutError)
 {
@@ -296,9 +309,11 @@ bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI,
 	if (GGroundRead.IsSet())
 	{
 		FVector3d Kv;
-		const double TgtY = GGroundTarget.IsSet() ? GGroundTarget->Y : MatGroundVisY;
-		const FVector3d TgtChroma = GGroundTarget.IsSet() ? GGroundTarget->Chroma : MatGroundChroma;
-		const FString TgtSource = GGroundTarget.IsSet() ? GGroundTarget->Source : FString(MatGroundSource);
+		// the caller's target, else the season's measured one (G6); the first target of G4 (MatGroundVisY / MatGroundChroma) is kept only as the record of that step
+		const FSeasonTarget& Se = MatSeasons[FMath::Clamp(GSeason, 0, 3)];
+		const double TgtY = GGroundTarget.IsSet() ? GGroundTarget->Y : Se.Y;
+		const FVector3d TgtChroma = GGroundTarget.IsSet() ? GGroundTarget->Chroma : Se.Chroma;
+		const FString TgtSource = GGroundTarget.IsSet() ? GGroundTarget->Source : FString::Printf(TEXT("season %d %s: %s"), GSeason, Se.Name, Se.Source);
 		Kc = HtsAlbedo::TintFor(GGroundRead.GetValue(), TgtY, TgtChroma, MatTintMinK, MatTintMaxK, &Kv);
 		const FLinearColor& Rd = GGroundRead.GetValue();
 		const FLinearColor Ex(Rd.R * Kc.R, Rd.G * Kc.G, Rd.B * Kc.B, 1.f);

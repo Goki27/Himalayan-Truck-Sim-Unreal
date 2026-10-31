@@ -38,4 +38,6 @@ namespace HtsCorridorMaterial
 	void SetGroundRead(const TOptional<FLinearColor>& Read);
 	/** G5: the target as given by the caller (-GroundTarget=Y,r,g[,b]); unset: the measured constants of 31 Oct (SetAlbedo). */
 	void SetGroundTarget(double Y, const FVector3d& Chroma, const FString& Source);
+	/** G6: the season the sim renders (0 pre-monsoon, 1 monsoon, 2 post-monsoon = the default date, 3 winter): the instance's Season scalar and, without a caller's target, the season's measured ground target. False outside 0..3. */
+	bool SetSeason(int32 Season);
 }

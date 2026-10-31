@@ -379,6 +379,8 @@ namespace
 			if (!(Ty > 0.0 && Ty <= 1.0 && Tr >= 0.0 && Tg >= 0.0 && Tb >= 0.0 && Tr + Tg + Tb > 0.5 && Tr + Tg + Tb < 1.5)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-GroundTarget: Y in (0, 1], fractions >= 0 summing near 1 (got \'%s\')"), *GroundTarget); return 2; }
 			HtsCorridorMaterial::SetGroundTarget(Ty, FVector3d(Tr, Tg, Tb), FString::Printf(TEXT("-GroundTarget=%s (the caller\'s measurement)"), *GroundTarget));
 		}
+		int32 Season = -1;
+		if (FParse::Value(*Params, TEXT("Season="), Season) && !HtsCorridorMaterial::SetSeason(Season)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-Season=<n> takes 0 pre-monsoon, 1 monsoon, 2 post-monsoon, 3 winter (got %d)"), Season); return 2; }
 		const bool bOk = HtsCorridorMaterial::Make(Report, Err);
 		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor material: %s"), *Report);
 		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor material: %s"), *Err); return 4; }

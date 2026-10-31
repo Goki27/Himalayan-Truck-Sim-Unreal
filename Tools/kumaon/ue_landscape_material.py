@@ -212,6 +212,7 @@ gd = lerp(gf, dirt_c, mul(bare, one_minus(rock_mask, -600, -250), -450, -200), -
 gr = lerp(gd, rock, rock_mask, -250, -300)
 gs = lerp(gr, snow, snow_mask, -100, 0)
 tint = lerp(scalar('MacroDark', 0.75, -400, 900), scalar('MacroBright', 1.15, -400, 980), mr, -250, 800)
+scalar('Season', 2.0, -400, 1060, group='Season')    # G6 (31 Oct 2026): the season the sim renders, 0 pre-monsoon (Apr-Jun) / 1 monsoon (Jul-Sep) / 2 post-monsoon (Oct-Nov) / 3 winter (Dec-Mar); unconnected: the parameter first (the corridor instance sets it from the date), the per-season tints are the follow-up
 base = mul(gs, tint, 100, 0)
 mel.connect_material_property(base, '', E.MaterialProperty.MP_BASE_COLOR)
 
