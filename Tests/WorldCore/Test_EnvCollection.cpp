@@ -8,6 +8,7 @@
 
 #include "World/Core/HtsEnvCollection.h"
 #include "World/Core/HtsEnvState.h"
+#include "World/Core/HtsWorldScale.h"
 
 using namespace HtsEnv;
 
@@ -104,4 +105,19 @@ HTS_TEST(EnvCollection_IceNeedsAFreezingWetRoad)
 	for (int K = 0; K < 4; ++K) HTS_CHECK_EQ(FindVector(C, "IceLow")->V[K], 0.0);
 	HTS_CHECK(FindVector(C, "IceHigh")->V[0] == 0.0);
 	HTS_CHECK(FindScalar(C, "RoadTemperatureC")->Value > 10.0);
+}
+
+HTS_TEST(EnvCollection_KumaonStillWritesItsOwnAltitudeScale)
+{
+	// 31 Oct (head): the saved default is now real size (1); Kumaon's compressed heights must still reach the materials as 10. At run time the scale is the map's (HtsWorldScale, resolved by
+	// the world state subsystem) and the sky actor writes it every tick through MakeCollectionValues: the saved default never reaches a world with the actor.
+	double Scale = 0.0;
+	HTS_REQUIRE(AltitudeScaleForMap("Kumaon", Scale));
+	World W;
+	W.ApplyPreset(Preset::ClearNoon);
+	SiteQuery Q;
+	Q.AltitudeM = 1600.0;
+	const CollectionValues C = MakeCollectionValues(W, W.MakeLook(Q), 1600.0, Scale, 0.0);
+	HTS_CHECK_EQ(FindScalar(C, "AltitudeScale")->Value, 10.0);
+	HTS_CHECK_EQ(FindScalar(ClearDayCollectionDefaults(), "AltitudeScale")->Value, 1.0);
 }
