@@ -113,7 +113,7 @@ def gn_rcc(pieces, suffix=''):
     PW = g.inp('PierLengthM', 7.0, 1.0, 30.0, desc='pier wall length across the road (before skew)'); PWN = g.inp('PierPieceLengthM', 8.0, 1.0, 30.0)
     PT = g.inp('PierScaleX', 1.0, 0.3, 2.0, desc='pier top width (IRC:78 by span) / modelled 1.2 m'); XL = g.inp('CrossGirderLines', 3.0, 2.0, 12.0, desc='cross girder lines per span (ends + intermediates at 6 m)')
     CPN = g.inp('CapPieceLengthM', 9.0, 1.0, 30.0)
-    WEAR = g.inp('DrawWear', 0.0, 0.0, 1.0, desc='1 = place asphalt tiles (where the road mesh does not cross the bridge)')
+    WEAR = g.inp('DrawWear', 1.0, 0.0, 1.0, desc='asphalt tiles (56 mm wearing coat, MoST SD/200) on the slab: the drive surface at the road profile (31 Oct: the road mesh stops at the bridge; without them a 56 mm step at each joint)')
     o_g = g.obj('GirderPiece', pieces['SM_HTS_Br_Girder_D1p6_L2']); o_slab = g.obj('SlabPiece', pieces['SM_HTS_Br_DeckSlab_2x2'])
     o_edge = g.obj('EdgePiece', pieces['SM_HTS_Br_CrashBarrier_L2']); o_pier = g.obj('PierPiece', pieces['SM_HTS_Br_PierWall_L8_1m'])
     o_cap = g.obj('CapPiece', pieces['SM_HTS_Br_PierCap_L9']); o_base = g.obj('BasePiece', pieces['SM_HTS_Br_PierBase_L8'])
@@ -254,6 +254,9 @@ def gn_truss(pieces, suffix=''):
           keep=lambda i: g.max(g.gt(g.mod(i, NP), 0.5) * g.lt(g.mod(i, NP), NP - 1.5), LAT))
     g.row(pieces['SM_HTS_Br_TrussPortal'], g.count(N * 2), lambda i: g.vec(g.floor(i / 2) * S + PL * (1 - LAT) + g.mod(i, 2) * (S - 2 * PL * (1 - LAT)), 0, zb + HD), scale=lambda i: g.vec(1, 2 * TY, 1))
     tiles(g, pieces['SM_HTS_Br_DeckSlab_2x2'], P, L, W)
+    WEAR = g.inp('DrawWear', 1.0, 0.0, 1.0, desc='asphalt tiles (56 mm wearing coat) on the deck slab: the drive surface at the road profile (31 Oct)')
+    g.row(pieces['SM_HTS_Br_DeckWear_2x2'], g.count(g.fit(L, 2.0) * g.fit(W, 2.0) * WEAR), lambda i: g.vec(g.mod(i, g.fit(L, 2.0)) * L / g.fit(L, 2.0), -W / 2 + (g.floor(i / g.fit(L, 2.0)) + 0.5) * W / g.fit(W, 2.0), 0),
+          scale=lambda i: g.vec(L / g.fit(L, 2.0) / 2, W / g.fit(W, 2.0) / 2, 1), frame=deck_frame(g, P))
     edges(g, pieces['SM_HTS_Br_SteelRailing_L2'], P, L, W / 2)
     # supports: abutments at both ends, piers at the joints (as the RCC group, without girders)
     seat = zb - 0.55

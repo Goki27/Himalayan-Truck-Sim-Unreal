@@ -251,7 +251,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 709 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
+**`check_bridge_kit.py`, 714 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -267,7 +267,7 @@ The full piece table is in section 9.
   - jhula cable sag = span x ratio (3 cm) and the suspender count.
 - **Golden lists:** unchanged (1 cm).
 
-**`break_bridge_kit.py`, 41 tests:**
+**`break_bridge_kit.py`, 42 tests:**
 - **Refused or caught:**
   - missing textures (nothing written);
   - 12 hostile parameter files through the driver (all `ValueError`);
@@ -454,6 +454,18 @@ Laptop RTX PRO 4000, editor viewport, vsync 16.7 ms, single frame. These are fir
 | masonry arch (Kosi) | 1 | 1,226 (1,306 with the walk surface) | 1,226 |
 
 Per bridge: `claude_temp/bridges/ue/hulls_per_bridge.tsv`. The largest share is the wing-wall columns, which sit below the road: a candidate to drop if the physics budget needs it.
+
+
+**Asphalt on every deck (31 Oct, after road's first C20 run):**
+- **Run:** 59 of 74 probes met a kit deck within 30 cm (worst 13.7 cm).
+- **Box culvert 684387672:** the 1.5 m probe was on the embankment; the culvert cell is 3.6-5.6 m along the road.
+- **The other 4 landscape hits** were RCC bridges where the ground near the abutment sits 2-9 cm under the road but above the bare slab. The slab top is 56 mm (the wearing coat, MoST SD/200) plus grade below the road.
+- **The step:** with the road mesh stopping at the bridge, that is also a 56 mm step down at every joint.
+- **Fix:** `GN_HTS_Bridge_RCC` (RCC girder and slab) and `GN_HTS_Bridge_Truss` now lay the asphalt tiles (`SM_HTS_Br_DeckWear_2x2`, hull at the road) by default, as the arch does. The masonry arch already had them. That is +1 instance and +1 hull per deck slab tile.
+- **Tests:**
+  - a new kit test: the drive surface is the road profile within 1 cm over the whole deck on RCC, slab, truss and arch (red first: 56 mm under on RCC and truss);
+  - a break test: an RCC deck with `DrawWear` 0 is caught as a 56 mm step.
+- **Totals:** params 64, kit 714, break 42.
 
 ## 9. Source table (generated from `bridge_params.DIMS`)
 

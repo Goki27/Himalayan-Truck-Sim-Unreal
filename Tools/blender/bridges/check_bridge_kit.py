@@ -126,6 +126,9 @@ for fp in examples:
         gaps = BH.drive_gaps(insts, lambda nm: pieces[nm]['cols'] if nm in pieces else [], d['length_m'], p.get('gradient', 0.0), (0.0, -hw, hw),
                              profile=(lambda s, S=d['length_m'], c=d.get('camber_m', 0.0): 4 * c * s * (S - s) / (S * S)) if p['type'] == 'jhula' else None)
         check('%s: a wheel meets a kit hull within %.1f m of the road every 1 m along 3 lines' % (tag, BH.TOL), not gaps, (len(gaps), gaps[:3]))
+    if p['type'] in ('rcc_girder', 'rcc_slab', 'steel_truss', 'masonry_arch'):     # 31 Oct: the road mesh stops at the bridge: the kit's asphalt is the road, flush with it (no 56 mm step at the joints)
+        gaps = BH.drive_gaps(insts, lambda nm: pieces[nm]['cols'] if nm in pieces else [], d['length_m'], p.get('gradient', 0.0), (0.0,), tol=0.01)
+        check('%s: the drive surface is the road profile (1 cm) over the whole deck, joints included' % tag, not gaps, (len(gaps), gaps[:2]))
     bed = -p['deck_top_above_bed_m']
     check('%s: nothing below the bed - 2.35 m (downstream cut-off 2.3 m, SP:48 Fig 8.15)' % tag, lo.z >= bed - 2.35 - 0.01, (round(lo.z, 3), bed))
     L = d['length_m']; th = math.atan(p.get('gradient', 0.0))

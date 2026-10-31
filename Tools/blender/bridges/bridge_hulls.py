@@ -57,7 +57,7 @@ def _ray_box(o, d, b):
     return t0 if t1 >= 0 else None
 
 
-def drive_gaps(insts, cols_of, length, gradient, lines, step=1.0, margin=0.5, above=1.0, depth=20.0, profile=None):
+def drive_gaps(insts, cols_of, length, gradient, lines, step=1.0, margin=0.5, above=1.0, depth=20.0, profile=None, tol=TOL):
     """insts = [(piece, world matrix)]; cols_of(piece) = its UCX boxes (local). The road profile in the bridge frame: z = s sin(th) at
     x = s cos(th), th = atan(gradient) (bridge_gn deck_frame), plus profile(s) when given (the jhula walkway camber). Returns [(s, y, road_z, first_hit_z or None)] where the first hull hit
     from above is missing or further than TOL from the road."""
@@ -83,5 +83,5 @@ def drive_gaps(insts, cols_of, length, gradient, lines, step=1.0, margin=0.5, ab
                 t = _ray_box(Mi @ o, R @ d, b)
                 if t is not None and t <= above + depth and (best is None or t < best): best = t
             hz = None if best is None else o.z - best
-            if hz is None or abs(hz - zr) > TOL: bad.append((round(s, 2), round(y, 2), round(zr, 3), hz if hz is None else round(hz, 3)))
+            if hz is None or abs(hz - zr) > tol: bad.append((round(s, 2), round(y, 2), round(zr, 3), hz if hz is None else round(hz, 3)))
     return bad
