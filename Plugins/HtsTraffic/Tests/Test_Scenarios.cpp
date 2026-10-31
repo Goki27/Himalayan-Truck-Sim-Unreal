@@ -363,7 +363,7 @@ HTS_TEST(Scenario14_RoadObstruction)
 }
 
 // 15. deadlock: neither truck can reach a refuge within its reversing limit -> Blocked (logged), re-checked, recovered by the longer recovery reverse of
-//     the quicker side; no oscillation, deterministic. (b) truly impossible: stays Blocked, never touches, never flip-flops.
+//     the quicker side; no oscillation, deterministic. (b) beyond the recovery limit too: the deadlock breaker sends one back (31 Oct 2026).
 HTS_TEST(Scenario15_DeadlockRecovery)
 {
 	std::vector<std::string> Runs;
@@ -382,13 +382,16 @@ HTS_TEST(Scenario15_DeadlockRecovery)
 		Runs.push_back(Log);
 	}
 	HTS_CHECK(Runs[0] == Runs[1]);
+	// (b) the refuges 390 m behind each, beyond the recovery limit (300 m): Blocked, then the deadlock breaker (head decision 31 Oct 2026: a permanent
+	// stand-off is never acceptable; before it this scene stayed Blocked for ever) sends one back the 390 m; the other waits, nobody flip-flops
 	std::unique_ptr<Scenario> Sc(Deadlock("15b_deadlock_impossible", 900.0, 400.0, 500.0, 10.0, 890.0));
-	const bool bOk = Sc->Run(120.0);
-	Judge(*Sc, bOk, false);
-	HTS_CHECK(!bOk);
+	const bool bOk = Sc->Run(900.0);
+	Judge(*Sc, bOk);
 	HTS_CHECK(Sc->Visited(1, NegState::Blocked));
-	HTS_CHECK(Sc->N.Events().size() < 10u);
-	for (const SimAgent& A : Sc->Agents) HTS_CHECK(A.ReversedDistance < 0.5);
+	int Reversers = 0;
+	for (const SimAgent& A : Sc->Agents) Reversers += A.ReversedDistance > 300.0 ? 1 : 0;
+	HTS_CHECK_MSG(Reversers == 1, Show(Reversers) + " reversed beyond the recovery limit");
+	HTS_CHECK(Sc->Visited(1, NegState::Reverse) != Sc->Visited(2, NegState::Reverse));
 }
 
 // 16. loaded vs unloaded: the same climb; the loaded truck climbs slower and needs more road to stop, and neither has to stop

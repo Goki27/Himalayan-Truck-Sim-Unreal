@@ -140,6 +140,9 @@ namespace Hts
 		double EdgeMargin = 0.15;    // wheels and body this far inside a plain edge
 		double DropMargin = 0.30;    // and this far from a drop (game policy: the outer edge of a hill road crumbles)
 		double ObstacleGap = 0.5;    // to anything behind
+		/** The start pose may already overhang the edge (a long vehicle on a tight bend): it is accepted, and for the first body length the body may not get
+		 *  worse than it started (it retraces its own way); the margins rule from there on. Off: a start off the road is no plan. */
+		bool bStartOverhang = false;
 		double Dt = 0.05;
 		std::vector<Obb> Obstacles;  // other vehicles (their boxes over the mirrors), fixed obstacles
 	};

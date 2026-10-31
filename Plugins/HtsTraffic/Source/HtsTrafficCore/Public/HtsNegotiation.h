@@ -95,6 +95,14 @@ namespace Hts
 		double ProgressTimeout = 30.0;// s without progress -> Recover (re-plan)
 		int MaxReplans = 3;           // then Blocked (reasons logged), re-checked every BlockedRecheck s
 		double BlockedRecheck = 10.0;
+		/** Deadlock breaker (head decision 31 Oct 2026: a permanent stand-off is never acceptable). A meeting Blocked this long (s) is planned again with the
+		 *  breaker margins below, kept for the rest of that meeting, and the reverse may start from a pose that already overhangs the edge (it retraces the
+		 *  way it came, ReverseRequest::bStartOverhang). DESIGN VALUES (no source; real drivers on 1:1 hill roads put the wheels on the edge line and pass
+		 *  mirror to mirror at a crawl); risk: a wheel on a crumbling drop edge, mirrors closer than drivers like. */
+		double BreakerAfter = 15.0;
+		double BreakerEdgeMargin = 0.0, BreakerDropMargin = 0.15, BreakerTrackAllowance = 0.0, BreakerRefugeEdgeMargin = 0.15;
+		double BreakerMaxReverse = 400.0;  // m: further back than the recovery limit to the last place two can pass (Reg 18: "as far as reasonably necessary"; design value)
+		double BreakerRecheck = 2.0;       // s: a breaker meeting that is still blocked plans again at most this often (each plan simulates reverses that long)
 		/** Section reservation (head decision 30 Oct, game policy): two facing vehicles that cannot see each other yet start their meeting anyway when no
 		 *  refuge lies between them within this distance, so one of them waits at the last refuge instead of both entering a stretch nobody can pass in. */
 		double ReserveHorizon = 400.0;
@@ -178,6 +186,9 @@ namespace Hts
 			std::map<int, double> Line;             // yielder id -> line
 			std::map<int, bool> bReversing;
 			double LastProgress = 0.0, Metric = Unlimited, BlockedAt = NoValue, LastReplan = -1.0e9;
+			double FirstBlockedAt = NoValue; // when this meeting first became Blocked (the breaker's clock)
+			bool bBreaker = false;           // planned and run with the breaker margins
+			bool bCreep = false;             // the breaker's creep past: the passer keeps the line it stands on
 			bool bDone = false;
 		};
 
@@ -192,6 +203,11 @@ namespace Hts
 		bool RefugeBetween(const Corridor& C, const NegAgent& A, const NegAgent& B) const;
 		std::vector<int> Column(const NegAgent& Lead) const;
 
+		/** True while a breaker meeting is planned or run: the reverse planner may start from an overhanging pose. */
+		bool bBreakerNow = false;
+		/** Half width for passing: over the mirrors where they meet the other's body (PassingHalfWidth); a breaker meeting passes with the mirrors folded
+		 *  (the body, design value: drivers fold them for a tight pass; risk: none on the body, the mirrors are what is given up). */
+		double Phw(const VehicleEnvelope& Me, const VehicleEnvelope& Other) const { return bBreakerNow ? Me.Width * 0.5 : PassingHalfWidth(Me, Other); }
 		std::vector<NegAgent> AgentList;
 		std::map<int, size_t> Index;
 		std::map<int, NegCommand> Commands;

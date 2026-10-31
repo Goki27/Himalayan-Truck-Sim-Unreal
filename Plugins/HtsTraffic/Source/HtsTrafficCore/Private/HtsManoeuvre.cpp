@@ -389,6 +389,8 @@ namespace Hts
 			}
 			const double MaxSteps = (Q.MaxDistance / Q.Speed / Q.Dt) * 3.0 + 2000.0;
 			double NextCheck = 0.0, NextSample = 0.0;
+			double StartM = NoValue; // bStartOverhang: the margin where it stood
+			std::vector<double> StartGaps; // and the gap to each obstacle there
 			for (int I = 0; I < MaxSteps; ++I)
 			{
 				const bool bArrived = (S - Q.TargetS) * Q.Dir <= 0.05;
@@ -399,18 +401,24 @@ namespace Hts
 					int Side = 0;
 					const double M = BodyEdgeMargin(C, E, B.Rear, S, Q.EdgeMargin, Q.DropMargin, &Where, &Side);
 					Out.MinEdgeMargin = Min(Out.MinEdgeMargin, M);
-					if (M < 0.0)
+					if (IsNaN(StartM)) StartM = M;
+					// retracing its own way for the first body length, an overhanging start may not get worse than it was (by 5 cm), then the margins rule
+					const double Floor = Q.bStartOverhang && B.Odometer < E.Length() ? Min(0.0, StartM - 0.05) : 0.0;
+					if (M < Floor)
 					{
 						Out.Reason = std::string("envelope leaves the road edge on the ") + (Side < 0 ? "left" : Side > 0 ? "right" : "end") + ManFmt(" at s %.1f (margin %.2f m)", Where, M);
 						Out.FailS = Where;
 						return Out;
 					}
 					const Obb Me = BodyBox(E, B.Rear, true);
+					if (StartGaps.empty()) for (const Obb& O : Q.Obstacles) StartGaps.push_back(Distance(Me, O));
 					for (const Obb& O : Q.Obstacles)
 					{
 						const double Gap = Distance(Me, O);
 						Out.MinObstacleGap = Min(Out.MinObstacleGap, Gap);
-						if (Gap < Q.ObstacleGap)
+						// bStartOverhang: one already closer than the gap may not come closer than it was (it backs away from it) for the first body length
+						const double GapFloor = Q.bStartOverhang && B.Odometer < E.Length() ? Min(Q.ObstacleGap, StartGaps[static_cast<size_t>(&O - Q.Obstacles.data())] - 0.02) : Q.ObstacleGap;
+						if (Gap < GapFloor)
 						{
 							Out.Reason = ManFmt("rear obstruction: vehicle %.0f within %.2f m", static_cast<double>(O.Owner), Gap);
 							Out.FailS = S;
@@ -467,7 +475,7 @@ namespace Hts
 			double S0 = 0.0, D0 = 0.0;
 			if (!C.Project(Q.Start.P + Q.Start.Fwd() * ManBodyMidX(Q.Env), C.R->Length() * 0.5, C.R->Length(), S0, D0)) { Bad.Reason = "start off the road"; return Bad; }
 			if ((S0 - Q.TargetS) * Q.Dir < 0.0) { Bad.Reason = "target is not behind"; return Bad; }
-			if (BodyEdgeMargin(C, Q.Env, Q.Start, S0, 0.0, 0.0) < 0.0) { Bad.Reason = "start off the road"; return Bad; }
+			if (!Q.bStartOverhang && BodyEdgeMargin(C, Q.Env, Q.Start, S0, 0.0, 0.0) < 0.0) { Bad.Reason = "start off the road"; return Bad; }
 		}
 		// the line asked for first, then lines either side of it: the AI reverses in one continuous move (no shunting), on whichever line keeps the
 		// whole envelope inside. Margins are never reduced to find one.

@@ -108,3 +108,21 @@ Test_GraphV2.cpp, 24 tests. The synthetic ones (GraphV2_*) build small graph v2 
   - Cause: the pass rule counts mirrors over both edges, edge margins of 0.15-0.2 m, 0.3 m clearance and no shoulder. With these it finds no passing place on any bend under about 35-70 m radius, and no reverse that keeps the margins. The policy never reduces margins, and the start check refuses a bus whose box already overhangs the edge on a 14 m bend.
   - This extends the head's accepted design-value risk of 30 Oct (buses wait behind trucks on 7 m roads) to a permanent stand-off between two moving vehicles. It needs the head's decision; options are in the 31 Oct report.
   - The test holds 0 contacts as a hard check and the through-count as a ratchet (>= 56).
+
+## New 31 Oct, later (the deadlock breaker, head decision: "a permanent stand-off is never acceptable")
+- Reg 21(1) was read in the India Code text: on mountain and steep roads too narrow for vehicles to cross freely, the downhill driver stops on the left and lets the uphill vehicle pass first. Reversing is game policy. See TRAFFIC_RIGHT_OF_WAY.md §3 rule 6 and §4.
+- **Changed expectation:** Scenario15 (b), "15b_deadlock_impossible". The refuges are 390 m behind each truck, beyond the 300 m recovery limit. Before, the meeting stayed Blocked for ever and the test required that. Now the breaker sends exactly one truck back the 390 m: both arrive, nobody flip-flops, 0 contacts. This is the only scenario capture of the 74 that changed. The others are byte-identical.
+- **Changed expectation:** Corridor_ATruckAndABusMeetAtEachRouteHairpin.
+  - Every placed scene must end with both through within 420 s, with 0 contacts. The 420 s is a design value: the slowest scene, 329 s, is a bus backing about 150 m at walking pace.
+  - The exception is hairpin 0. Way 120106737 is 3.75 m wide and a sidehill (drops and walls, or open ground of 20-40 % slope, on both sides) with no passing place for 1.4 km, so two heavy vehicles face to face there have nowhere to go.
+  - The game never lets that meeting happen. The new test Corridor_TheEntryRuleKeepsASecondHeavyOffTheHairpin0Road shows that no bus is put on that road facing a truck anywhere.
+  - Result: 74 of 76 through (before: 56), 0 contacts. The old ratchet (>= 56) is gone.
+- **New tests:**
+  - Manoeuvre_AnOverhangingStartIsNoPlanUnlessTheBreakerAllowsIt: of 26 overhanging offsets on a 14 m bend, the breaker backs out from 9. The rest swing out more than the allowance while backing, and on a straight it never works.
+  - Manoeuvre_ABreakerReverseMayBackAwayFromAVehicleItAlreadyTouchesTheGapOf.
+  - Corridor_TheEntryRuleKeepsASecondHeavyOffTheHairpin0Road.
+- **Found by the suite and fixed on the way:**
+  - The breaker overrode the player's back-up hint. Scenario32 now passes again; breaker meetings skip a pending player hint.
+  - With every timeout at 0, the breaker re-planned every step (MeetingRobust_AbsurdParameters took 52 s). It now re-plans at most every 2 s, and the reverse search is 400 m instead of 1,500 m.
+  - Creeping both vehicles past at once spoiled the 5-minute hill soak (Motion_FiveMinutes: creeping frames, off-line p99 0.82 m). Now only the smaller creeps, at 1 m/s, on its own line: off-line p99 0.21 m.
+  - A trial that let breaker meetings use open verges (from the DEM slope) gave contacts and a DriverFuzz stall. It was removed and nothing of it remains.

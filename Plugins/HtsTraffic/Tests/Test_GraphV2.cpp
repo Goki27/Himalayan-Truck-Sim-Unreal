@@ -797,15 +797,17 @@ HTS_TEST(Corridor_ATruckAndABusMeetAtEachRouteHairpin)
 	RoadLocator Loc;
 	Loc.Build(Net);
 	int Placed = 0, Resolved = 0, Contacts = 0, Reversed = 0;
+	std::vector<int> NotThrough; // hairpin index of every placed scene that did not end with both through
 	double Worst = 0.0;
 	for (size_t I = 0; I < Hps.size(); ++I)
 		for (const bool bAgainst : { false, true })
 		{
 			const RouteHairpin& H = Hps[I];
 			const Vec2 P(H.X - C.Frame.OffX, -H.Y - C.Frame.OffY);
-			const HairpinScene Sc = MeetAt(Net, Loc, P, H.Z, bAgainst, 240.0);
+			const HairpinScene Sc = MeetAt(Net, Loc, P, H.Z, bAgainst, std::atof(HtsTest::Setting("scene_s", "420").c_str()));
 			Placed += Sc.bPlaced ? 1 : 0;
 			Resolved += Sc.bResolved ? 1 : 0;
+			if (Sc.bPlaced && !Sc.bResolved) NotThrough.push_back(static_cast<int>(I));
 			Contacts += Sc.Contacts;
 			Reversed += Sc.bReversed ? 1 : 0;
 			if (Sc.bResolved) Worst = Max(Worst, Sc.Seconds);
@@ -817,11 +819,15 @@ HTS_TEST(Corridor_ATruckAndABusMeetAtEachRouteHairpin)
 	// shortcut: hairpin 38 (way 684112193, road's C06 site) ends 2 m before a junction whose next road gives the harness no place: 76 of 78 scenes; upgrade the
 	// harness to place across two junctions if that site matters
 	HTS_CHECK_MSG(Placed >= 76, Show(Placed) + " placed");
-	// shortcut: a ratchet, not the goal. 20 scenes (19 on the 7 m trunk, ways 357309439 / 357342492 / 357342517 / 581344973, and hairpin 0) end with both vehicles
-	// Blocked: on 1:1 widths the pass rule (mirrors over both edges, edge margins, 0.3 m clearance, no shoulder) finds no passing place on bends under
-	// about 35-70 m radius and no reverse that keeps the margins, and the policy never reduces margins (HtsManoeuvre PlanReverse). Raise to Placed once
-	// the head decides the rule for this (Docs/TRAFFIC_PHASE3_TEST_CHANGES.md, 31 Oct corridor)
-	HTS_CHECK_MSG(Resolved >= 56, Show(Resolved) + " of " + Show(Placed) + " through");
+	// head decision 31 Oct: a permanent stand-off is never acceptable (Reg 21(1) downhill gives way, then the smaller reverses, then the deadlock breaker,
+	// NegParams::BreakerAfter). Every placed scene ends with both through within 420 s (design value: the slowest, 329 s, is a bus backing ~150 m at
+	// walking pace) except hairpin 0: way 120106737 is 3.75 m wide, a sidehill (drops, walls or open ground of 20-40 % both sides) without a passing
+	// place for 1.4 km, where two heavy vehicles face to face have nowhere to go. The game never lets that meeting happen: the entry reservation keeps
+	// the second one off the stretch (Corridor_TheEntryRuleKeepsASecondHeavyOffTheHairpin0Road); this scene forces them on with it off
+	std::string Stuck;
+	for (int I : NotThrough) Stuck += Show(I) + " ";
+	HTS_CHECK_MSG(Resolved >= Placed - 2, Show(Resolved) + " of " + Show(Placed) + " through; not through at hairpins " + Stuck);
+	for (int I : NotThrough) HTS_CHECK_MSG(I == 0, "hairpin " + Show(I) + " did not end with both through");
 	HTS_CHECK_MSG(Contacts == 0, Show(Contacts) + " contacts");
 }
 
@@ -954,4 +960,42 @@ HTS_TEST(Debug_CorridorFirstStep)
 	const CorridorCost R = RunCorridor(C, 1.5, 1);
 	std::printf("    first step %.1f ms with %d vehicles: snapshot %.1f guard %.1f meetings %.1f junctions %.1f drivers %.1f contacts %.1f\n", R.First, R.Vehicles, R.Phase[0], R.Phase[1], R.Phase[2],
 		R.Phase[3], R.Phase[4], R.Phase[5]);
+}
+
+HTS_TEST(Corridor_TheEntryRuleKeepsASecondHeavyOffTheHairpin0Road)
+{
+	// hairpin 0's road (way 120106737, 3.75 m, no passing place for 1.4 km): with a truck on it, no bus is put on it facing the truck anywhere (spawns obey
+	// the entry reservation, head decision 30 Oct), so the face-to-face meeting the scene test forces never happens in the game
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	const std::vector<RouteHairpin> Hps = ReadHairpins(CorridorDir() + "/hairpins.csv");
+	HTS_REQUIRE(!Hps.empty());
+	Network Net;
+	FaultList NF;
+	NetworkOptions NO;
+	NO.Places.VergeUsableMax = 0.0;
+	Net.Build(C.G, NO, NF);
+	RoadLocator Loc;
+	Loc.Build(Net);
+	RoadLocation L;
+	GV_REQUIRE_MSG(Loc.Locate(Vec2(Hps[0].X - C.Frame.OffX, -Hps[0].Y - C.Frame.OffY), Hps[0].Z, -1, L), "hairpin 0 not on the network");
+	const Road& R = Net.RoadOf(L.Road);
+	TrafficWorld W;
+	W.Init(Net, WorldParams());
+	int Truck = -1, Bus = -1;
+	for (size_t I = 0; I < W.Types.size(); ++I)
+	{
+		if (W.Types[I].Name == "Goods truck" && Truck < 0) Truck = static_cast<int>(I);
+		if (W.Types[I].Name == "Hill bus" && Bus < 0) Bus = static_cast<int>(I);
+	}
+	HTS_REQUIRE(W.Spawn(L.Road, 1, Max(10.0, L.S - 50.0), Truck, 0, 6.0) > 0);
+	int Refused = 0, Tried = 0;
+	for (double S = L.S - 30.0; S < R.Length() - 10.0; S += 25.0)
+	{
+		if (S < 10.0) continue;
+		++Tried;
+		Refused += W.Spawn(L.Road, -1, S, Bus, 0, 6.0) < 0 ? 1 : 0;
+	}
+	HTS_CHECK(Tried > 20);
+	HTS_CHECK_MSG(Refused == Tried, Show(Refused) + " of " + Show(Tried) + " refused");
 }

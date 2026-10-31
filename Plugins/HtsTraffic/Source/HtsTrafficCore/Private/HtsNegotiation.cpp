@@ -62,7 +62,7 @@ namespace Hts
 		const int I = C.R->Index(S);
 		const double Ml = (C.R->DropLeftAtIndex(I) ? Params.DropMargin : Params.EdgeMargin) + Params.TrackAllowance;
 		const double Mr = (C.R->DropRightAtIndex(I) ? Params.DropMargin : Params.EdgeMargin) + Params.TrackAllowance;
-		return 2.0 * PassingHalfWidth(A, B) + Oa + 2.0 * PassingHalfWidth(B, A) + Ob + PassingClearance(0.0) + Ml + Mr;
+		return 2.0 * Phw(A, B) + Oa + 2.0 * Phw(B, A) + Ob + PassingClearance(0.0) + Ml + Mr;
 	}
 
 	double Negotiator::StretchMargin(const Corridor& C, const VehicleEnvelope& A, const VehicleEnvelope& B, double S0, double S1, bool bBays) const
@@ -124,7 +124,7 @@ namespace Hts
 		if (Y.Env == nullptr || !C.Valid()) return -Unlimited;
 		// the yielder's outline edge towards the passer (the passer drives on the yielder's right: +d for a yielder facing +1)
 		Obb B = BodyBox(*Y.Env, Y.Rear, false);
-		B.HalfW = PassingHalfWidth(*Y.Env, Passer);
+		B.HalfW = Phw(*Y.Env, Passer);
 		std::vector<Vec2> Pts;
 		Outline(B, 0.5, Pts);
 		double Worst = Unlimited;
@@ -142,7 +142,7 @@ namespace Hts
 			const bool bDrop = Y.Dir > 0 ? C.R->DropRightAtIndex(I) : C.R->DropLeftAtIndex(I);
 			double Rmin = Unlimited;
 			for (double X = S - Passer.Length(); X <= S + Passer.Length() + 1e-9; X += 1.0) Rmin = Min(Rmin, C.Radius(X));
-			const double Need = 2.0 * PassingHalfWidth(Passer, *Y.Env) + OffTracking(Passer, Max(0.1, Rmin)) + PassingClearance(0.0) + (bDrop ? Params.DropMargin : Params.EdgeMargin) + Params.TrackAllowance;
+			const double Need = 2.0 * Phw(Passer, *Y.Env) + OffTracking(Passer, Max(0.1, Rmin)) + PassingClearance(0.0) + (bDrop ? Params.DropMargin : Params.EdgeMargin) + Params.TrackAllowance;
 			Worst = Min(Worst, Far - Edge - Need);
 		}
 		return Worst;
@@ -551,7 +551,7 @@ namespace Hts
 				}
 				const VehicleEnvelope& E = *A->Env;
 				const double Hl = A->HalfLen();
-				const double MaxRev = bRecover ? Params.MaxReverseRecover : (E.IsHeavy() ? Params.MaxReverseHeavy : Params.MaxReverseCar);
+				const double MaxRev = bBreakerNow ? Params.BreakerMaxReverse : bRecover ? Params.MaxReverseRecover : (E.IsHeavy() ? Params.MaxReverseHeavy : Params.MaxReverseCar);
 				const double Speed = E.IsHeavy() ? Params.ReverseSpeedHeavy : Params.ReverseSpeedCar;
 				const double U0 = A->S * Dir;
 				auto ClearOfBehind = [&](double U) { return U - Hl >= LimitU + Params.SpotGap; };
@@ -611,6 +611,7 @@ namespace Hts
 					Q.Speed = Speed;
 					Q.EdgeMargin = Params.EdgeMargin;
 					Q.DropMargin = Params.DropMargin;
+					Q.bStartOverhang = bBreakerNow;
 					Q.Obstacles = Placed;
 					for (const NegAgent& X : AgentList)
 					{
@@ -760,10 +761,59 @@ namespace Hts
 				else
 					(K == 0 ? R.OptionA : R.OptionB) += " | the player cannot either: " + Wh;
 			}
+		// the breaker: two leads standing alongside each other with the walking-pace clearance between their bodies (mirrors folded): going on is shorter than
+		// any way back. The larger stands where it is (the refuge is where it stands), the smaller creeps on past it (head decision 31 Oct 2026: the smaller
+		// one moves); the world's own guard still stops it short of a touch
+		if (!bOkA && !bOkB && bBreakerNow && std::fabs(A->V) < 0.3 && std::fabs(B->V) < 0.3 && std::fabs(A->S - B->S) < A->HalfLen() + B->HalfLen())
+		{
+			Obb Ba = BodyBox(*A->Env, A->Rear, false), Bb = BodyBox(*B->Env, B->Rear, false);
+			// only where the carriageway itself is wide enough for both bodies and the clearance (a two-lane road whose bend alone is too tight): on a single
+			// lane the creep would be a squeeze through the other's mirrors
+			const double Need = A->Env->Width + B->Env->Width + PassingClearance(0.0);
+			if (Distance(Ba, Bb) >= PassingClearance(0.0) && C.Width(A->S) >= Need && C.Width(B->S) >= Need)
+			{
+				const bool bAStands = A->Env->Length() * A->Env->Width >= B->Env->Length() * B->Env->Width;
+				R.bBlocked = false;
+				R.bFits = false;
+				R.YieldSide = bAStands ? 0 : 1;
+				R.Rule = std::string("breaker: alongside with room between them, ") + (bAStands ? "A" : "B") + ", the larger, stands, the smaller creeps on past (head decision 31 Oct 2026)";
+				M.Yielders = bAStands ? R.ColA : R.ColB;
+				M.Passers = bAStands ? R.ColB : R.ColA;
+				for (int Id : M.Yielders)
+				{
+					const NegAgent* Y = Find(Id);
+					if (Y == nullptr) continue;
+					M.Spot[Id] = Y->S;
+					M.Line[Id] = Y->D;
+					M.bReversing[Id] = false;
+					NegCommand Cmd;
+					Cmd.Meeting = R.Id;
+					Cmd.TargetS = Y->S;
+					Cmd.TargetD = Y->D;
+					Cmd.Why = R.Rule;
+					Set(Id, NegState::Refuge, Cmd, Time);
+				}
+				R.RefugeS = (bAStands ? A : B)->S;
+				M.bCreep = true;
+				NegCommand Cmd;
+				Cmd.Meeting = R.Id;
+				Cmd.SpeedCap = 1.0; // m/s: the heavy vehicles' reversing pace beside the other (design value, NegParams::ReverseSpeedHeavy)
+				Cmd.Why = R.Rule;
+				for (int Id : M.Passers)
+				{
+					const NegAgent* P = Find(Id);
+					Cmd.TargetD = P != nullptr ? P->D : NoValue; // on the line it stands on: no swing at walking pace beside the other
+					Set(Id, NegState::Pass, Cmd, Time);
+				}
+				return;
+			}
+		}
 		if (!bOkA && !bOkB)
 		{
 			R.bBlocked = true;
 			R.Rule = bRecover ? "no feasible manoeuvre even with the recovery reversing limit" : "no feasible manoeuvre";
+			if (IsNaN(M.FirstBlockedAt)) M.FirstBlockedAt = Time;
+			if (M.bBreaker) R.Rule += " (breaker margins)";
 			R.Outcome = "blocked: A " + R.OptionA + " | B " + R.OptionB;
 			M.BlockedAt = Time;
 			NegCommand Cmd;
@@ -906,6 +956,31 @@ namespace Hts
 
 	void Negotiator::Run(const Corridor& C, Live& M, double Time)
 	{
+		// a breaker meeting is planned and run with the breaker margins throughout (its "parked" and "room left" checks must agree with its plan)
+		struct BreakerScope
+		{
+			Negotiator& N;
+			NegParams Saved;
+			bool bOn = false;
+			void On()
+			{
+				if (bOn) return;
+				Saved = N.Params;
+				N.Params.EdgeMargin = Saved.BreakerEdgeMargin;
+				N.Params.DropMargin = Saved.BreakerDropMargin;
+				N.Params.TrackAllowance = Saved.BreakerTrackAllowance;
+				N.Params.RefugeEdgeMargin = Saved.BreakerRefugeEdgeMargin;
+				N.bBreakerNow = true;
+				bOn = true;
+			}
+			~BreakerScope()
+			{
+				if (!bOn) return;
+				N.Params = Saved;
+				N.bBreakerNow = false;
+			}
+		} Breaker{ *this };
+		if (M.bBreaker) Breaker.On();
 		MeetingRecord& R = M.Rec;
 		// a member that left the road leaves the meeting; the next of its column takes the lead (the rest of a line still passing parked yielders must
 		// not lose its meeting: the whole-brain fuzz had the next bus drive into them, MeetingRobust_ALeadThatLeavesIsReplacedByTheNextOfItsColumn)
@@ -952,7 +1027,19 @@ namespace Hts
 			// the player did what the hint asked (he stands at the spot): re-plan now, not at the next re-check (rule 0 makes him the refuge)
 			const NegAgent* Hp = R.HintPlayer != 0 ? Find(R.HintPlayer) : nullptr;
 			const bool bHintDone = Hp != nullptr && std::fabs(Hp->V) < 0.3 && std::fabs(Hp->S - R.HintS) < 2.0;
-			if (bHintDone || Time - M.BlockedAt >= Params.BlockedRecheck)
+			// the deadlock breaker (head decision 31 Oct 2026): blocked for BreakerAfter s, planned once more with the breaker margins, kept from then on
+			// (not while the player has been asked to make room: the HUD hint is his to follow, and he always can)
+			if (!M.bBreaker && R.HintPlayer == 0 && !IsNaN(M.FirstBlockedAt) && Time - M.FirstBlockedAt >= Params.BreakerAfter)
+			{
+				M.bBreaker = true;
+				Breaker.On();
+				++R.Replans;
+				Plan(C, M, Time, true);
+				M.BlockedAt = Time;
+				M.LastProgress = Time;
+				return;
+			}
+			if (bHintDone || Time - M.BlockedAt >= (M.bBreaker ? Max(Params.BlockedRecheck, Params.BreakerRecheck) : Params.BlockedRecheck))
 			{
 				++R.Replans;
 				Plan(C, M, Time, true);
@@ -976,9 +1063,11 @@ namespace Hts
 			const NegAgent* Y = Find(Id);
 			// nor while one of the other side is beside it or about to be (the player, who is not held, squeezing past): it stands before he arrives
 			// (2 s of his approach plus 2 m: a design value) until he is by
+			// (a passer the AI holds is not squeezing past: it waits for this one, and waiting for it would hold both for ever)
 			for (int P : M.Passers)
 				if (const NegAgent* Pa = Find(P))
-					bWait |= std::fabs(Pa->S - Y->S) < Pa->HalfLen() + Y->HalfLen() + 2.0 + 2.0 * std::fabs(Pa->V);
+					if (Pa->bPlayer || CommandFor(P).State != NegState::Hold || std::fabs(Pa->V) >= 0.3)
+						bWait |= std::fabs(Pa->S - Y->S) < Pa->HalfLen() + Y->HalfLen() + 2.0 + 2.0 * std::fabs(Pa->V);
 			NegCommand Cur = CommandFor(Id);
 			Cur.SpeedCap = bWait ? 0.0 : (Y->Env->IsHeavy() ? Params.ReverseSpeedHeavy : Params.ReverseSpeedCar);
 			Commands[Id] = Cur;

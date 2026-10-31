@@ -1776,7 +1776,31 @@ namespace Hts
 		const double Len = N.RoadOf(NextRoad).Length();
 		const double EntryS = NextDir > 0 ? 0.0 : Len;
 		const Driver& Mine = Vehicles[I]->Brain;
-		if (StretchReserved(NextRoad, NextDir, EntryS, Mine.Envelope, Mine.Id)) return true;
+		if (StretchReserved(NextRoad, NextDir, EntryS, Mine.Envelope, Mine.Id))
+		{
+			// the one reserving it may itself be waiting at its end to come into MY road (two at the two sides of one junction, each on the road the other
+			// wants: neither would ever go). Then the one climbing goes first (Reg 21(1): the downhill driver stops and lets the uphill vehicle pass first);
+			// on the level the lower id. Anybody else on the road still reserves it.
+			const double Climb = N.RoadOf(NextRoad).Grade(EntryS, NextDir); // + = I climb into it
+			bool bOtherReserves = bHasPlayer && Player.Road == NextRoad && Player.Dir == -NextDir && (Player.S - EntryS) * NextDir >= -Player.HalfLen &&
+				PairBlocked(NextRoad, NextDir, EntryS, Mine.Envelope, EnvelopeFromSize(2.0 * (Player.ShapeHalfWidth > 0.0 ? Player.ShapeHalfLen : Player.HalfLen),
+					2.0 * (Player.ShapeHalfWidth > 0.0 ? Player.ShapeHalfWidth : Player.HalfWidth), true, false), Player.S);
+			for (const auto& Wp : Vehicles)
+			{
+				const Driver& O = Wp->Brain;
+				if (bOtherReserves) break;
+				if (Wp->bRemove || O.Id == Mine.Id || O.RoadId != NextRoad || O.Dir != -NextDir) continue;
+				if ((O.S - EntryS) * NextDir < -O.HalfLen()) continue;
+				if (!PairBlocked(NextRoad, NextDir, EntryS, Mine.Envelope, O.Envelope, O.S)) continue;
+				const NetConnector* Oc = Wp->Connector >= 0 ? &N.Connector(Wp->Connector) : nullptr;
+				const bool bWantsMine = Oc != nullptr && Oc->ToRoad == Mine.RoadId && (Oc->ToEnd == 0 ? 1 : -1) == -Mine.Dir;
+				const double OToEnd = Max(0.0, (O.Dir > 0 ? RoadLength(O.RoadId) - O.S : O.S) - O.HalfLen());
+				const bool bMutual = bWantsMine && Wp->bEntryHeld && OToEnd <= Params.EntryLookahead;
+				const bool bIGo = std::fabs(Climb) >= Params.Director.Negotiation.FlatGrade ? Climb > 0.0 : Mine.Id < O.Id;
+				if (!(bMutual && bIGo)) bOtherReserves = true;
+			}
+			if (bOtherReserves) return true;
+		}
 		// nobody on it yet, but somebody about to enter from the other end: the first to reach its entry goes, a tie (within half a second) to the lower id
 		const Snap& Me = Snaps[I];
 		const double MyTime = Max(0.0, (Me.Dir > 0 ? RoadLength(Me.Road) - Me.S : Me.S) - Me.HalfLen) / Max(std::fabs(Me.V), 1.0);

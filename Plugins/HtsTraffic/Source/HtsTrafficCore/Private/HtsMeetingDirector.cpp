@@ -87,7 +87,7 @@ namespace Hts
 			break;
 		case NegState::Pass:
 			Pl.Role = BrainRole::Pass;
-			Pl.DTarget = N.PassLine(C, E, A.S, A.Dir, Cmd.bUseRefuges);
+			Pl.DTarget = std::isfinite(Cmd.TargetD) ? Cmd.TargetD : N.PassLine(C, E, A.S, A.Dir, Cmd.bUseRefuges); // a line of its own: the breaker's creep past
 			break;
 		case NegState::PullIn:
 			Pl.Role = BrainRole::PullAhead;

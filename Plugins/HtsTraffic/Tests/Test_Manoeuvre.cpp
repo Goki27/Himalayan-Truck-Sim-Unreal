@@ -258,6 +258,74 @@ HTS_TEST(Manoeuvre_RigidTruckCannotReverseThroughATightHairpinACarCan)
 	HTS_CHECK(Rc.MinEdgeMargin >= 0.0);
 }
 
+HTS_TEST(Manoeuvre_AnOverhangingStartIsNoPlanUnlessTheBreakerAllowsIt)
+{
+	// a rigid truck 6 m into a 14 m bend of a 5.5 m road, off the middle just far enough that its straight box overhangs the edge (an 11 m bus on a 14 m
+	// bend, the corridor case). The default refuses (a plan from off the road is no plan); the deadlock breaker lets it back out onto the straight, never
+	// worse than it stood for its first body length
+	Built B(HairpinRoad(14.0, 5.5));
+	ReverseRequest Q;
+	Q.Env = ClassEnvelope(VehicleClass::RigidTruck);
+	Q.Dir = 1;
+	Q.TargetS = 30.0;
+	Q.TargetD = 0.0;
+	Q.EdgeMargin = 0.0;
+	// every offset (both sides, every 5 cm) where the box overhangs: all refused by default; the breaker backs out from some of them (from others the front
+	// swings out more than the 5 cm allowance while it backs out: those stay refused, as the rule says)
+	int Overhanging = 0, BackedOut = 0;
+	std::string Why;
+	for (double D = -1.5; D <= 1.5 + 1e-9; D += 0.05)
+	{
+		Q.Start = PoseOnRoad(B.C, Q.Env, 66.0, D, 1);
+		Q.bStartOverhang = false;
+		const ReverseResult Off = PlanReverse(B.C, Q);
+		if (Off.Reason != "start off the road") continue;
+		++Overhanging;
+		Q.bStartOverhang = true;
+		const ReverseResult On = PlanReverse(B.C, Q);
+		if (On.bFeasible && On.MinEdgeMargin < 0.0) ++BackedOut;
+		else Why = On.Reason;
+	}
+	std::printf("    %d overhanging offsets, the breaker backs out from %d (last refusal: %s)\n", Overhanging, BackedOut, Why.c_str());
+	HTS_CHECK(Overhanging > 0);
+	HTS_CHECK(BackedOut > 0);
+	// standing over the edge on a straight, it cannot steer back inside without its front swinging further out: still no plan
+	Built S(StraightRoad(200.0, 3.5));
+	Q.Start = PoseOnRoad(S.C, Q.Env, 120.0, -0.6, 1);
+	Q.TargetS = 80.0;
+	const ReverseResult Straight = PlanReverse(S.C, Q);
+	HTS_CHECK(!Straight.bFeasible);
+	HTS_CHECK_MSG(Straight.Reason.find("edge") != std::string::npos, Straight.Reason);
+}
+
+HTS_TEST(Manoeuvre_ABreakerReverseMayBackAwayFromAVehicleItAlreadyTouchesTheGapOf)
+{
+	// a car with another car's mirror box 0.1 m ahead of it (inside the 0.5 m gap): backing away widens the gap. Refused by default, allowed by the breaker;
+	// a vehicle behind it within the gap still stops it either way
+	Built B(StraightRoad(200.0, 3.5));
+	const VehicleEnvelope Car = ClassEnvelope(VehicleClass::Car);
+	ReverseRequest Q;
+	Q.Env = Car;
+	Q.Dir = 1;
+	Q.Start = PoseOnRoad(B.C, Car, 100.0, 0.0, 1);
+	Q.TargetS = 70.0;
+	Obb Ahead = BodyBox(Car, PoseOnRoad(B.C, Car, 100.0 + Car.Length() + 0.1, 0.0, 1), true);
+	Ahead.Owner = 3;
+	Q.Obstacles.push_back(Ahead);
+	const ReverseResult Off = PlanReverse(B.C, Q);
+	HTS_CHECK(!Off.bFeasible);
+	HTS_CHECK_MSG(Off.Reason.find("obstruction") != std::string::npos, Off.Reason);
+	Q.bStartOverhang = true;
+	const ReverseResult On = PlanReverse(B.C, Q);
+	HTS_CHECK_MSG(On.bFeasible, On.Reason);
+	Obb Behind = BodyBox(Car, PoseOnRoad(B.C, Car, 80.0, 0.0, 1), true);
+	Behind.Owner = 4;
+	Q.Obstacles.push_back(Behind);
+	const ReverseResult Blocked = PlanReverse(B.C, Q);
+	HTS_CHECK(!Blocked.bFeasible);
+	HTS_CHECK_MSG(Blocked.Reason.find("vehicle 4") != std::string::npos, Blocked.Reason);
+}
+
 HTS_TEST(Manoeuvre_ReverseIntoANarrowingFails)
 {
 	RealRoad Spec = StraightRoad(200.0, 3.5);
