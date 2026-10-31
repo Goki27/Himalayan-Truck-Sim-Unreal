@@ -184,4 +184,48 @@ void CorridorLevel(FChecks& C, const FString& Work)
 		C.Check(!HtsCorridorLevel::ReadBridgeInstances(Work / TEXT("bridges_cut.json"), Bx, Bxe) && !Bxe.IsEmpty(), FString::Printf(TEXT("L10 break: a truncated file is refused with a reason (%s)"), *Bxe));
 	}
 
+
+	// L12 (head 31 Oct 07:45): the editor compiles static meshes ASYNCHRONOUSLY and UStaticMesh::Build() returns before the render data is final, so a bounds read right after it is a half-built
+	// number for the meshes whose compile has not finished (the Kumaon repair of 07:01 read 126 sound furniture cells as extents of 4e15). 48 transient meshes built from mesh descriptions the
+	// importer's way, each read through the shared build helper: every read finite, equal to the source extent within 1 cm, and no compile left in flight. NOT seen red: in this commandlet the
+	// transient meshes compiled synchronously (the race shows on asset meshes loaded from packages, as the repair's 126 did); the proof of the fix is the final repair's after counts
+	{
+		int32 Built = 0, Finite = 0, Exact = 0; FString First;
+		for (int32 m = 0; m < 48; ++m)
+		{
+			const int32 N = 40; const double W = 1000.0 + m * 10.0, H = 500.0;
+			FMeshDescription MD; FStaticMeshAttributes Attr(MD); Attr.Register();
+			TVertexAttributesRef<FVector3f> Pos = Attr.GetVertexPositions();
+			TVertexInstanceAttributesRef<FVector2f> UVs = Attr.GetVertexInstanceUVs(); UVs.SetNumChannels(1);
+			TPolygonGroupAttributesRef<FName> Slots = Attr.GetPolygonGroupMaterialSlotNames();
+			const FPolygonGroupID G = MD.CreatePolygonGroup(); Slots[G] = FName(TEXT("Mat0"));
+			TArray<FVertexInstanceID> VI; VI.Reserve((N + 1) * (N + 1));
+			double Zmin = 1e9, Zmax = -1e9;
+			for (int32 j = 0; j <= N; ++j) for (int32 i = 0; i <= N; ++i)
+			{
+				const double Px = W * i / N - W / 2, Py = H * j / N - H / 2, Pz = Px * Py / 2000.0;
+				Zmin = FMath::Min(Zmin, Pz); Zmax = FMath::Max(Zmax, Pz);
+				const FVertexID V = MD.CreateVertex(); Pos[V] = FVector3f(float(Px), float(Py), float(Pz));
+				const FVertexInstanceID I = MD.CreateVertexInstance(V); UVs.Set(I, 0, FVector2f(float(i) / N, float(j) / N)); VI.Add(I);
+			}
+			for (int32 j = 0; j < N; ++j) for (int32 i = 0; i < N; ++i)
+			{
+				const int32 Ia = j * (N + 1) + i, Ib = Ia + 1, Ic = Ia + N + 1, Id = Ic + 1;
+				MD.CreatePolygon(G, { VI[Ia], VI[Ib], VI[Id] }); MD.CreatePolygon(G, { VI[Ia], VI[Id], VI[Ic] });
+			}
+			UStaticMesh* SM = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+			SM->SetNumSourceModels(1);
+			SM->GetStaticMaterials().Add(FStaticMaterial(nullptr, FName(TEXT("Mat0"))));
+			UStaticMesh::FBuildMeshDescriptionsParams Params; Params.bBuildSimpleCollision = false; Params.bFastBuild = true; Params.bAllowCpuAccess = true;
+			TArray<const FMeshDescription*> MDs = { &MD };
+			if (!SM->BuildFromMeshDescriptions(MDs, Params)) continue;
+			++Built;
+			FBoxSphereBounds Bb; const bool bFin = HtsBuildStaticMeshNow(SM, Bb) && !SM->IsCompiling();      // the helper leaves no compile in flight
+			const FVector Want(W / 2, H / 2, (Zmax - Zmin) / 2);
+			if (bFin) ++Finite;
+			if (bFin && Bb.BoxExtent.Equals(Want, 1.0)) ++Exact; else if (First.IsEmpty()) First = FString::Printf(TEXT("mesh %d: finite %d, extent %s, wanted %s"), m, bFin ? 1 : 0, *Bb.BoxExtent.ToString(), *Want.ToString());
+		}
+		C.Check(Built == 48 && Finite == 48 && Exact == 48, FString::Printf(TEXT("L12 48 meshes built from mesh descriptions: every bounds read after the build is finite (%d) and equal to the source extent (%d of %d built) (%s)"), Finite, Exact, Built, *First));
+	}
+
 }

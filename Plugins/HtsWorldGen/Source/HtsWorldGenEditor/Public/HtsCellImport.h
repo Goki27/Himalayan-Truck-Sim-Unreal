@@ -1,4 +1,5 @@
 #pragma once
+#include "Math/BoxSphereBounds.h"
 
 #include "CoreMinimal.h"
 #include "HtsMeshCells.h"
@@ -22,3 +23,7 @@ public:
 	/** Creates or updates one static mesh per cell, spawns/refreshes the cell actors when an editor world with the Kumaon map is open. Returns the number of meshes. */
 	static int32 Import(const FHtsMeshCells& Cells, const FHtsImportSettings& Settings);
 };
+
+/** The full build of a static mesh after its fast import (I2 / I2c, 31 Oct 2026): the fast-build flag cleared, UStaticMesh::Build run, and the bounds read; true when they are finite (NaN, absurd or
+ *  empty bounds mean the mesh must not ship). OutBounds = the bounds read. Used by the cell importer and by -Task=MeshBounds -Repair; test L12. */
+bool HtsBuildStaticMeshNow(class UStaticMesh* SM, FBoxSphereBounds& OutBounds);

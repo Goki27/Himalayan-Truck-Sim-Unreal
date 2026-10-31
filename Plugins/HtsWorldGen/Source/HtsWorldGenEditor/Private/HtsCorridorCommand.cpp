@@ -1,8 +1,10 @@
 #include "HtsCorridor.h"
 #include "HtsCorridorLevel.h"
 #include "HtsCorridorMaterial.h"
+#include "HtsCellImport.h"
 #include "HtsBridgeGlue.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshCompiler.h"
 #include "StaticMeshAttributes.h"
 #include "MeshDescription.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -489,11 +491,8 @@ namespace
 					MD ? TEXT("present") : TEXT("MISSING"), Verts, NanVerts, Denormal, Tris, Polys, SrcBox.IsValid ? *SrcBox.GetExtent().ToString() : TEXT("none"), Lods, RdVerts, RdTris, Sections, SM->IsNaniteEnabled() ? 1 : 0, SM->GetStaticMaterials().Num(), *Bnd.BoxExtent.ToString());
 			}
 			if (!bRepair) continue;
-			SM->bDoFastBuild = false;
-			UStaticMesh::FBuildParameters BP; BP.bInSilent = true;
-			SM->Build(BP);
-			const FBoxSphereBounds After = SM->GetBounds();
-			if (!After.ContainsNaN() && FMath::IsFinite(After.SphereRadius) && After.BoxExtent.GetAbsMax() < 1.0e7) { ++Repaired; SM->MarkPackageDirty(); ToSave.AddUnique(SM->GetOutermost()); }
+			FBoxSphereBounds After;
+			if (HtsBuildStaticMeshNow(SM, After)) { ++Repaired; SM->MarkPackageDirty(); ToSave.AddUnique(SM->GetOutermost()); }
 			else UE_LOG(LogHtsWorldGen, Error, TEXT("mesh bounds: %s: the synchronous build still gave bounds that are not finite (extent %s)"), *SM->GetPathName(), *After.BoxExtent.ToString());
 			if (ToSave.Num() >= 40) { UEditorLoadingAndSavingUtils::SavePackages(ToSave, false); ToSave.Reset(); }
 		}

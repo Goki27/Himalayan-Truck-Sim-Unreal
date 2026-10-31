@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshCompiler.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -22,6 +23,24 @@
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionHandle.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
+
+bool HtsBuildStaticMeshNow(UStaticMesh* SM, FBoxSphereBounds& OutBounds)
+{
+	if (!SM) return false;
+	SM->bDoFastBuild = false;
+	UStaticMesh::FBuildParameters BP;
+	BP.bInSilent = true;
+	SM->Build(BP);
+	// the editor compiles static meshes ASYNCHRONOUSLY (Editor.AsyncStaticMeshCompilation): Build() returns before the render data is final, and a bounds read right after it is a half-built number
+	// for a mesh whose compile has not finished (31 Oct 2026: the Kumaon repair read 126 sound furniture cells as extents of 4e15; test L12). The compile is finished here first.
+	if (SM->IsCompiling())
+	{
+		FStaticMeshCompilingManager::Get().FinishCompilation(MakeArrayView(&SM, 1));
+		UE_LOG(LogHtsWorldGen, Verbose, TEXT("HtsBuildStaticMeshNow: finished the asynchronous compile of %s"), *SM->GetPathName());
+	}
+	OutBounds = SM->GetBounds();
+	return !OutBounds.ContainsNaN() && FMath::IsFinite(OutBounds.SphereRadius) && OutBounds.BoxExtent.GetAbsMax() < 1.0e7 && OutBounds.SphereRadius > 0.0;
+}
 
 namespace
 {
@@ -196,15 +215,9 @@ int32 FHtsCellImporter::Import(const FHtsMeshCells& Cells, const FHtsImportSetti
 		// again, and in a -nullrhi commandlet the asynchronous full build wrote garbage bounds and 0 Nanite clusters into the DDC (138 cells with NaN bounds in every cook; a synchronous Build()
 		// of the same cell gives sane bounds: perf, STEP4_RESULTS.md 11.0, 31 Oct 2026). So the flag is cleared and the full build run synchronously here, and a cell whose bounds are not
 		// finite is counted and left out (the level check counts NaN bounds too).
-		SM->bDoFastBuild = false;
 		{
-			UStaticMesh::FBuildParameters BP;
-			BP.bInSilent = true;
-			SM->Build(BP);
-		}
-		{
-			const FBoxSphereBounds Bnd = SM->GetBounds();
-			const bool bFinite = !Bnd.ContainsNaN() && FMath::IsFinite(Bnd.SphereRadius) && Bnd.BoxExtent.GetAbsMax() < 1.0e7 && Bnd.SphereRadius > 0.0;
+			FBoxSphereBounds Bnd;
+			const bool bFinite = HtsBuildStaticMeshNow(SM, Bnd);
 			if (!bFinite)
 			{
 				++BadBounds;
