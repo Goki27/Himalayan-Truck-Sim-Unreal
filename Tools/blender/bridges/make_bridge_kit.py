@@ -163,7 +163,7 @@ def apply_params(host, p):
     mod.node_group = group_for(p)
     S = lambda k, v: hts_gn.set_input(mod, k, v)
     S('LengthM', d['length_m']); S('Spans', float(d['spans'])); S('DeckWidthM', float(p['deck_width_m'])); S('HeightM', float(p['deck_top_above_bed_m']))
-    S('SkewRad', math.radians(p.get('skew_deg', 0.0))); S('Gradient', float(p.get('gradient', 0.0)))
+    S('SkewRad', math.radians(p.get('skew_deg', 0.0))); S('Gradient', d['gradient'])
     if p['type'] in ('rcc_girder', 'rcc_slab'):
         cp = BP.V('rcc.cantilever_m')
         pier_len = max(1.0, p['deck_width_m'] - 2 * cp + 0.6) if p['type'] == 'rcc_girder' else p['deck_width_m'] - 1.0

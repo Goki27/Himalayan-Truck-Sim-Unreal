@@ -306,6 +306,9 @@ def derive(p):
         if t == 'causeway': d.update(cutoff_up_m=V('cause.cutoff_up_m'), cutoff_down_m=V('cause.cutoff_down_m'))
     if t in ('rcc_slab', 'rcc_girder', 'steel_truss', 'masonry_arch') and V('gen.lane_single_m') < float(p['carriageway_m']) < V('gen.lane_two_m') - 1e-9:
         d['warnings'].append('carriageway %.2f m: wider than one lane but under the 7.5 m two-lane minimum (IRC:5-2015 cl.104.3.1, IRC:52-2019 cl.6.2.4); old or 1.5-lane bridge' % float(p['carriageway_m']))
+    d['gradient'] = 0.0 if t == 'masonry_arch' else float(p.get('gradient', 0.0))      # the deck frame's rise / run: a masonry arch is level by design (bridge_gn.gn_arch)
+    if t == 'masonry_arch' and abs(p.get('gradient', 0.0)) > 1e-9:
+        d['warnings'].append('masonry arch: level by design, the file gradient %.1f %% is ignored; the road profile over the arch must be level (31 Oct, road look17)' % (100 * p['gradient']))
     if abs(p.get('gradient', 0.0)) > V('gen.max_gradient'): d['warnings'].append('gradient %.1f %% above the %.0f %% bridge limit' % (100 * p['gradient'], 100 * V('gen.max_gradient')))
     return d
 

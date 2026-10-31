@@ -244,14 +244,14 @@ The full piece table is in section 9.
 
 ## 6. Tests (all green, 31 Oct 09:00; collision tests in section 13)
 
-**`check_bridge_params.py`, 64 tests:**
+**`check_bridge_params.py`, 67 tests:**
 - **Validator refusals:** zero / negative / NaN / 500 m / no / 10,000 spans, inf and negative height, height below clearance, deck narrower than the carriageway, skew 80°, gradient 40 %, unknown type / railing / pier, a string or bool where a number belongs, weathering 7, wrong schema; arch rise above half the span, a negative rise, an arch taller than its deck, an arch length that leaves no abutment; a 1.5 km jhula, a jhula with zero sag.
 - **`derive()` rules:** they check the numbers the assemblers use.
 - **`fit_count`.**
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 714 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
+**`check_bridge_kit.py`, 715 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -481,6 +481,18 @@ Per bridge: `claude_temp/bridges/ue/hulls_per_bridge.tsv`. The largest share is 
   - asphalt on by default.
 - `run_tests.sh` builds and checks a fresh .blend: 58 tests, and the old file fails 5 of them.
 - The current file is `assets/bridges/hts_bridge_kit_2026-10-31.blend`.
+
+
+**The masonry arch is level (31 Oct, road's look17):**
+- **Found by look17:** on the corridor's -5 % at Kosi, the level arch asphalt stood +68 / +116 cm over the road profile at 50 / 75 %. The parapets alone tilted with the deck frame.
+- **Decision:** a masonry arch is level by design (`gn_arch`; the Kosi file says gradient 0; no measured profile; risk R1/R2).
+  - `derive()` gives an arch gradient 0 and warns when a file says otherwise; `apply_params` sends the derived gradient.
+  - The road profile over an arch way is levelled on the corridor side (road's DeckProfile), and the approaches take the difference.
+- **Tests:**
+  - params: the arch is levelled and warned, RCC keeps its gradient;
+  - kit: a -5 % Kosi file assembles identically to the level one.
+- **Totals:** 67 / 715 / 42 / 58.
+- **Not done:** a graded arch (level ring, deck and spandrels on the grade) would need per-span crown heights. It is open if a real graded arch needs it.
 
 ## 9. Source table (generated from `bridge_params.DIMS`)
 

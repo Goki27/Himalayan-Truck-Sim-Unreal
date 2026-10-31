@@ -202,5 +202,13 @@ for fp in examples:
     else:
         check('%s: golden instance list exists' % tag, False, gfile)
 
+# 31 Oct (road's look17): a masonry arch is level by design: a graded arch file must assemble exactly as the level one (the parapets used to tilt with
+# the deck frame while the masonry and the asphalt stayed level)
+ka = json.load(open(os.path.join(BP.DATA, 'kosi_357309432.json'), encoding='utf-8'))
+lv = K.golden(K.assemble(ka, 'BR_arch_level'), ka)
+kg = dict(ka, gradient=-0.05); gr = K.golden(K.assemble(kg, 'BR_arch_graded'), kg)
+same = lv['count'] == gr['count'] and all(a['piece'] == b['piece'] and max(abs(x - y) for x, y in zip(a['loc'], b['loc'])) < 0.001 and max(abs(x - y) for x, y in zip(a['rot_xyz_deg'], b['rot_xyz_deg'])) < 0.01
+                                          for a, b in zip(lv['instances'], gr['instances']))
+check('masonry arch with a -5 % file gradient assembles level (identical to gradient 0, parapets included)', same, (lv['count'], gr['count']))
 print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
 sys.exit(0 if all(R) else 1)

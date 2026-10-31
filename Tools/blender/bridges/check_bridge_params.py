@@ -122,5 +122,13 @@ check('schema file parses', 'properties' in json.load(open(BP.SCHEMA_FILE, encod
 for L, m, want in ((2.83, 2.0, (1, 2)), (40.0, 2.0, (20,)), (2.0, 2.0, (1,)), (0.3, 2.0, (1,)), (5.0, 2.0, (2, 3)), (7.0, 2.0, (3, 4))):
     n = BP.fit_count(L, m); sc = L / (n * m)
     check('fit_count(%.2f, %.0f) = %d, scale %.3f within 1/sqrt2..sqrt2 (or below 1 module)' % (L, m, n, sc), n in want and (L < m or 0.7 <= sc <= 1.415), n)
+# 31 Oct (road's look17): a masonry arch is level by design (gn_arch); a graded arch file is warned and its gradient ignored, so its parapets
+# cannot tilt while its masonry stays level; the other types keep the file's gradient
+ka = json.load(open(os.path.join(BP.DATA, 'kosi_357309432.json'), encoding='utf-8')); ka['gradient'] = -0.05; da = BP.derive(ka)
+check('masonry arch: the gradient is ignored (level by design)', da.get('gradient') == 0.0, da.get('gradient'))
+check('masonry arch with a gradient: warned that the road over it must be level', any('level' in w and 'arch' in w for w in da['warnings']), da['warnings'])
+kr = dict(ka, type='rcc_girder'); kr.pop('arch', None)
+try: dr = BP.derive(kr); check('RCC keeps the file gradient', dr.get('gradient') == -0.05, dr.get('gradient'))
+except Exception as ex: check('RCC keeps the file gradient', False, repr(ex))
 print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
 sys.exit(0 if all(R) else 1)
