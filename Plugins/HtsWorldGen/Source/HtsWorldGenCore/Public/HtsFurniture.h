@@ -23,6 +23,8 @@ struct HTSWORLDGENCORE_API FHtsFurnitureKeepOut
 	int64 Way = 0;
 	double S = 0.0;
 	double HalfM = 2.5;              // half the gap
+	FVector2d At = FVector2d::ZeroVector;   // the gap's middle in the furniture's (game) frame, when known: then the gap also clears the furniture of OTHER roads within HalfM of it (a headwall at a junction, 31 Oct 2026)
+	bool bHasAt = false;
 };
 
 struct HTSWORLDGENCORE_API FHtsFurnitureOptions

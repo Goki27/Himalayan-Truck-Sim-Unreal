@@ -659,13 +659,13 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		auto Terrain34 = [](HtsCorridor::FTerrain& T) { T.Verts = 129; T.QuadM = 4.0; T.X0 = -256.0; T.Y0 = 256.0; T.ActorZM = 1000.0; T.ZScale = 100.0; T.R16.SetNumUninitialized(129 * 129);
 			for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) { const double Yy = T.Y0 - r * 4.0; T.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 - (Yy >= 7.0 ? 3.2 : 0.0) * 12800.0 / T.ZScale), 0, 65535)); } };
 		// the test road has no OSM source: its way id is 0; it runs from x = -200 (s = 0) to x = 200, so s = 200 + x
-		auto Gap = [&](int64 Way, double S, double HalfM, double& OutNearest, int32& OutInside, bool& OutBothSides, FString& OutErr)
+		auto Gap = [&](int64 Way, double S, double HalfM, double& OutNearest, int32& OutInside, bool& OutBothSides, FString& OutErr, const FVector2d* AtGame = nullptr)
 		{
 			FCorridor Fc; Fc.Spec.StepM = 5.0;
 			Fc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-200, 0), FVector2d(200, 0) }, 1000.05)); Fc.Roads.Last().Width.FinalM = 7.0;
 			FTerrain Ft; Terrain34(Ft);
 			HtsCorridorRoads::FResult Fr;
-			FHtsFurnitureKeepOut K; K.Way = Way; K.S = S; K.HalfM = HalfM;
+			FHtsFurnitureKeepOut K; K.Way = Way; K.S = S; K.HalfM = HalfM; if (AtGame) { K.At = *AtGame; K.bHasAt = true; }
 			TArray<FHtsFurnitureKeepOut> Ko = { K };
 			if (!HtsCorridorRoads::Build(Fc, Ft, Fr, OutErr, nullptr, &Ko)) return false;
 			const double Xc = S - 200.0;
@@ -687,6 +687,16 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		C.Check(bK2 && Near > 4.25 && Near <= 5.3 && Inside == 0 && bBoth, FString::Printf(TEXT("K34 a 7 m gap at s = 143.7 (between the samples): nearest piece beyond 4.25 m and within a sample of it (%.2f), %d inside, both sides"), Near, Inside));
 		const bool bF = Gap(999, 200.0, 2.5, Near, Inside, bBoth, Ke);
 		C.Check(bF && Near < 1.0 && Inside == 0, FString::Printf(TEXT("K34 break: a keep-out of another way leaves the run whole (nearest piece %.2f m from s = 200)"), Near));
+		// K34d a headwall at a free road end (env-gap's spacing rule put 14 of 2,358 there, 31 Oct 06:05): the road-closed end barrier (BuildEnd, EndBackM before the end) must yield to the gap too
+		const bool bE = Gap(0, 398.0, 2.5, Near, Inside, bBoth, Ke);
+		C.Check(bE && Inside == 0 && Near > 3.25, FString::Printf(TEXT("K34d a 5 m gap at s = 398 of a 400 m road: nothing inside it at the road end, nearest piece %.2f m, %d inside (%s)"), Near, Inside, *Ke));
+		// K34e a headwall of ANOTHER way whose spot lies on this road (a junction: the third template run found 14 parapet posts of a side road inside such gaps): the gap is spatial too.
+		// The test road runs along x in the grid; its game-frame point at s = 200 is the frame's GridToGame of grid (0, 0)
+		const HtsCorridorRoads::FFrame Fe = HtsCorridorRoads::MakeFrame(*[&]() { static FTerrain Te; Terrain34(Te); return &Te; }());
+		const FVector3d AtG = Fe.GridToGame(FVector3d(0.0, 0.0, 0.0));
+		const FVector2d AtGame(AtG.X, AtG.Y);
+		const bool bS = Gap(999, 200.0, 2.5, Near, Inside, bBoth, Ke, &AtGame);
+		C.Check(bS && Inside == 0 && Near > 3.25 && bBoth, FString::Printf(TEXT("K34e a keep-out keyed to another way, with its spot on this road at s = 200: the run leaves a gap there (nearest piece %.2f m, %d inside)"), Near, Inside));
 	}
 }
 

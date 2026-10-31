@@ -1,6 +1,7 @@
 #include "HtsCorridor.h"
 #include "HtsCorridorLevel.h"
 #include "HtsCorridorMaterial.h"
+#include "HtsBridgeGlue.h"
 #include "Engine/StaticMesh.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "HtsFurniture.h"
@@ -154,6 +155,7 @@ namespace
 				// the culvert headwalls (env-gap's kit at the crossings' culvert sites): the barriers, parapets and walls leave a gap there (head 31 Oct). The gap: the course's width + 3 m, at least
 				// 5 m, centred on the crossing (a 1,200 mm pipe's headwall with its wings is about 3 m wide: a design value until the kit's measure is in; the audit counts the pieces inside, 0 is the check)
 				TArray<FHtsFurnitureKeepOut> KeepOut;
+				const HtsCorridorRoads::FFrame KoFrame = HtsCorridorRoads::MakeFrame(Ter);        // the gaps' middles go to the furniture's (game) frame: a gap also clears other roads' pieces around it
 				{
 					TArray<HtsCorridorWater::FCrossing> KCul, KBrg; TArray<int32> KNone;
 					HtsCorridorWater::Crossings(Water, C, KCul, KBrg, KNone);
@@ -168,6 +170,7 @@ namespace
 							if (Rv.Width.IsValidIndex(Near)) WidthM = Rv.Width[Near];
 						}
 						FHtsFurnitureKeepOut Ko; Ko.Way = C.Roads.IsValidIndex(X.Road) && C.Roads[X.Road].Source ? C.Roads[X.Road].Source->Id : 0; Ko.S = X.S; Ko.HalfM = 0.5 * FMath::Max(5.0, WidthM + 3.0);
+						{ const FVector3d G = KoFrame.GridToGame(X.At); Ko.At = FVector2d(G.X, G.Y); Ko.bHasAt = true; }
 						KeepOut.Add(Ko);
 					}
 					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture keep-outs: %d culvert sites, gaps of 5 m and up (the course width + 3 m)"), *Name, KeepOut.Num());
@@ -182,6 +185,7 @@ namespace
 					const int32 Read = Ext.Num();
 					const int32 Off = HtsCorridorRoads::DropKeepOutsOffRoad(C, Ext, ExtXY, 5.0, DropMsg);
 					if (Read > 0 && Off > Read / 20) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor %s keep-out file %s: %d of %d entries are not on their way at their s (%s): a chainage frame mismatch, the file is refused"), *Name, *KeepOutFile, Off, Read, *DropMsg); return 4; }
+					for (int32 e = 0; e < Ext.Num(); ++e) if (ExtXY.IsValidIndex(e)) { const FVector3d G = KoFrame.GridToGame(FVector3d(ExtXY[e].X, ExtXY[e].Y, 0.0)); Ext[e].At = FVector2d(G.X, G.Y); Ext[e].bHasAt = true; }
 					KeepOut.Append(Ext);
 					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture keep-outs: %d from %s (%d dropped as not on their way at their s%s%s%s%s), %d in all"), *Name, Ext.Num(), *KeepOutFile, Off, Off > 0 ? TEXT(": ") : TEXT(""), *DropMsg, KoMsg.IsEmpty() ? TEXT("") : TEXT("; "), *KoMsg, KeepOut.Num());
 				}
@@ -229,6 +233,18 @@ namespace
 					if (!HtsCorridorWater::SaveCrossingsJson(Water, C, Cul, Brg, None, RoadDir / TEXT("crossings.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor crossings: %s"), *Err); return 4; }
 					TSet<int32> Over; for (const HtsCorridorWater::FCrossing& X : Brg) Over.Add(X.Road);
 					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s crossings: %d culvert sites, %d bridge roads over a course (%d crossings), %d bridge roads over no mapped course -> roads/crossings.json"), *Name, Cul.Num(), Over.Num(), Brg.Num(), None.Num());
+					// R6 step 3 (31 Oct 2026): a bridge-kit parameter set, its validation and the kit-piece instances per bridge road (HtsBridgeGlue) -> roads/bridges.json (the records, grid metres) and
+					// roads/bridge_instances.json (the instances in the game frame, cm, for the level step); a refusal is logged, not fatal: the roads are built, the bridge files are extra
+					{
+						HtsBridgeGlue::FResult Bg; FString BgErr;
+						if (!HtsBridgeGlue::Build(C, &Water, Brg, None, Rd.Frame, FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Bridges")), Bg, BgErr)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor %s bridges: %s"), *Name, *BgErr); }
+						else
+						{
+							if (!HtsBridgeGlue::SaveBridgesJson(Bg, RoadDir / TEXT("bridges.json"), BgErr)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor %s bridges.json: %s"), *Name, *BgErr); }
+							if (!HtsBridgeGlue::SaveInstancesJson(Bg, Rd.Frame, RoadDir / TEXT("bridge_instances.json"), BgErr)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor %s bridge_instances.json: %s"), *Name, *BgErr); }
+							UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s bridges: %d bridge roads (%d over a course, %d over none, %d from the register), %d built with %lld kit-piece instances, %d refused by the validator -> roads/bridges.json, roads/bridge_instances.json"), *Name, Bg.Bridges.Num(), Bg.WithCourse, Bg.WithoutCourse, Bg.Registered, Bg.Built, Bg.Instances, Bg.Refused);
+						}
+					}
 				}
 				// graph v2 again, now with the mesh's own edges per sample (ml / mr): traffic's lane limit is min(hw, ml / mr)
 				TArray<TArray<FVector2d>> Edges;

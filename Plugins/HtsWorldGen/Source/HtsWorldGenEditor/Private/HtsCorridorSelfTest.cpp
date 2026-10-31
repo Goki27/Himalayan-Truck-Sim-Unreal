@@ -8,6 +8,7 @@
 #include "HtsCorridorWater.h"
 #include "HtsBridgeParams.h"
 #include "HtsBridgeAssembler.h"
+#include "HtsBridgeGlue.h"
 #include "HtsHeightField.h"
 #include "HtsMeshCells.h"
 #include "HtsGeodesy.h"
@@ -210,6 +211,7 @@ namespace HtsCorridorTests
 #include "HtsCorridorWaterTests.inc"
 #include "HtsBridgeParamsTests.inc"
 #include "HtsBridgeAssemblerTests.inc"
+#include "HtsBridgeGlueTests.inc"
 
 	int32 Main(const FString& Params)
 	{
@@ -232,6 +234,7 @@ namespace HtsCorridorTests
 		CorridorWater(C, Work);
 		BridgeParams(C);
 		BridgeAssembler(C);
+		BridgeGlue(C, Work);
 		CorridorRoads(C, Work);
 		CorridorSquare(C, Work);
 		for (const FString& L : C.Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %s"), *L);

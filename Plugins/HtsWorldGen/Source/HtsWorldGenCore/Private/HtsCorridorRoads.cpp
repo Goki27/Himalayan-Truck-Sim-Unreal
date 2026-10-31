@@ -137,34 +137,39 @@ bool HtsCorridorRoads::LoadKeepOutFile(const FString& File, TArray<FHtsFurniture
 int32 HtsCorridorRoads::DropKeepOutsOffRoad(const HtsCorridor::FCorridor& C, TArray<FHtsFurnitureKeepOut>& KeepOut, TArray<FVector2d>& XY, double TolM, FString& OutMessages)
 {
 	OutMessages.Reset();
-	TMap<int64, int32> RoadOfWay;
-	for (int32 r = 0; r < C.Roads.Num(); ++r) if (C.Roads[r].Source) RoadOfWay.FindOrAdd(C.Roads[r].Source->Id, r);
+	TMultiMap<int64, int32> RoadsOfWay;          // every corridor road of a way: 11 of the square's 624 ways are split into 2-6 roads (a way that leaves the square and comes back), each with its own chainage
+	for (int32 r = 0; r < C.Roads.Num(); ++r) if (C.Roads[r].Source) RoadsOfWay.Add(C.Roads[r].Source->Id, r);
 	int32 Dropped = 0;
 	for (int32 k = KeepOut.Num() - 1; k >= 0; --k)
 	{
-		const int32* Ri = RoadOfWay.Find(KeepOut[k].Way);
+		TArray<int32> Pieces; RoadsOfWay.MultiFind(KeepOut[k].Way, Pieces);
 		// the entry's (x, y) is the headwall's own spot at the road EDGE (the first template run of 31 Oct refused 372 of 2,358 entries with a plain 5 m radius): project it onto the way's
-		// centreline (the nearest segment), then the CHAINAGE there must be within TolM of the entry's s (the frame check) and the lateral distance within 15 m (a spot farther out is not at this road)
+		// centreline (the nearest segment of the nearest piece), then the CHAINAGE there must be within TolM of the entry's s (the frame check) and the lateral distance within 15 m (a spot
+		// farther out is not at this road). A keep-out is matched by (way, chainage) downstream, so on a split way it may also cut the other piece at the same chainage: a known limit
 		bool bOn = false;
 		double NearS = 0.0, Lat = 1e300;
-		if (Ri && XY.IsValidIndex(k))
+		if (Pieces.Num() && XY.IsValidIndex(k))
 		{
-			const TArray<FVector3d>& P = C.Roads[*Ri].Centre;
-			double Acc = 0.0;
-			for (int32 i = 1; i < P.Num(); ++i)
+			for (int32 Ri : Pieces)
 			{
-				const FVector2d A(P[i - 1].X, P[i - 1].Y), B(P[i].X, P[i].Y), D = B - A;
-				const double Len2 = D.SizeSquared();
-				const double F = Len2 > 1e-12 ? FMath::Clamp(FVector2d::DotProduct(XY[k] - A, D) / Len2, 0.0, 1.0) : 0.0;
-				const double Dist = FVector2d::Distance(XY[k], A + D * F);
-				if (Dist < Lat) { Lat = Dist; NearS = Acc + F * FMath::Sqrt(Len2); }
-				Acc += FMath::Sqrt(Len2);
+				const TArray<FVector3d>& P = C.Roads[Ri].Centre;
+				double Acc = 0.0, PieceLat = 1e300, PieceS = 0.0;
+				for (int32 i = 1; i < P.Num(); ++i)
+				{
+					const FVector2d A(P[i - 1].X, P[i - 1].Y), B(P[i].X, P[i].Y), D = B - A;
+					const double Len2 = D.SizeSquared();
+					const double F = Len2 > 1e-12 ? FMath::Clamp(FVector2d::DotProduct(XY[k] - A, D) / Len2, 0.0, 1.0) : 0.0;
+					const double Dist = FVector2d::Distance(XY[k], A + D * F);
+					if (Dist < PieceLat) { PieceLat = Dist; PieceS = Acc + F * FMath::Sqrt(Len2); }
+					Acc += FMath::Sqrt(Len2);
+				}
+				if (PieceLat < Lat) { Lat = PieceLat; NearS = PieceS; }
+				if (P.Num() >= 2 && PieceLat <= 15.0 && FMath::Abs(PieceS - KeepOut[k].S) <= TolM) { bOn = true; break; }
 			}
-			bOn = P.Num() >= 2 && Lat <= 15.0 && FMath::Abs(NearS - KeepOut[k].S) <= TolM;
 		}
 		if (bOn) continue;
 		if (++Dropped <= 6) OutMessages += FString::Printf(TEXT("%sway %lld s %.1f at (%.1f, %.1f): %s"), Dropped > 1 ? TEXT("; ") : TEXT(""), KeepOut[k].Way, KeepOut[k].S, XY.IsValidIndex(k) ? XY[k].X : 0.0, XY.IsValidIndex(k) ? XY[k].Y : 0.0,
-			!Ri ? TEXT("no such way") : (Lat > 15.0 ? *FString::Printf(TEXT("%.1f m beside the road"), Lat) : *FString::Printf(TEXT("its spot is at s %.1f on that way"), NearS)));
+			Pieces.IsEmpty() ? TEXT("no such way") : (Lat > 15.0 ? *FString::Printf(TEXT("%.1f m beside the road"), Lat) : *FString::Printf(TEXT("its spot is at s %.1f on that way"), NearS)));
 		KeepOut.RemoveAt(k);
 		if (XY.IsValidIndex(k)) XY.RemoveAt(k);
 	}

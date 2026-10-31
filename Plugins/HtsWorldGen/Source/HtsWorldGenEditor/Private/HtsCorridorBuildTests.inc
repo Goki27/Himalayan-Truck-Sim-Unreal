@@ -522,6 +522,19 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 		FFileHelper::SaveStringToFile(TEXT("{\"note\": \"nothing\"}"), *(Work / TEXT("keepout_none.json")));
 		const bool bNoList = HtsCorridorRoads::LoadKeepOutFile(Work / TEXT("keepout_none.json"), Ko2, XY2, Msg2);
 		C.Check(!bNoList && Msg2.Contains(TEXT("headwalls")), FString::Printf(TEXT("K37 break: a file without the list is refused by name (%s)"), *Msg2));
+		// K37b a way split into two corridor roads (11 of the square's 624 ways, 28 roads): an entry on the second piece is matched against every piece of its way, not only the first
+		// (the third template run dropped 36 entries of way 658399443 as "9,641 m beside the road": they lay on its 6.2 km piece, the check looked at its first 803 m piece)
+		{
+			FHtsOsmWayRec Wsplit; Wsplit.Id = 7;
+			FCorridor Two;
+			for (int32 piece = 0; piece < 2; ++piece) { FRoad& Rr = Two.Roads.AddDefaulted_GetRef(); Rr.Source = &Wsplit; Rr.Highway = TEXT("tertiary"); for (int32 i = 0; i <= 10; ++i) Rr.Centre.Add(FVector3d(piece * 1000.0 + i * 10.0, 0.0, 1000.0)); }
+			TArray<FHtsFurnitureKeepOut> Ks; TArray<FVector2d> Xs; FString Dm;
+			FHtsFurnitureKeepOut Ka; Ka.Way = 7; Ka.S = 50.0; Ka.HalfM = 2.5; Ks.Add(Ka); Xs.Add(FVector2d(1050.0, 3.0));      // on the second piece, 3 m beside it
+			FHtsFurnitureKeepOut Kb = Ka; Kb.S = 50.0; Ks.Add(Kb); Xs.Add(FVector2d(50.0, 3.0));                                  // on the first piece
+			FHtsFurnitureKeepOut Kc = Ka; Kc.S = 80.0; Ks.Add(Kc); Xs.Add(FVector2d(1050.0, 3.0));                                // the spot of the first entry, but s 30 m off: dropped
+			const int32 Dr = HtsCorridorRoads::DropKeepOutsOffRoad(Two, Ks, Xs, 5.0, Dm);
+			C.Check(Dr == 1 && Ks.Num() == 2 && Xs.Num() == 2 && Dm.Contains(TEXT("s 80.0")), FString::Printf(TEXT("K37b a split way: the entries on either piece stay, the one 30 m off in chainage is dropped (%d dropped, %s)"), Dr, *Dm));
+		}
 		FFileHelper::SaveStringToFile(TEXT("{\"headwalls\": [1, 2"), *(Work / TEXT("keepout_bad.json")));
 		C.Check(!HtsCorridorRoads::LoadKeepOutFile(Work / TEXT("keepout_bad.json"), Ko2, XY2, Msg2) && !Msg2.IsEmpty(), FString::Printf(TEXT("K37 break: a truncated file is refused with a reason (%s)"), *Msg2));
 	}

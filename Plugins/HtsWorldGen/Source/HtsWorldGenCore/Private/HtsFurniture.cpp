@@ -609,16 +609,20 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 		// inside a keep-out stretch of this way (a culvert headwall): a sample within the gap, plus half a sample step (its piece reaches that far) and 0.25 m (the audit measures a piece's chainage
 		// by projecting it onto the strip's chord, up to that much off on a bend: the first template run with 2,398 gaps flagged 29 pieces at along 2.17-2.25 m of 2.5), so no piece ever stands
 		// inside the gap the file asked for; the parapet ends up to a sample step + 0.25 m earlier than that
-		auto InKeep = [&](int32 i) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) if (K.Way == R.WayId && FMath::Abs(R.WayOff + Sm.S[i] - K.S) <= K.HalfM + 0.5 * Opt.StepM + 0.25) return true; return false; };
+		// a gap with a known middle (At, the game frame) also clears the furniture of OTHER roads within its radius: a headwall at a junction (the third template run of 31 Oct found 14 parapet
+		// posts of a side road inside such gaps)
+		auto InKeep = [&](int32 i) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) { const double Reach = K.HalfM + 0.5 * Opt.StepM + 0.25; if (K.Way == R.WayId && FMath::Abs(R.WayOff + Sm.S[i] - K.S) <= Reach) return true; if (K.bHasAt && FVector2d::Distance(FVector2d(Sm.P[i].X, Sm.P[i].Y), K.At) <= Reach) return true; } return false; };
 		TArray<uint8> Clear;
 		Clear.Init(1, N);
 		for (int32 i = 0; i < N; ++i)
 		{
 			if (Sm.S[i] < 5.0 || Sm.S[i] > Sm.S.Last() - 5.0 || Sm.S[i] < CutS + Opt.PadClearM || Sm.S[i] > Sm.S.Last() - CutE - Opt.PadClearM || NearPad(Sm.P[i].X, Sm.P[i].Y) || InKeep(i)) Clear[i] = 0;
 		}
+		// the road-closed barrier across a free end stands EndBackM before the end (BuildEnd): inside a keep-out there (env-gap's spacing rule put 14 of 2,358 headwalls at road ends, 31 Oct 2026) it is left out
+		auto EndInKeep = [&](bool bLast, double BackM) { const int32 Ke = FMath::Max(1, FMath::RoundToInt(BackM / Opt.StepM)); const int32 Ie = bLast ? N - 1 - Ke : Ke; return Ie >= 0 && Ie < N && InKeep(Ie); };
 		for (int32 End = 0; End < 2; ++End)
 		{
-			if (Opt.bEndBarriers && FreeMain.Contains(static_cast<int64>(R.Uid) * 2 + End) && Sm.S.Last() >= 10.0)
+			if (Opt.bEndBarriers && FreeMain.Contains(static_cast<int64>(R.Uid) * 2 + End) && Sm.S.Last() >= 10.0 && !EndInKeep(End == 1, Opt.EndBackM))
 			{
 				if (BuildEnd(X, Sm, End == 1, Rng, Opt.EndBackM)) ++Stats.EndBarriers;
 			}
@@ -628,7 +632,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 			// a road closed to vehicles (a made link too steep to climb): a road-closed barrier across each end, just outside the junction surface (the strip starts at its rim); one in the middle when the road is too
 			// short for two
 			const double L = Sm.S.Last();
-			if (2.0 * Opt.EndBackM + Opt.EndBlockM < L) { Stats.EndBarriers += BuildEnd(X, Sm, false, Rng, Opt.EndBackM) ? 1 : 0; Stats.EndBarriers += BuildEnd(X, Sm, true, Rng, Opt.EndBackM) ? 1 : 0; }
+			if (2.0 * Opt.EndBackM + Opt.EndBlockM < L) { Stats.EndBarriers += (!EndInKeep(false, Opt.EndBackM) && BuildEnd(X, Sm, false, Rng, Opt.EndBackM)) ? 1 : 0; Stats.EndBarriers += (!EndInKeep(true, Opt.EndBackM) && BuildEnd(X, Sm, true, Rng, Opt.EndBackM)) ? 1 : 0; }
 			else Stats.EndBarriers += BuildEnd(X, Sm, false, Rng, 0.5 * L) ? 1 : 0;
 		}
 		// signed curvature of the road (positive: turns to the left): on the inside of a bend tighter than the furniture line is far from the centre the offset line folds over itself and lands in the road
@@ -735,7 +739,26 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 		{
 			const FHtsRoad& R = Net.Roads[r];
 			const FHtsStrip& St = Strips.Strips[r];
-			if (R.WayId != K.Way || St.Stations() < 2 || St.Columns() < 2 || K.S < R.WayOff - 1.0 || K.S > R.WayOff + St.S.Last() + 1.0) continue;
+			if (St.Stations() < 2 || St.Columns() < 2) continue;
+			if (R.WayId != K.Way)
+			{
+				// another road: counted by the disc around the gap's middle (when known), the pieces of the slots above, a quarter metre inside the radius
+				if (!K.bHasAt) continue;
+				bool bNear = false; for (int32 s = 0; s < St.Stations() && !bNear; ++s) bNear = FVector2d::Distance(FVector2d(St.P[s].X, St.P[s].Y), K.At) <= K.HalfM + 15.0;
+				if (!bNear) continue;
+				for (const auto& Cell : Out.All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+				{
+					if (Sl.Key != HtsSlots::Parapet && Sl.Key != HtsSlots::Steel && Sl.Key != HtsSlots::Concrete && Sl.Key != HtsSlots::Rock) continue;
+					for (int32 t = 0; t + 2 < Sl.Value.Num(); t += 3)
+					{
+						const FVector3d Cg = (Cell.Value.P[Sl.Value[t]] + Cell.Value.P[Sl.Value[t + 1]] + Cell.Value.P[Sl.Value[t + 2]]) / 3.0;
+						if (FVector2d::Distance(FVector2d(Cg.X, Cg.Y), K.At) <= K.HalfM - 0.25 && ++Stats.InKeepOut <= 6)
+							UE_LOG(LogHtsWorldGen, Log, TEXT("keep-out audit: way %lld s %.1f (half gap %.1f): a piece of slot %d of another road (way %lld, piece uid %d) %.2f m from the gap's middle"), K.Way, K.S, K.HalfM, static_cast<int32>(Sl.Key), R.WayId, R.Uid, FVector2d::Distance(FVector2d(Cg.X, Cg.Y), K.At));
+					}
+				}
+				continue;
+			}
+			if (K.S < R.WayOff - 1.0 || K.S > R.WayOff + St.S.Last() + 1.0) continue;
 			int32 k = 0;
 			for (int32 s = 1; s < St.Stations(); ++s) if (FMath::Abs(R.WayOff + St.S[s] - K.S) < FMath::Abs(R.WayOff + St.S[k] - K.S)) k = s;
 			// the stations within reach of the gap: a piece's offsets are measured from its NEAREST station (the chainage plus the residual along that station's tangent), not by a chord from

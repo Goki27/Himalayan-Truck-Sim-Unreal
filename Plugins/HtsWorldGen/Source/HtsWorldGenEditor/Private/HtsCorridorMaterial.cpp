@@ -260,10 +260,12 @@ bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI,
 	const double Kg = GrassY > 1e-6 ? MatGrassTargetY / GrassY : 1.0;
 	const double Kd = Y[2] > 1e-6 ? MatSoilTargetY / Y[2] : 1.0;
 	const double Kr = (Y[3] >= MatRockMinY && Y[3] <= MatRockMaxY) || Y[3] <= 1e-6 ? 1.0 : 0.5 * (MatRockMinY + MatRockMaxY) / Y[3];
-	// a factor beyond 1.5 (either way) means the source read and the eye disagree (the first run wanted dirt x 5.8 while the ground read near white, 31 Oct): clamped, flagged, to be settled on a frame
+	// SCALING OFF (head, 31 Oct 2026 06:00, from the t13 sheets): the source read wanted dirt x 5.8 on 31 Oct while the ground read near white, and under the overcast preset the ground
+	// still rendered a bright lime green with the factors clamped at x 1.5, so the texture-source read is not what the material shows. The factors stay at 1.0, the wish is reported, and
+	// the rendered ground is measured in frames (a BaseColor buffer capture, linear) against the published albedo instead (look14b, ROAD_SOURCE_FORENSICS 9.25)
 	const double KRaw[4] = { Kg, Kg, Kd, Kr };
 	double K[4];
-	for (int32 i = 0; i < 4; ++i) { K[i] = FMath::Clamp(KRaw[i], 1.0 / 1.5, 1.5); if (!FMath::IsNearlyEqual(K[i], KRaw[i], 1e-6)) OutReport += FString::Printf(TEXT("  albedo WARNING: %s wanted x %.2f from the source read, clamped to x %.2f: measure the surface in a frame (sky's method on the sheet) before trusting the sources\n"), MatSurfaces[i].Name, KRaw[i], K[i]); }
+	for (int32 i = 0; i < 4; ++i) { K[i] = 1.0; OutReport += FString::Printf(TEXT("  albedo: %s: the source read would want x %.2f; scaling off (head 31 Oct), factor 1.00\n"), MatSurfaces[i].Name, KRaw[i]); }
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const FLinearColor New(float(Tint[i].R * K[i]), float(Tint[i].G * K[i]), float(Tint[i].B * K[i]), 1.f);
