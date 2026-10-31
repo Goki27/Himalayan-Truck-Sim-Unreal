@@ -4,13 +4,13 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 15:05
+Last update: Sat 31 Oct 15:10
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
 | 1 | look20 test run (level 20, famous-spots tour, roadside chain) | road | P0 | 70 % | Sat 31 Oct 17:30 | killed ~14:55 by a shell restart after the frames; stale lock released 15:02; tour + roadside chain re-run after #53, sky, env-gap |
-| 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 10 % | Sat 31 Oct 15:20 | building since 15:02 |
-| 3 | Sky check: night headlights + wet ground not white | sky | P0 | 70 % | Sat 31 Oct 17:15 | code in main, one 13-min hold after #53 |
+| 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 100 % | Sat 31 Oct 15:20 | DONE 15:02 (Result: Succeeded) |
+| 3 | Sky check: night headlights + wet ground not white | sky | P0 | 80 % | Sat 31 Oct 17:15 | hold running since 15:02 |
 | 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 10 % | Sat 31 Oct 22:00 | orders given 14:0x |
 | 5 | Kosi arch: road joint + arch shape | road + bridge-builder | P0 | 60 % | Sat 31 Oct 20:00 | kit z-fight fixed bcf0ae8e7 (arch 80 %); level-side items with road; in-game proof after the cook |
 | 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 80 % | Sat 31 Oct 20:00 | e763889df (328/328); the only gantry on the route; in game after #53 + proof frame after sky's hold; km 46.2 vs 44.8 open |
