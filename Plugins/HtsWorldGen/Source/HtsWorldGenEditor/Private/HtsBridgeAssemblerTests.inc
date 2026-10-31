@@ -54,9 +54,9 @@ void BridgeAssembler(FChecks& C)
 		TArray<FInstance> Out;
 		FString Err;
 		const bool bOk = bBase && Assemble(Slab, Derive(Slab), Out, Err);
-		C.Check(bOk && Out.Num() == 232 && CountOf(Out, TEXT("SM_HTS_Br_SolidSlab_D0p8_2x2")) == 16 && CountOf(Out, TEXT("SM_HTS_Br_RccRailing_L2")) == 8 && CountOf(Out, TEXT("SM_HTS_Br_Bearing")) == 0
+		C.Check(bOk && Out.Num() == 248 && CountOf(Out, TEXT("SM_HTS_Br_SolidSlab_D0p8_2x2")) == 16 && CountOf(Out, TEXT("SM_HTS_Br_RccRailing_L2")) == 8 && CountOf(Out, TEXT("SM_HTS_Br_Bearing")) == 0
 			&& CountOf(Out, TEXT("SM_HTS_Br_Diaphragm_D1p5")) == 0 && CountOf(Out, TEXT("SM_HTS_Br_AbutStem_W2_1m")) == 24 && Finite(Out),
-			FString::Printf(TEXT("A11 rcc_slab 8 m: 232 instances, 16 SolidSlab_D0p8 tiles, 8 RccRailing modules, no girders / bearings / cross girders, 24 stem modules (%d made, %s%s)"), Out.Num(), *BaseWhy, *Err));
+			FString::Printf(TEXT("A11 rcc_slab 8 m: 248 instances (16 asphalt tiles since e4e37fb5b), 16 SolidSlab_D0p8 tiles, 8 RccRailing modules, no girders / bearings / cross girders, 24 stem modules (%d made, %s%s)"), Out.Num(), *BaseWhy, *Err));
 	}
 	{
 		FBridgeParams Tr = Base;        // the 45.7 m truss of test_truss_45p7 as a Pratt and as a Warren: inclined end posts, 12 inner panels, the Pratt's centre verticals
@@ -67,11 +67,11 @@ void BridgeAssembler(FChecks& C)
 		const bool bPratt = bBase && Assemble(Tr, Derive(Tr), Pratt, ErrP);
 		Tr.Truss.Form = TEXT("warren");
 		const bool bWarren = bBase && Assemble(Tr, Derive(Tr), Warren, ErrW);
-		C.Check(bPratt && Pratt.Num() == 564 && CountOf(Pratt, TEXT("SM_HTS_Br_TrussPanel_Pratt")) == 12 && CountOf(Pratt, TEXT("SM_HTS_Br_TrussVertical")) == 2 && CountOf(Pratt, TEXT("SM_HTS_Br_TrussEnd")) == 4
+		C.Check(bPratt && Pratt.Num() == 633 && CountOf(Pratt, TEXT("SM_HTS_Br_TrussPanel_Pratt")) == 12 && CountOf(Pratt, TEXT("SM_HTS_Br_TrussVertical")) == 2 && CountOf(Pratt, TEXT("SM_HTS_Br_TrussEnd")) == 4
 			&& CountOf(Pratt, TEXT("SM_HTS_Br_TrussTopBracing")) == 6 && CountOf(Pratt, TEXT("SM_HTS_Br_TrussPortal")) == 2 && CountOf(Pratt, TEXT("SM_HTS_Br_TrussEndPost")) == 0 && Finite(Pratt),
-			FString::Printf(TEXT("A12 Pratt truss 45.7 m: 564 instances, 12 panels, 2 centre verticals, 4 inclined end posts, 6 top bracings, 2 portals (%d made, %s)"), Pratt.Num(), *ErrP));
-		C.Check(bWarren && Warren.Num() == 562 && CountOf(Warren, TEXT("SM_HTS_Br_TrussPanel_Warren")) == 12 && CountOf(Warren, TEXT("SM_HTS_Br_TrussVertical")) == 0 && CountOf(Warren, TEXT("SM_HTS_Br_TrussEnd")) == 4 && Finite(Warren),
-			FString::Printf(TEXT("A13 Warren truss 45.7 m: 562 instances, 12 panels, no verticals, 4 inclined end posts (%d made, %s)"), Warren.Num(), *ErrW));
+			FString::Printf(TEXT("A12 Pratt truss 45.7 m: 633 instances (69 asphalt tiles), 12 panels, 2 centre verticals, 4 inclined end posts, 6 top bracings, 2 portals (%d made, %s)"), Pratt.Num(), *ErrP));
+		C.Check(bWarren && Warren.Num() == 631 && CountOf(Warren, TEXT("SM_HTS_Br_TrussPanel_Warren")) == 12 && CountOf(Warren, TEXT("SM_HTS_Br_TrussVertical")) == 0 && CountOf(Warren, TEXT("SM_HTS_Br_TrussEnd")) == 4 && Finite(Warren),
+			FString::Printf(TEXT("A13 Warren truss 45.7 m: 631 instances (69 asphalt tiles), 12 panels, no verticals, 4 inclined end posts (%d made, %s)"), Warren.Num(), *ErrW));
 	}
 	{
 		FBridgeParams Graded = Base;    // the deck frame: a 2 % gradient turns the deck pieces up by atan(0.02) about Y; the piers stay vertical on the tilted seat line
@@ -85,7 +85,7 @@ void BridgeAssembler(FChecks& C)
 		Want.Add({ TEXT("SM_HTS_Br_Bearing"), FVector3d(59.624196, 2.225, -0.613877), FVector3d(0.0, -1.145763, 0.0), FVector3d(1.0, 1.0, 1.0) });
 		Want.Add({ TEXT("SM_HTS_Br_PierCap_L6"), FVector3d(20.034114, 0.0, -1.505699), FVector3d(0.0, 0.0, 0.0), FVector3d(1.0, 1.008333, 1.0) });
 		const int32 Left = bOk ? MatchGolden(Out, Want, 0.001, 0.01, 0.001, Report) : -1;
-		C.Check(bOk && Out.Num() == 846 && Left == 0 && Finite(Out), FString::Printf(TEXT("A14 2 %% gradient: 846 instances; the last barriers, a bearing and the first pier cap where the Python mirror puts them (1 mm) (%d made, %d unpaired of 4%s%s)"),
+		C.Check(bOk && Out.Num() == 966 && Left == 0 && Finite(Out), FString::Printf(TEXT("A14 2 %% gradient: 966 instances (120 asphalt tiles); the last barriers, a bearing and the first pier cap where the Python mirror puts them (1 mm) (%d made, %d unpaired of 4%s%s)"),
 			Out.Num(), Left, *Err, Left == 0 ? TEXT("") : *(TEXT("; ") + Report)));
 	}
 	{
@@ -94,8 +94,8 @@ void BridgeAssembler(FChecks& C)
 		TArray<FInstance> Out;
 		FString Err;
 		const bool bOk = bBase && Assemble(Big, Derive(Big), Out, Err);
-		C.Check(bOk && Out.Num() == 7200 && CountOf(Out, TEXT("SM_HTS_Br_PierCap_L6")) == 59 && CountOf(Out, TEXT("SM_HTS_Br_Girder_D1p6_L2")) == 1800 && Finite(Out),
-			FString::Printf(TEXT("A15 60 x 20 m rcc_girder: 7200 instances, 59 pier caps, 1800 girder modules (%d made, %s)"), Out.Num(), *Err));
+		C.Check(bOk && Out.Num() == 9600 && CountOf(Out, TEXT("SM_HTS_Br_PierCap_L6")) == 59 && CountOf(Out, TEXT("SM_HTS_Br_Girder_D1p6_L2")) == 1800 && Finite(Out),
+			FString::Printf(TEXT("A15 60 x 20 m rcc_girder: 9600 instances (2,400 asphalt tiles), 59 pier caps, 1800 girder modules (%d made, %s)"), Out.Num(), *Err));
 		FBridgeParams BigArch = Base;   // 60 x 12 m arch: 60 x 31 x 3 = 5580 voussoirs wanted, 4000 placed: the GN's row cap, kept so the lists stay equal (BRIDGE_KIT.md section 6: 'the GN counts are clamped')
 		BigArch.Type = TEXT("masonry_arch"); BigArch.SpansM.Init(12.0, 60); BigArch.Pier.Type = TEXT("cutwater_masonry"); BigArch.Abutment.Type = TEXT("masonry"); BigArch.Railing = TEXT("masonry_parapet");
 		TArray<FInstance> ArchOut;
@@ -128,12 +128,12 @@ void BridgeAssembler(FChecks& C)
 		C.Check(bNotList && Err.Contains(TEXT("instances"), ESearchCase::CaseSensitive) && Gold.IsEmpty(), FString::Printf(TEXT("A21 break: a JSON file without an instance list is refused by name (%s)"), *Err));
 	}
 
-	// ---- A22-A27: MatchGolden itself on the girder example's 816 instances
+	// ---- A22-A27: MatchGolden itself on the girder example's 936 instances (816 + 120 wearing-coat tiles since e4e37fb5b)
 	{
 		TArray<FInstance> Got;
 		FString Err, Report;
 		const bool bOk = bBase && Assemble(Base, Derive(Base), Got, Err);
-		C.Check(bOk && MatchGolden(Got, Got, 0.01, 0.5, 0.01, Report) == 0 && Report.StartsWith(TEXT("0 of 816 golden unmatched, 0 of 816 made unpaired")), FString::Printf(TEXT("A22 MatchGolden: a list against itself pairs completely (%s)"), *Report));
+		C.Check(bOk && MatchGolden(Got, Got, 0.01, 0.5, 0.01, Report) == 0 && Report.StartsWith(TEXT("0 of 936 golden unmatched, 0 of 936 made unpaired")), FString::Printf(TEXT("A22 MatchGolden: a list against itself pairs completely (%s)"), *Report));
 		TArray<FInstance> Moved = Got;
 		if (Moved.Num()) Moved[0].Loc.X += 0.05;
 		const int32 LeftMoved = bOk ? MatchGolden(Got, Moved, 0.01, 0.5, 0.01, Report) : -1;

@@ -250,6 +250,7 @@ namespace
 		}
 		const TCHAR* EdgePiece = P.Railing == TEXT("rcc_post") ? TEXT("SM_HTS_Br_RccRailing_L2") : TEXT("SM_HTS_Br_CrashBarrier_L2");
 		BaTiles(O, *SlabPiece, C.L, C.W, Sz, true);
+		BaTiles(O, TEXT("SM_HTS_Br_DeckWear_2x2"), C.L, C.W, 1.0, true);      // the asphalt wearing coat on the slab (bridge-builder e4e37fb5b, 31 Oct 2026): the drive surface is the profile, the bare slab top sat 56 mm under it
 		BaEdges(O, EdgePiece, C.L, C.W / 2.0);
 		// girders: span s, girder k, module m; 20 mm joint at each span end (40 mm expansion joint, MoST SD/200)
 		const int32 M = FitCount(C.S - 0.04, 2.0), NGirders = BaCount(static_cast<double>(C.N) * G * M);
@@ -401,6 +402,7 @@ namespace
 		for (int32 I = 0; I < NTwice; ++I)
 			O.Add(TEXT("SM_HTS_Br_TrussPortal"), FVector3d((I / 2) * C.S + PortalIn + (I % 2) * (C.S - 2.0 * PortalIn), 0.0, Zb + Hd), FVector3d::ZeroVector, FVector3d(1.0, 2.0 * Ty, 1.0));
 		BaTiles(O, TEXT("SM_HTS_Br_DeckSlab_2x2"), C.L, C.W, 1.0, true);
+		BaTiles(O, TEXT("SM_HTS_Br_DeckWear_2x2"), C.L, C.W, 1.0, true);      // the asphalt wearing coat (e4e37fb5b), as on the RCC decks
 		BaEdges(O, TEXT("SM_HTS_Br_SteelRailing_L2"), C.L, C.W / 2.0);
 		// supports: abutments as long as the trusses + 1 m, piers at the joints (as the RCC group's, without skew), the seat 0.55 m under the bottom chord
 		const double Seat = Zb - 0.55, CapD = V(TEXT("rcc.pier_cap_h_m"));
