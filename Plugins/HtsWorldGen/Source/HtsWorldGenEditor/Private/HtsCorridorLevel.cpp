@@ -200,7 +200,7 @@ FString HtsCorridorLevel::BridgePieceAsset(const FString& Piece, const FString& 
 	return KitFolder / Piece + TEXT(".") + Piece;
 }
 
-bool HtsCorridorLevel::PlaceBridges(UWorld* World, const TArray<FBridgePlacement>& Bridges, const FString& KitFolder, int32& OutActors, int64& OutInstances, TArray<FString>& OutMissing)
+bool HtsCorridorLevel::PlaceBridges(UWorld* World, const TArray<FBridgePlacement>& Bridges, const FString& KitFolder, int32& OutActors, int64& OutInstances, TArray<FString>& OutMissing, const FString& Folder, const FVector& OffsetCm)
 {
 	OutActors = 0; OutInstances = 0; OutMissing.Reset();
 	if (!World) return false;
@@ -208,16 +208,16 @@ bool HtsCorridorLevel::PlaceBridges(UWorld* World, const TArray<FBridgePlacement
 	for (const FBridgePlacement& B : Bridges)
 	{
 		if (!B.bBuilt || B.Instances.Num() == 0) continue;
-		AActor* A = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(B.OriginCm));
+		AActor* A = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(B.OriginCm + OffsetCm));
 		if (!A) continue;
 		USceneComponent* Root = NewObject<USceneComponent>(A, TEXT("Root"));
 		Root->SetMobility(EComponentMobility::Static);
 		A->SetRootComponent(Root);
 		Root->RegisterComponent();
 		A->AddInstanceComponent(Root);
-		A->SetActorLocation(B.OriginCm);
+		A->SetActorLocation(B.OriginCm + OffsetCm);
 		A->SetActorLabel(FString::Printf(TEXT("Bridge_%lld"), B.Way));
-		A->SetFolderPath(FName(TEXT("Bridges_Corridor")));
+		A->SetFolderPath(FName(*Folder));
 		TMap<FString, UInstancedStaticMeshComponent*> ByPiece;
 		for (const FBridgeInstance& I : B.Instances)
 		{
@@ -579,6 +579,131 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 	if (bMerge && (RenderMissing > 0 || RenderWorstCm > TolCm)) { OutError = FString::Printf(TEXT("the RENDERED heightmap (the merged edit layers) is not the terrain: %d of %d vertices missing, worst %.1f cm off: the game would draw it flat (run with -AllowCommandletRendering, not -nullrhi)"), RenderMissing, RenderSamples, RenderWorstCm); return false; }
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
 	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components in streaming proxies, %d expected"), Components, WantComponents); return false; }
+	if (Roads.IsValid() && (RoadMeshes != Roads->CellCount() || RoadActors != Roads->CellCount())) { OutError = FString::Printf(TEXT("roads: %d cells, %d meshes built, %d actors placed"), Roads->CellCount(), RoadMeshes, RoadActors); return false; }
+	return true;
+}
+
+bool HtsCorridorLevel::AddTile(const FPlan& P, const FString& MaterialPath, const FString& RoadsDir, const FString& Tile, double DxM, double DyM, bool bReplaceTile, FString& OutReport, FString& OutError)
+{
+	const double T0 = FPlatformTime::Seconds();
+	if (!CheckMapPath(P.Map, OutError)) return false;
+	if (!GEditor) { OutError = TEXT("no editor"); return false; }
+	if (Tile.IsEmpty() || Tile.Len() > 24 || !Tile.StartsWith(TEXT("T_"))) { OutError = FString::Printf(TEXT("tile: the name must be T_<i>_<j> (got %s)"), *Tile); return false; }
+	for (TCHAR C : Tile) if (!FChar::IsAlnum(C) && C != TEXT('_') && C != TEXT('-')) { OutError = FString::Printf(TEXT("tile: letters, digits, _ and - only (got %s)"), *Tile); return false; }
+	if (!FPackageName::DoesPackageExist(P.Map)) { OutError = FString::Printf(TEXT("map %s does not exist: CreateCorridorLevel makes it (tile 0, 0), AddCorridorTile adds to it"), *P.Map); return false; }
+	TUniquePtr<FHtsMeshCells> Roads;
+	if (!RoadsDir.IsEmpty() && !ReadRoads(P, RoadsDir, Roads, OutError)) return false;
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *P.R16) || Bytes.Num() != int64(P.Verts) * P.Verts * 2) { OutError = FString::Printf(TEXT("cannot read %s as %d x %d uint16"), *P.R16, P.Verts, P.Verts); return false; }
+	TArray<uint16> H; H.SetNumUninitialized(int64(P.Verts) * P.Verts);
+	for (int64 i = 0; i < H.Num(); ++i) H[i] = uint16(Bytes[2 * i] | (Bytes[2 * i + 1] << 8));
+	Bytes.Empty();
+	const FString Short = FPackageName::GetShortName(P.Map);
+	// the tile's own material instance (the ground-use texture and its square are per tile), a child of the corridor instance, beside the map
+	UMaterialInterface* Parent = MaterialPath.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *MaterialPath);
+	if (!Parent) { OutError = FString::Printf(TEXT("tile: the material %s does not load (the corridor instance of -Task=CorridorMaterial)"), *MaterialPath); return false; }
+	const FString MiName = TEXT("MI_") + Short + TEXT("_") + Tile, MiPath = FString(MapFolder) + MiName;
+	UMaterialInstanceConstant* MI = LoadObject<UMaterialInstanceConstant>(nullptr, *(MiPath + TEXT(".") + MiName), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!MI)
+	{
+		UPackage* MiPkg = CreatePackage(*MiPath);
+		MI = NewObject<UMaterialInstanceConstant>(MiPkg, *MiName, RF_Public | RF_Standalone | RF_Transactional);
+		MI->SetParentEditorOnly(Parent);
+		MI->PostEditChange(); MI->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(MI);
+	}
+	FString GroundInfo;
+	if (!LevGroundUseTexture(P, MI, GroundInfo, OutError)) return false;
+	UE_LOG(LogHtsWorldGen, Log, TEXT("corridor tile %s: ground use: %s"), *Tile, *GroundInfo);
+	UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(P.Map);
+	if (!World || World->GetOutermost()->GetName() != P.Map || !World->GetWorldPartition()) { OutError = FString::Printf(TEXT("%s did not open as a World Partition map"), *P.Map); return false; }
+	FWorldPartitionHelpers::FForEachActorWithLoadingParams Params;
+	Params.bKeepReferences = true;
+	Params.ActorClasses = { AActor::StaticClass() };
+	FWorldPartitionHelpers::FForEachActorWithLoadingResult Loaded;
+	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [](const FWorldPartitionActorDescInstance*) { return true; }, Params, Loaded);
+	const FString LandscapeLabel = Short + TEXT("_") + Tile + TEXT("_Landscape"), Prefix = Tile + TEXT("/");
+	// what the tile holds already
+	int32 Old = 0;
+	TArray<AActor*> OldActors;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* A = *It;
+		const bool bFolder = A->GetFolderPath().ToString().StartsWith(Prefix);
+		const bool bLand = (A->IsA<ALandscape>() && A->GetActorLabel() == LandscapeLabel) || (A->IsA<ALandscapeStreamingProxy>() && Cast<ALandscapeStreamingProxy>(A)->GetLandscapeActor() && Cast<ALandscapeStreamingProxy>(A)->GetLandscapeActor()->GetActorLabel() == LandscapeLabel);
+		if (bFolder || bLand) { ++Old; OldActors.Add(A); }
+	}
+	if (Old > 0 && !bReplaceTile) { OutError = FString::Printf(TEXT("tile %s holds %d actors already (pick -Replace=tile to rebuild it)"), *Tile, Old); return false; }
+	for (AActor* A : OldActors) World->DestroyActor(A);
+	if (Old > 0) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor tile %s: replace: %d actors removed"), *Tile, Old);
+	const FVector OffsetCm(DxM * 100.0, DyM * 100.0, 0.0);
+	TMap<FGuid, TArray<uint16>> HeightLayers;
+	HeightLayers.Add(FGuid(), H);
+	TMap<FGuid, TArray<FLandscapeImportLayerInfo>> MaterialLayers;
+	MaterialLayers.Add(FGuid(), TArray<FLandscapeImportLayerInfo>());
+	ALandscape* Landscape = World->SpawnActor<ALandscape>(P.CornerCm() + OffsetCm, FRotator::ZeroRotator);
+	if (!Landscape) { OutError = TEXT("the landscape actor could not be spawned"); return false; }
+	Landscape->LandscapeMaterial = MI;
+	Landscape->SetActorRelativeScale3D(P.ScaleCm());
+	Landscape->StaticLightingLOD = FMath::DivideAndRoundUp(FMath::CeilLogTwo((P.Verts * P.Verts) / (2048 * 2048) + 1), (uint32)2);
+	Landscape->Import(FGuid::NewGuid(), 0, 0, P.Verts - 1, P.Verts - 1, LevSectionsPerComponent, LevQuadsPerSection, HeightLayers, *P.R16, MaterialLayers, ELandscapeImportAlphamapType::Additive, TArrayView<const FLandscapeLayer>());
+	ULandscapeInfo* Info = Landscape->GetLandscapeInfo();
+	if (!Info) { OutError = TEXT("no landscape info after the import"); return false; }
+	Info->UpdateLayerInfoMap(Landscape);
+	Landscape->SetActorLabel(LandscapeLabel);
+	if (Landscape->GetLayerIndex(FName(TEXT("Artist_Sculpt"))) == INDEX_NONE) Landscape->CreateLayer(FName(TEXT("Artist_Sculpt")));
+	if (ULandscapeSubsystem* LS = World->GetSubsystem<ULandscapeSubsystem>()) if (LS->IsGridBased()) LS->ChangeGridSize(Info, LevGridComponents);
+	if (!FApp::CanEverRender()) UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor tile %s: the landscape's edit layers are not merged here (no rendering): hts.Corridor.MergeLayers in the editor"), *Tile);
+	int32 Samples = 0, Missing = 0;
+	double WorstCm = 0.0;
+	for (int32 i = 0; i <= 4; ++i) for (int32 j = 0; j <= 4; ++j)
+	{
+		const int32 Col = FMath::Min(i * (P.Verts - 1) / 4, P.Verts - 2), Row = FMath::Min(j * (P.Verts - 1) / 4, P.Verts - 2);
+		const FVector W = VertexWorldCm(P, Col, Row, H[int64(Row) * P.Verts + Col]) + OffsetCm;
+		const TOptional<float> Got = Landscape->GetHeightAtLocation(FVector(W.X, W.Y, 0.0), EHeightfieldSource::Editor);
+		++Samples;
+		if (!Got.IsSet()) { ++Missing; continue; }
+		WorstCm = FMath::Max(WorstCm, FMath::Abs(double(Got.GetValue()) - W.Z));
+	}
+	int32 Proxies = 0, Components = 0;
+	for (TActorIterator<ALandscapeStreamingProxy> It(World); It; ++It) if (It->GetLandscapeActor() == Landscape) { ++Proxies; Components += It->LandscapeComponents.Num(); }
+	bool bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+	int32 RoadMeshes = 0, RoadActors = 0, BridgesInFile = 0, BridgeActors = 0; int64 BridgeInstances = 0; TArray<FString> BridgeMissing;
+	if (bSaved && Roads.IsValid())
+	{
+		if (GEditor->GetEditorWorldContext().World() != World) { OutError = TEXT("the editor world is not the map: no road actors are spawned"); return false; }
+		const HtsCorridorRoads::FFrame F = FrameOf(P);
+		FHtsImportSettings Sx;
+		Sx.AssetFolder = RoadAssetFolder(P.Map) + TEXT("/") + Tile;
+		Sx.ActorFolder = Prefix + TEXT("Roads_Corridor");
+		Sx.OriginOffsetM = FVector2d(F.OffX + DxM, F.OffY + DyM);
+		Sx.SlotMaterials.Add(HtsSlots::Parapet, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
+		Sx.SlotMaterials.Add(HtsSlots::Concrete, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
+		Sx.SlotMaterials.Add(HtsSlots::Steel, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Steel"));
+		Sx.SlotMaterials.Add(HtsSlots::Rock, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Rock"));
+		RoadMeshes = FHtsCellImporter::Import(*Roads, Sx);
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It) RoadActors += It->GetFolderPath().ToString().StartsWith(Sx.ActorFolder) ? 1 : 0;
+		const FString BFile = RoadsDir / TEXT("bridge_instances.json");
+		if (FPaths::FileExists(BFile))
+		{
+			TArray<FBridgePlacement> Br; FString Be;
+			if (!ReadBridgeInstances(BFile, Br, Be)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor tile %s: bridges: %s"), *Tile, *Be); }
+			else
+			{
+				for (const FBridgePlacement& B : Br) BridgesInFile += B.bBuilt ? 1 : 0;
+				PlaceBridges(World, Br, LevBridgeKit, BridgeActors, BridgeInstances, BridgeMissing, Prefix + TEXT("Bridges_Corridor"), OffsetCm);
+			}
+		}
+		bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
+	}
+	const double TolCm = FMath::Max(P.ZScale / 128.0, 1.0);
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"tile\":\"%s\",\"offset_m\":[%.1f,%.1f],\"saved\":%s,\"replaced_actors\":%d,\"road_cells\":%d,\"road_meshes\":%d,\"road_actors\":%d,\"verts\":%d,\"quad_m\":%g,\"components\":%d,\"proxies\":%d,\"material\":\"%s\",\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"missing_pieces\":%d},\"seconds\":%.1f}"),
+		*P.Map, *Tile, DxM, DyM, bSaved ? TEXT("true") : TEXT("false"), Old, Roads.IsValid() ? Roads->CellCount() : 0, RoadMeshes, RoadActors, P.Verts, P.QuadM, Components, Proxies, *MiPath, Samples, Missing, WorstCm, TolCm, BridgesInFile, BridgeActors, BridgeInstances, BridgeMissing.Num(), FPlatformTime::Seconds() - T0);
+	if (!bSaved) { OutError = TEXT("the map or one of its actor packages could not be saved (see the log)"); return false; }
+	if (BridgeMissing.Num() > 0) { OutError = FString::Printf(TEXT("bridge kit pieces missing from %s: %s"), LevBridgeKit, *FString::Join(BridgeMissing, TEXT(", "))); return false; }
+	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("read-back: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
+	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
+	if (Components != WantComponents) { OutError = FString::Printf(TEXT("%d landscape components in this tile's streaming proxies, %d expected"), Components, WantComponents); return false; }
 	if (Roads.IsValid() && (RoadMeshes != Roads->CellCount() || RoadActors != Roads->CellCount())) { OutError = FString::Printf(TEXT("roads: %d cells, %d meshes built, %d actors placed"), Roads->CellCount(), RoadMeshes, RoadActors); return false; }
 	return true;
 }

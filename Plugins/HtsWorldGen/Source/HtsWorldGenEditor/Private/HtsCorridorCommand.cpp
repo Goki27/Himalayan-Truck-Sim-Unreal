@@ -385,6 +385,34 @@ namespace
 	FHtsCommandRegistrar GCorridorExtract(TEXT("CorridorExtract"), &CorridorExtractMain);
 	FHtsCommandRegistrar GCheckCorridorLevel(TEXT("CheckCorridorLevel"), &CheckCorridorLevelMain);
 	FHtsCommandRegistrar GCreateCorridorLevel(TEXT("CreateCorridorLevel"), &CreateCorridorLevelMain);
+
+	/** -Task=AddCorridorTile -Terrain=<the tile's terrain.json> -Map=<the region map> -Tile=T_<i>_<j> -Offset=<x m>,<y m> [-Roads=<the tile's roads folder>] [-Material=<the corridor instance>] [-Replace=tile]
+	 *  (R2b, the region button): the tile into the existing map at the offset in the map's game frame (HtsCorridorLevel::AddTile). */
+	int32 AddCorridorTileMain(const FString& Params)
+	{
+		FString Terrain, Map, Tile, Off, Material = FPackageName::DoesPackageExist(HtsCorridorMaterial::InstancePath) ? FString(HtsCorridorMaterial::InstancePath) : FString(HtsCorridorMaterial::ParentPath);
+		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map) || !FParse::Value(*Params, TEXT("Tile="), Tile) || !FParse::Value(*Params, TEXT("Offset="), Off))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=AddCorridorTile -Terrain=<terrain.json> -Map=%s<Name> -Tile=T_<i>_<j> -Offset=<x m>,<y m> [-Roads=<folder>] [-Material=<path>] [-Replace=tile]"), HtsCorridorLevel::MapFolder);
+			return 1;
+		}
+		FString Ox, Oy;
+		if (!Off.Split(TEXT(","), &Ox, &Oy) || !FMath::IsFinite(FCString::Atod(*Ox)) || !FMath::IsFinite(FCString::Atod(*Oy))) { UE_LOG(LogHtsWorldGen, Error, TEXT("-Offset=<x m>,<y m> expected (got %s)"), *Off); return 1; }
+		FParse::Value(*Params, TEXT("Material="), Material);
+		FString Roads, Replace;
+		FParse::Value(*Params, TEXT("Roads="), Roads);
+		FParse::Value(*Params, TEXT("Replace="), Replace);
+		if (!Roads.IsEmpty()) Roads = FPaths::ConvertRelativePathToFull(Roads);
+		if (!Material.IsEmpty() && !Material.Contains(TEXT("."))) Material += TEXT(".") + FPackageName::GetShortName(Material);
+		HtsCorridorLevel::FPlan P; FString Err, Report;
+		if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Terrain), Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor tile: %s"), *Err); return 3; }
+		const bool bOk = HtsCorridorLevel::AddTile(P, Material, Roads, Tile, FCString::Atod(*Ox), FCString::Atod(*Oy), Replace == TEXT("tile"), Report, Err);
+		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor tile: %s"), *Report);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor tile: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor tile: %s added to %s from %s"), *Tile, *P.Map, *P.R16);
+		return 0;
+	}
+	FHtsCommandRegistrar GAddCorridorTile(TEXT("AddCorridorTile"), &AddCorridorTileMain);
 	/** -Task=CorridorMaterial : the 1:1 landscape material instance MI_HTS_Landscape_Corridor (HtsCorridorMaterial.h); the parent's two data samples become texture parameters once. */
 	int32 CorridorMaterialMain(const FString& Params)
 	{

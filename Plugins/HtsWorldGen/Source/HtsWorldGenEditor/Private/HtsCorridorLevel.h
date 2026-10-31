@@ -56,7 +56,7 @@ namespace HtsCorridorLevel
 
 	/** Spawns one actor per built bridge (folder Bridges_Corridor, label Bridge_<way>) with one instanced static mesh component per distinct piece; a piece missing from the kit is named in
 	 *  OutMissing and its instances are left out. Gives the actor and instance counts. */
-	bool PlaceBridges(UWorld* World, const TArray<FBridgePlacement>& Bridges, const FString& KitFolder, int32& OutActors, int64& OutInstances, TArray<FString>& OutMissing);
+	bool PlaceBridges(UWorld* World, const TArray<FBridgePlacement>& Bridges, const FString& KitFolder, int32& OutActors, int64& OutInstances, TArray<FString>& OutMissing, const FString& Folder = TEXT("Bridges_Corridor"), const FVector& OffsetCm = FVector::ZeroVector);
 
 	/** Reads and checks terrain.json and the .r16 beside it (same base name): size 254 k + 1 vertices, positive quad and z scale, the file length. Nothing is made. */
 	bool ReadPlan(const FString& TerrainJson, const FString& Map, FPlan& Out, FString& OutError);
@@ -81,6 +81,12 @@ namespace HtsCorridorLevel
 	 *  in RoadAssetFolder (complex collision used as simple) and actors in the outliner folder Roads_Corridor, placed in the level's metres; an asset folder that is not empty is refused
 	 *  before anything is made. bReplace: an existing map of that name (and its actor folders and road assets) is deleted first. OutReport is one JSON text. */
 	bool CreateLevel(const FPlan& P, const FString& MaterialPath, const FString& RoadsDir, bool bReplace, FString& OutReport, FString& OutError);
+
+	/** R2b (region button): one tile of a region into the EXISTING World Partition map P.Map at the offset (DxM, DyM) in the map's game frame: the tile's landscape (label
+	 *  <Map>_<Tile>_Landscape), its ground-use texture on a material instance of its own (MI_<Map>_<Tile>, a child of MaterialPath), the road cells under <Tile>/Roads_Corridor
+	 *  (assets under Roads/Corridor/<Map>/<Tile>) and the bridges under <Tile>/Bridges_Corridor. bReplaceTile deletes that tile's actors (and its landscape with its proxies) first;
+	 *  without it a tile that exists is refused. No player start (the map's own). The map is made once by CreateLevel. */
+	bool AddTile(const FPlan& P, const FString& MaterialPath, const FString& RoadsDir, const FString& Tile, double DxM, double DyM, bool bReplaceTile, FString& OutReport, FString& OutError);
 	/** G7 (31 Oct 2026): the ground-use texture T_<map>_GroundUse from the build's ground_use files and the material instance's GroundTex / DataOffsetM / DataSizeM, as CreateLevel sets them, on their
 	 *  own: a material run after the level had wiped the instance (look16) is repaired without re-creating the level. OutInfo = the level step's ground-use line. */
 	bool SetGroundUse(const FPlan& P, const FString& MaterialPath, FString& OutInfo, FString& OutError);
