@@ -31,6 +31,11 @@ namespace HtsEnv
 	 *  clouds", sec. 3.1.4 / 3.2.4). The engine's default 0.2 sends a third back toward a driver behind his own lamps. Haze aerosols scatter less
 	 *  forward (not sourced: a risk only where the volumetric fog runs in haze). */
 	constexpr double FogDropletPhaseG = 0.85;
+	/** The natural night sky on the ground, moonless (31 Oct, TIMELINE #23): clear 0.8 mlux, the US National Park Service Night Skies Program's natural
+	 *  reference condition for moonless nights (horizontal illuminance) [S]; overcast about 0.1 mlux (clouds hide the stars and the airglow;
+	 *  orders-of-magnitude tables) [S2]. It replaced a design floor of 0.04 lux (50 times the natural sky). A town's glow is not in it. */
+	constexpr double NightSkyClearLux = 0.0008;
+	constexpr double NightSkyOvercastLux = 0.0001;
 
 	struct Config
 	{
@@ -96,7 +101,7 @@ namespace HtsEnv
 		double SunElevDeg = 0.0, SunAzDeg = 0.0, SunLux = 0.0, SunKelvin = 5800.0;     // lux is on a surface facing the sun, after the air and the clouds
 		double SunTopLux = 127500.0;        // the same before the air: what the atmosphere sun light of the engine is set to (the sky atmosphere does the air); after the clouds
 		double MoonElevDeg = 0.0, MoonAzDeg = 0.0, MoonLux = 0.0, MoonIlluminated = 0.0, MoonPhase = 0.0;
-		double GlowLux = 0.0, GlowElevDeg = 62.0, GlowAzDeg = 225.0;   // a design floor of night light (airglow, a village's glow, about a thin crescent: 0.04 lux at most), from above, fading out through civil twilight and not added on top of a real moon
+		double GlowLux = 0.0, GlowElevDeg = 62.0, GlowAzDeg = 225.0;   // the natural night sky (NightSkyClearLux clear, NightSkyOvercastLux overcast), from above, fading out through nautical twilight and not added on top of a real moon
 		double SkyLux = 0.0;                // light of the sky dome on the ground, after the clouds (overcast light included)
 		double SkyDiffuseBoost = 1.0;       // how many times brighter than the engine's own sky (the atmosphere lit by the cut sun light) the sky dome's luminance must be so that the diffuse light rendered equals SkyLux (applied once, to the dome: the real-time SkyLight capture follows it): 1 in a clear sky and at night, 3 .. 12 under thick cloud by day
 		double SkyDiffuseTint[3] = { 1.0, 1.0, 1.0 };   // linear RGB multiplier of that dome (Rec.709 luminance 1; the SkyLight capture follows it): 1 in a clear sky and at night, toward 6,750 K (warmer, less blue) under thick cloud by day

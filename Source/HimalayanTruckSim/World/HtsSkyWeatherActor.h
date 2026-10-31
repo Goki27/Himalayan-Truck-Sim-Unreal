@@ -79,7 +79,7 @@ public:
 	TObjectPtr<UDirectionalLightComponent> SunLight;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UDirectionalLightComponent> MoonLight;
-	/** The night glow (Look::GlowLux, a design floor of 0.04 lux from above): an ordinary directional light, not an atmosphere light, so a moonless night still shows the road in the lamps' reach and the tree line. */
+	/** The night glow (Look::GlowLux, the natural night sky, 0.8 mlux clear to 0.1 mlux overcast, from above): an ordinary directional light, not an atmosphere light, so a moonless night still shows the road in the lamps' reach and the tree line. */
 	UPROPERTY(VisibleAnywhere, Category = "Weather|Components")
 	TObjectPtr<UDirectionalLightComponent> GlowLight;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -155,7 +155,7 @@ public:
 	float SunIntensityScale = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
 	float MoonIntensityScale = 1.f;
-	/** The night glow light (Look::GlowLux, a design floor of 0.04 lux): 1 as designed, 0 off. */
+	/** The night glow light (Look::GlowLux, the natural night sky): 1 as measured, 0 off. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))
 	float NightGlowScale = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Look", meta = (ClampMin = "0"))

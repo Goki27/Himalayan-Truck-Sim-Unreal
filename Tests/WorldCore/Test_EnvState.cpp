@@ -691,32 +691,44 @@ HTS_TEST(EnvState_NightExposureServesTheHeadlamps)
 	HTS_CHECK(!S.bHeadlights || S.SuggestedEV100 >= 0.99);
 }
 
-// A night is not pitch black for the driver's eye and the game's picture: a design floor of about 0.04 lux (a thin crescent's worth: airglow, a village's glow) lights the road within the lamps' reach and the tree line.
-// It fades out through civil twilight, is zero by day, and is not added on top of a real moon
-HTS_TEST(EnvState_NightGlowFillsTheDarkAndFadesWithTheMoonAndTheSun)
+// The natural night sky on the ground (31 Oct, TIMELINE #23; it replaced a design floor of 0.04 lux, "airglow plus a village's glow", which lit the off-beam ground of the
+// corridor's night frames at about 0.05 lux, 50 times the natural sky): a moonless clear sky gives 0.8 mlux (the US National Park Service Night Skies Program's natural
+// reference condition for moonless nights, horizontal illuminance) [S]; an overcast one about 0.1 mlux (clouds hide the stars and the airglow; orders-of-magnitude
+// tables) [S2]. Zero by day, fading in through nautical twilight (the sun from -6 to -14 deg), never added on top of a real moon. A town's glow belongs only near towns (not in this sky term).
+HTS_TEST(EnvState_TheMoonlessNightIsAsDarkAsTheNaturalSky)
 {
+	HTS_CHECK_NEAR(NightSkyClearLux, 0.0008, 1e-12);
+	HTS_CHECK(NightSkyOvercastLux > 0.0 && NightSkyOvercastLux < NightSkyClearLux);
 	World Noon = Fresh(6, 21, 12.2, Forced(Regime::Clear));
 	HTS_CHECK_NEAR(Noon.MakeLook(At(1000.0)).GlowLux, 0.0, 1e-12);
 	World Night = Fresh(11, 9, 23.0, Forced(Regime::Clear));
 	const Look N = Night.MakeLook(At(1000.0));
-	HTS_CHECK(N.GlowLux > 0.03 - 1e-9 && N.GlowLux <= 0.04 + 1e-12);
 	HTS_CHECK(N.GlowElevDeg > 30.0 && N.GlowElevDeg < 85.0);   // from above: the ground and the road are lit, the walls less
-	double Last = 1.0;
-	for (double Hour = 16.0; Hour <= 21.0; Hour += 0.1)   // the dusk: the glow only grows as the sun goes down
+	int Moonless = 0;
+	for (int Day = 1; Day <= 28; ++Day)
+	{
+		World Clear = Fresh(11, Day, 23.0, Forced(Regime::Clear)), Over = Fresh(11, Day, 23.0, Forced(Regime::Overcast));
+		const Look C = Clear.MakeLook(At(1000.0)), O = Over.MakeLook(At(1000.0));
+		const double MoonOnGround = C.MoonLux * std::max(0.0, std::sin(C.MoonElevDeg * 3.14159265358979 / 180.0));   // a moon under the horizon lights nothing
+		HTS_CHECK(C.GlowLux >= 0.0 && C.GlowLux <= NightSkyClearLux + 1e-12 && std::isfinite(C.GlowLux));
+		HTS_CHECK(C.GlowLux + MoonOnGround <= std::max(NightSkyClearLux, MoonOnGround) + 1e-12);   // the moon counts
+		HTS_CHECK(O.GlowLux <= C.GlowLux + 1e-12);                                                   // cloud only darkens it
+		if (C.MoonElevDeg < 0.0)
+		{
+			// a Clear regime still carries a little cloud, an Overcast one is not always a full deck: within the sourced span, cloud at least halving it
+			++Moonless;
+			HTS_CHECK_MSG(C.GlowLux >= 0.9 * NightSkyClearLux && C.GlowLux <= NightSkyClearLux + 1e-12, "clear moonless night " + std::to_string(C.GlowLux) + " lux");
+			HTS_CHECK_MSG(O.GlowLux >= NightSkyOvercastLux - 1e-12 && O.GlowLux <= 0.5 * NightSkyClearLux, "overcast moonless night " + std::to_string(O.GlowLux) + " lux");
+		}
+	}
+	HTS_CHECK(Moonless > 3);   // the month has moonless 11 pm skies to test
+	for (double Hour = 16.0; Hour <= 21.0; Hour += 0.1)   // the dusk: none while the sun is above -6 deg, the night sky once it is under -14 deg (and no moon)
 	{
 		World W = Fresh(11, 9, Hour, Forced(Regime::Clear));
 		const Look L = W.MakeLook(At(1000.0));
-		HTS_CHECK(L.GlowLux >= 0.0 && L.GlowLux <= 0.04 + 1e-12 && std::isfinite(L.GlowLux));
-		if (Hour > 16.0) HTS_CHECK(L.GlowLux >= Last - 1e-12 || L.SunElevDeg > 0.0);
-		Last = L.GlowLux;
-	}
-	// the moon counts: glow + moon never exceeds the 0.04 floor's worth of fill by more than the moon itself
-	for (int Day = 1; Day <= 28; ++Day)
-	{
-		World W = Fresh(11, Day, 23.0, Forced(Regime::Clear));
-		const Look L = W.MakeLook(At(1000.0));
-		const double MoonOnGround = L.MoonLux * std::max(0.0, std::sin(L.MoonElevDeg * 3.14159265358979 / 180.0));   // a moon under the horizon lights nothing
-		HTS_CHECK(L.GlowLux + MoonOnGround <= std::max(0.04, MoonOnGround) + 1e-9);
+		HTS_CHECK(L.GlowLux >= 0.0 && L.GlowLux <= NightSkyClearLux + 1e-12 && std::isfinite(L.GlowLux));
+		if (L.SunElevDeg > -6.0) HTS_CHECK_NEAR(L.GlowLux, 0.0, 1e-12);
+		if (L.SunElevDeg < -14.0 && L.MoonElevDeg < 0.0) HTS_CHECK(L.GlowLux >= NightSkyOvercastLux - 1e-12);
 	}
 }
 

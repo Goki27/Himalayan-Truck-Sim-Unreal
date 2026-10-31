@@ -120,7 +120,7 @@ bool FHtsWeatherSkyDrivesComponents::RunTest(const FString& Parameters)
 		TestTrue(*(Tag + FString::Printf(TEXT(": sun intensity %.0f lux, expected %.0f"), Sky->SunLight->Intensity, L.SunTopLux * Fade)), Near(Sky->SunLight->Intensity, L.SunTopLux * Fade, FMath::Max(2.0, 0.01 * L.SunTopLux)));
 		TestTrue(*(Tag + TEXT(": atmosphere light indices")), Sky->SunLight->GetAtmosphereSunLightIndex() == 0 && Sky->MoonLight->GetAtmosphereSunLightIndex() == 1);
 		TestTrue(*(Tag + TEXT(": real-time sky light")), Sky->SkyLight->bRealTimeCapture);
-		TestTrue(*(Tag + FString::Printf(TEXT(": night glow light %.4f lux, expected %.4f"), Sky->GlowLight->Intensity, L.GlowLux)), Near(Sky->GlowLight->Intensity, L.GlowLux * Sky->NightGlowScale, 1e-4) && !Sky->GlowLight->IsUsedAsAtmosphereSunLight() && Sky->GlowLight->GetForwardVector().Z < 0.f);   // an ordinary light from above (not an atmosphere light)
+		TestTrue(*(Tag + FString::Printf(TEXT(": night glow light %.6f lux, expected %.6f"), Sky->GlowLight->Intensity, L.GlowLux)), Near(Sky->GlowLight->Intensity, L.GlowLux * Sky->NightGlowScale, 1e-6) && !Sky->GlowLight->IsUsedAsAtmosphereSunLight() && Sky->GlowLight->GetForwardVector().Z < 0.f);   // an ordinary light from above (not an atmosphere light)
 
 		// the post-process material (rain, snow, stars, flash) is loaded and switched on exactly when the look has something to draw; the one-line report (weather_log, hts.wx.report) says so
 		{

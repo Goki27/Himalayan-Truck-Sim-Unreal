@@ -666,8 +666,10 @@ namespace HtsEnv
 		L.MoonPhase = Cur.M.Phase;
 		L.MoonLux = MoonDirectLux(Cur.M) * (1.0 - 0.8 * Atten);
 		const double SinMoon = std::max(0.0, std::sin(Rad(Cur.M.ElevDeg)));
-		// the night glow: a design floor (0.04 lux = airglow plus a village's light, about a thin crescent) so that a night is not pitch black: full with the sun below -14 deg, gone at -6 deg, and only what the moon does not already give
-		L.GlowLux = (1.0 - Smooth(-14.0, -6.0, Cur.S.ElevDeg)) * Clamp(0.04 - L.MoonLux * SinMoon, 0.0, 0.04);
+		// the natural night sky (NightSkyClearLux under a clear sky, NightSkyOvercastLux under full cloud; 31 Oct, was a design floor of 0.04 lux): full with the sun below -14 deg,
+		// gone at -6 deg, and only what the moon does not already give
+		const double NightSky = NightSkyClearLux + (NightSkyOvercastLux - NightSkyClearLux) * Atten;
+		L.GlowLux = (1.0 - Smooth(-14.0, -6.0, Cur.S.ElevDeg)) * Clamp(NightSky - L.MoonLux * SinMoon, 0.0, NightSky);
 		L.GlowElevDeg = 62.0;   // from above and a little aside: the ground and the road are lit, the walls less
 		L.GlowAzDeg = 225.0;
 		L.SceneLux = L.SunLux * SinSun + L.SkyLux + L.MoonLux * SinMoon;
