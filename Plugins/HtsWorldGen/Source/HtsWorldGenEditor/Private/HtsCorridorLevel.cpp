@@ -12,6 +12,8 @@
 #include "Engine/StaticMeshActor.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "HtsCellImport.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "FileHelpers.h"
 #include "GameFramework/PlayerStart.h"
 #include "HAL/FileManager.h"
@@ -41,6 +43,7 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 
 static const TCHAR* const LevBridgeKit = TEXT("/Game/HimalayanTruckSim/Bridges/Kit");   // the bridge-builder's import of 31 Oct (f94b2f558): 144 kit meshes
+static const TCHAR* const LevGameMode = TEXT("/Script/HimalayanTruckSim.HtsCareerGameMode");   // G12 (producer, 31 Oct 2026): the corridor is the default map (bd583eeae); without a game-mode override Play gives no truck
 const TCHAR* const HtsCorridorLevel::MapFolder = TEXT("/Game/HimalayanTruckSim/Maps/Corridor/");
 
 namespace
@@ -471,6 +474,13 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 
 	UWorld* World = GEditor->NewMap(/*bIsPartitionedWorld*/ true);
 	if (!World || !World->GetWorldPartition()) { OutError = TEXT("the editor did not make a World Partition map"); return false; }
+	// G12: the map's own game mode, set on every build (a -Replace makes a new map); the class is the game module's, loaded by path since the plugin does not link it
+	{
+		UClass* Gm = LoadClass<AGameModeBase>(nullptr, LevGameMode);
+		if (!Gm) { OutError = FString::Printf(TEXT("the game mode class %s does not load: the map would play without a truck"), LevGameMode); return false; }
+		World->GetWorldSettings()->DefaultGameMode = Gm;
+		World->GetWorldSettings()->MarkPackageDirty();
+	}
 
 	TMap<FGuid, TArray<uint16>> HeightLayers;
 	HeightLayers.Add(FGuid(), H);
@@ -595,6 +605,9 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	Params.ActorClasses = { AActor::StaticClass() };
 	FWorldPartitionHelpers::FForEachActorWithLoadingResult Loaded;
 	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [](const FWorldPartitionActorDescInstance*) { return true; }, Params, Loaded);
+	// G12: the map's game mode as saved (the producer's order: HtsCareerGameMode on the default map)
+	const UClass* GmSaved = World->GetWorldSettings() ? World->GetWorldSettings()->DefaultGameMode.Get() : nullptr;
+	const FString GmName = GmSaved ? GmSaved->GetName() : TEXT("none");
 	ALandscape* Landscape = nullptr;
 	int32 Landscapes = 0, Proxies = 0, Components = 0, Starts = 0;
 	FVector StartCm = FVector::ZeroVector;
@@ -883,6 +896,8 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		}
 	}
 	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"deck_probes\":%d,\"deck_kit_ok\":%d,\"deck_road_ok\":%d,\"deck_off\":%d,\"deck_other\":%d,\"deck_worst_cm\":%.1f,\"kit_meshes\":%d,\"kit_no_collision\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, DeckTraces, DeckKitOk, DeckRoad, DeckKitOff, DeckOther, DeckWorstCm, KitSeen.Num(), KitNoCollision));
+	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"game_mode\":\"%s\""), *GmName));
+	if (GmName != TEXT("HtsCareerGameMode")) { OutError = FString::Printf(TEXT("game mode: the map's DefaultGameMode is %s, not HtsCareerGameMode (G12): Play on it gives no truck"), *GmName); return false; }
 	if (BridgesInFile > 0 && (BridgeActors != BridgesInFile || DeckKitOk + DeckRoad != DeckTraces)) { OutError = FString::Printf(TEXT("bridges (C20): %d built in the file, %d actors in the map, %d of %d deck probes meet a kit piece or a road cell within 30 cm of the road profile (%d kit, %d road, %d off, %d other; %d of %d kit meshes have no collision): the corridor is not drivable across its bridges"), BridgesInFile, BridgeActors, DeckKitOk + DeckRoad, DeckTraces, DeckKitOk, DeckRoad, DeckKitOff, DeckOther, KitNoCollision, KitSeen.Num()); return false; }
 	if (Roads.IsValid() && NanBounds > 0) { OutError = FString::Printf(TEXT("road meshes: %d of %d have bounds that are not finite or still carry the fast-build flag (the cook would ship them empty or with NaN bounds)"), NanBounds, RoadActors); return false; }
 	if (!GuWhy.IsEmpty() || GuTexels == 0 || GuMismatch > 0 || (Roads.IsValid() && GuPoints == 0) || GuGrassPossible > 0) { OutError = FString::Printf(TEXT("ground use: %s%d of %d texels differ from the file, %d of %d road surface points could grow grass (over VergeBareM %.1f)"), GuWhy.IsEmpty() ? TEXT("") : *(GuWhy + TEXT("; ")), GuMismatch, GuTexels, GuGrassPossible, GuPoints, GuVergeBare); return false; }
