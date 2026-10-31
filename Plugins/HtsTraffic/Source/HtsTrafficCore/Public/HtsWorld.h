@@ -16,6 +16,8 @@
 #include "HtsJunction.h"
 #include "HtsNetwork.h"
 
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <set>
 #include <unordered_map>
@@ -308,11 +310,19 @@ namespace Hts
 		{
 			std::vector<std::pair<int, int>> Arms; // road, the direction that comes in to the junction
 			bool bCapable = false, bOn = false;
+			bool bChecked = false;  // bCapable is known (checked the first time a heavy vehicle comes near: the whole map at once stalled the first step 1-5 s)
 			std::string WhyCapable; // which arm is one-way for which pair
 			int Active = -1, EmptyWindows = 0;
 			double WindowStart = 0.0;
+			uint64_t TallyStep = 0; // the step whose heavy-vehicle tally this junction has (TallyIndex into that step's tallies)
+			int TallyIndex = -1;
+			int Order = -1;      // its place in the iteration order of Meters (fixed once built): the windows are decided in that order, as when every meter was visited
 		};
 		std::unordered_map<int, JunctionMeter> Meters;
+		/** Every metered arm (road, inbound direction): its junction and its index there (a road end belongs to one junction). */
+		std::map<std::pair<int, int>, std::pair<int, int>> ArmJunction;
+		uint64_t MeterStep = 0;
+		std::unordered_set<int> MetersOn; // the junctions whose metering is on
 		/** Arms (road, inbound direction) closed to heavy vehicles by an engaged meter: only trucks and buses are one-way with each other there, cars still pass. */
 		std::set<std::pair<int, int>> HeavyClosed;
 		bool bMetersBuilt = false;
@@ -331,6 +341,19 @@ namespace Hts
 			std::vector<int> NextRefuge; // at s = 5 k metres: the first k' >= k where one of them can stand aside for the other (size + 1 = none)
 		};
 		mutable std::unordered_map<std::string, PairProfile> PairProfiles;
+		/** The same profiles by the exact bits of the shapes (building the text key above cost ~5 us a call, hundreds of calls a step on narrow roads). */
+		struct PairBits
+		{
+			int Road = 0, Dir = 0;
+			uint64_t Bits[18] = {};
+			std::string NameA, NameB;
+			bool operator==(const PairBits& O) const;
+		};
+		struct PairBitsHash
+		{
+			size_t operator()(const PairBits& K) const;
+		};
+		mutable std::unordered_map<PairBits, const PairProfile*, PairBitsHash> PairProfileByBits;
 		const Network* NetPtr = nullptr;
 		std::vector<std::unique_ptr<WorldVehicle>> Vehicles;
 		std::unordered_map<int, size_t> IndexOfId;

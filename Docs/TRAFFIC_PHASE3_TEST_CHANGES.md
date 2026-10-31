@@ -71,3 +71,6 @@ The DriverFuzz and ScenarioFuzz numbers are after the last negotiator fix (the b
 
 ## New (8, then 31 Oct: 14 more: the 10 scenarios 22-31, the two P1 tests, Scenario32_ThePlayerIsAskedToBackUpAndTheMeetingEnds and MeetingDirector_ThePlayerHintSaysWhereToBackUp (both red without the hint))
 OneWayArms_FourWayJunctionAtFullLoadDrains, OneWayArms_TwoJunctionsOnAShortLinkDrain, OneWayArms_IrcTwoLaneRoadNeverEngagesTheMetering, Negotiation_APlayerParkedWithRoomBesideHimIsTheRefuge (red before: the car reversed), Player_TheBodyKeepsTheTrucksOwnShapeForTheMeetings, Scenario21_WaitOppositeAPassingPlace (red before: oscillation PullIn/Reverse, 136 m reversed), Hill_APassGivenUpBesideAVehicleThatThenStandsIsNotHeldBesideItForEver (the soak is its real reproduction), Debug_HairpinRun (debug aid, runs only with --set hairpin=1).
+
+## New 31 Oct (perf regression P1)
+StepCost_A317VehicleTownStepsWithinItsBudget (Test_StepCost.cpp): ~317 vehicles in a 40 x 40 town of 3.6 m roads (1,600 metered junctions); the best of three 100-step batch medians <= 2.5 ms and the first step <= 250 ms, both design values (TRAFFIC_RIGHT_OF_WAY.md section 9). Red before the fix (median 4.48 ms, first step 1,240 ms), green after (1.0-1.1 ms, 50-70 ms). No timing check under the address sanitizer. No existing test changed; all 74 scenario captures byte-identical before and after.

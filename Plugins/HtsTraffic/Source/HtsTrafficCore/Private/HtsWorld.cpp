@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 
 namespace Hts
 {
@@ -1351,30 +1352,119 @@ namespace Hts
 				const std::pair<int, int> Arm{ Cn.FromRoad, Cn.FromEnd == 1 ? 1 : -1 }; // the arm and the direction that comes in to the junction
 				if (std::find(M.Arms.begin(), M.Arms.end(), Arm) == M.Arms.end()) M.Arms.push_back(Arm);
 			}
-			// a junction meters only if one of its arms is one-way for two of the widest heavy vehicles of the type table (nothing to do on a 7.0 m road)
-			const VehicleType* Widest = nullptr;
-			for (const VehicleType& T : Types)
-				if (T.bHeavy && (Widest == nullptr || T.Width > Widest->Width)) Widest = &T;
-			if (Widest != nullptr)
+			int Order = 0;
+			for (auto& [J, M] : Meters)
 			{
-				const VehicleEnvelope E = EnvelopeOf(*Widest);
-				for (auto& [J, M] : Meters)
-					for (const auto& Arm : M.Arms)
-					{
-						const double L = RoadLength(Arm.first);
-						if (PairBlocked(Arm.first, -Arm.second, Arm.second > 0 ? L : 0.0, E, E, Arm.second > 0 ? 0.0 : L))
-						{
-							if (!M.bCapable) M.WhyCapable = Fmt("road %d (%.0f m) is one-way for two %s", Arm.first, L, Widest->Name.c_str());
-							M.bCapable = true;
-						}
-					}
+				M.Order = Order++;
+				for (size_t A = 0; A < M.Arms.size(); ++A) ArmJunction[M.Arms[A]] = { J, static_cast<int>(A) };
+			}
+		}
+		// a junction meters only if one of its arms is one-way for two of the widest heavy vehicles of the type table (nothing to do on a 7.0 m road):
+		// checked the first time a heavy vehicle comes near it, not for the whole map in the first step
+		const VehicleType* Widest = nullptr;
+		for (const VehicleType& T : Types)
+			if (T.bHeavy && (Widest == nullptr || T.Width > Widest->Width)) Widest = &T;
+		const auto Check = [&](JunctionMeter& M)
+		{
+			if (M.bChecked) return;
+			M.bChecked = true;
+			if (Widest == nullptr) return;
+			const VehicleEnvelope E = EnvelopeOf(*Widest);
+			for (const auto& Arm : M.Arms)
+			{
+				const double L = RoadLength(Arm.first);
+				if (PairBlocked(Arm.first, -Arm.second, Arm.second > 0 ? L : 0.0, E, E, Arm.second > 0 ? 0.0 : L))
+				{
+					if (!M.bCapable) M.WhyCapable = Fmt("road %d (%.0f m) is one-way for two %s", Arm.first, L, Widest->Name.c_str());
+					M.bCapable = true;
+				}
+			}
+		};
+		// the heavy vehicles of this step by the junctions they concern, in one pass (it was every vehicle for every metered junction of the map: 20-26 ms a
+		// step on the real map). Per arm, the first of these that holds counts, as before: on the arm, else in the junction committed to it, else coming up
+		// to its far end (demand)
+		struct Tally
+		{
+			std::vector<int> HeavyIn, Demand;
+			std::vector<double> Nearest;
+			bool bBoxBusy = false;
+			int J = -1;
+		};
+		std::vector<Tally> Tallies;
+		++MeterStep;
+		const auto TallyOf = [&](int J) -> Tally*
+		{
+			const auto ItM = Meters.find(J);
+			if (ItM == Meters.end()) return nullptr;
+			JunctionMeter& M = ItM->second;
+			Check(M);
+			if (!M.bCapable) return nullptr;
+			if (M.TallyStep != MeterStep)
+			{
+				M.TallyStep = MeterStep;
+				M.TallyIndex = static_cast<int>(Tallies.size());
+				Tally T;
+				T.J = J;
+				T.HeavyIn.assign(M.Arms.size(), 0);
+				T.Demand.assign(M.Arms.size(), 0);
+				T.Nearest.assign(M.Arms.size(), Unlimited);
+				Tallies.push_back(std::move(T));
+			}
+			return &Tallies[static_cast<size_t>(M.TallyIndex)];
+		};
+		for (const auto& Wp : Vehicles)
+		{
+			const Driver& B = Wp->Brain;
+			if (Wp->bRemove || B.Type == nullptr || !B.Type->bHeavy) continue;
+			if (N.IsConnectorRoad(B.RoadId))
+			{
+				const int K = N.ConnectorOfRoad(B.RoadId);
+				if (K < 0) continue;
+				const NetConnector& Cn = N.Connector(K);
+				if (Tally* T = TallyOf(Cn.Junction)) T->bBoxBusy = true;
+				// inside the junction at the far end, committed to this arm: it is on the arm already as far as the window goes
+				const auto ItA = ArmJunction.find({ Cn.ToRoad, Cn.ToEnd == 0 ? 1 : -1 });
+				if (ItA == ArmJunction.end()) continue;
+				if (Tally* T = TallyOf(ItA->second.first))
+				{
+					const size_t A = static_cast<size_t>(ItA->second.second);
+					++T->HeavyIn[A];
+					T->Nearest[A] = Min(T->Nearest[A], RoadLength(Cn.ToRoad));
+				}
+				continue;
+			}
+			const double ToEnd = B.Dir > 0 ? RoadLength(B.RoadId) - B.S : B.S;
+			const std::pair<int, int> OnArm{ B.RoadId, B.Dir };
+			const auto ItA = ArmJunction.find(OnArm);
+			if (ItA != ArmJunction.end())
+				if (Tally* T = TallyOf(ItA->second.first))
+				{
+					const size_t A = static_cast<size_t>(ItA->second.second);
+					++T->HeavyIn[A];
+					T->Nearest[A] = Min(T->Nearest[A], ToEnd);
+				}
+			if (Wp->Connector < 0) continue;
+			// waiting at (or coming up to) the far end of the arm it goes into: demand for its window, behind everybody already on it
+			const NetConnector& Cn = N.Connector(Wp->Connector);
+			const std::pair<int, int> Into{ Cn.ToRoad, Cn.ToEnd == 0 ? 1 : -1 };
+			if (Into == OnArm || Max(0.0, ToEnd - B.HalfLen()) > Params.EntryLookahead) continue;
+			const auto ItD = ArmJunction.find(Into);
+			if (ItD == ArmJunction.end()) continue;
+			if (Tally* T = TallyOf(ItD->second.first))
+			{
+				const size_t A = static_cast<size_t>(ItD->second.second);
+				++T->Demand[A];
+				T->Nearest[A] = Min(T->Nearest[A], RoadLength(Into.first) + ToEnd);
 			}
 		}
 		// which junction meters each arm (its far end is closed by that junction), and what the first heavy vehicle on a junction's active arm waits for
-		std::map<std::pair<int, int>, std::pair<int, int>> ArmOwner;
-		for (const auto& [J, M] : Meters)
-			if (M.bCapable)
-				for (size_t A = 0; A < M.Arms.size(); ++A) ArmOwner[M.Arms[A]] = { J, static_cast<int>(A) };
+		const auto OwnerOf = [&](const std::pair<int, int>& Arm) -> const std::pair<int, int>*
+		{
+			const auto It = ArmJunction.find(Arm);
+			if (It == ArmJunction.end()) return nullptr;
+			const auto ItM = Meters.find(It->second.first);
+			return ItM != Meters.end() && ItM->second.bCapable ? &It->second : nullptr;
+		};
 		struct FrontWait
 		{
 			int HeldBy = -1; // the junction whose closed arm the first heavy vehicle waits for, -1 if none
@@ -1406,56 +1496,50 @@ namespace Hts
 			Out.Stand = Front->StandFor;
 			const NetConnector& Cn = N.Connector(Front->Connector);
 			const std::pair<int, int> Next{ Cn.ToRoad, Cn.ToEnd == 0 ? 1 : -1 };
-			const auto ItO = ArmOwner.find(Next);
-			if (HeavyClosed.count(Next) == 0 || ItO == ArmOwner.end()) return Out;
-			Out.HeldBy = ItO->second.first;
-			Out.NeededArm = ItO->second.second;
+			const std::pair<int, int>* Owner = HeavyClosed.count(Next) == 0 ? nullptr : OwnerOf(Next);
+			if (Owner == nullptr) return Out;
+			Out.HeldBy = Owner->first;
+			Out.NeededArm = Owner->second;
 			return Out;
 		};
-		for (auto& [J, M] : Meters)
+		// only the junctions a heavy vehicle concerns this step and those metering already have anything to decide; in the meters' own order
+		std::vector<std::pair<int, int>> Todo; // order, junction
+		Todo.reserve(Tallies.size() + MetersOn.size());
+		for (const Tally& T : Tallies) Todo.push_back({ Meters.find(T.J)->second.Order, T.J });
+		for (const int J : MetersOn)
 		{
+			const auto ItM = Meters.find(J);
+			if (ItM != Meters.end() && ItM->second.TallyStep != MeterStep) Todo.push_back({ ItM->second.Order, J });
+		}
+		std::sort(Todo.begin(), Todo.end());
+		for (const auto& [Order, J] : Todo)
+		{
+			(void)Order;
+			JunctionMeter& M = Meters.find(J)->second;
 			if (!M.bCapable || M.Arms.empty()) continue;
 			const int Na = static_cast<int>(M.Arms.size());
-			// heavy vehicles inbound on each arm, and how close the nearest is to the junction (arrival order)
-			std::vector<int> HeavyIn(M.Arms.size(), 0);
-			std::vector<double> Nearest(M.Arms.size(), Unlimited);
-			std::vector<int> Demand(M.Arms.size(), 0);
-			bool bBoxBusy = false; // a heavy vehicle inside the junction: no window changes until it is out (it may be heading into the arm that would open)
-			for (const auto& Wp : Vehicles)
+			// heavy vehicles inbound on each arm, and how close the nearest is to the junction (arrival order); a heavy vehicle inside the junction: no window
+			// changes until it is out (it may be heading into the arm that would open). A junction no heavy vehicle concerns this step has none of them
+			if (M.TallyStep != MeterStep && !M.bOn) continue;
+			Tally None;
+			if (M.TallyStep != MeterStep)
 			{
-				const Driver& B = Wp->Brain;
-				if (Wp->bRemove || B.Type == nullptr || !B.Type->bHeavy) continue;
-				if (N.IsConnectorRoad(B.RoadId) && N.ConnectorOfRoad(B.RoadId) >= 0 && N.Connector(N.ConnectorOfRoad(B.RoadId)).Junction == J) bBoxBusy = true;
-				for (int A = 0; A < Na; ++A)
-				{
-					const std::pair<int, int>& Arm = M.Arms[static_cast<size_t>(A)];
-					if (B.RoadId == Arm.first && B.Dir == Arm.second)
-					{
-						++HeavyIn[static_cast<size_t>(A)];
-						Nearest[static_cast<size_t>(A)] = Min(Nearest[static_cast<size_t>(A)], B.Dir > 0 ? RoadLength(B.RoadId) - B.S : B.S);
-					}
-					else if (N.IsConnectorRoad(B.RoadId) && N.ConnectorOfRoad(B.RoadId) >= 0 && N.Connector(N.ConnectorOfRoad(B.RoadId)).ToRoad == Arm.first &&
-						(N.Connector(N.ConnectorOfRoad(B.RoadId)).ToEnd == 0 ? 1 : -1) == Arm.second)
-					{
-						// inside the junction at the far end, committed to this arm: it is on the arm already as far as the window goes
-						++HeavyIn[static_cast<size_t>(A)];
-						Nearest[static_cast<size_t>(A)] = Min(Nearest[static_cast<size_t>(A)], RoadLength(Arm.first));
-					}
-					else if (Wp->Connector >= 0 && !N.IsConnectorRoad(B.RoadId) && N.Connector(Wp->Connector).ToRoad == Arm.first && (N.Connector(Wp->Connector).ToEnd == 0 ? 1 : -1) == Arm.second &&
-						Max(0.0, (B.Dir > 0 ? RoadLength(B.RoadId) - B.S : B.S) - B.HalfLen()) <= Params.EntryLookahead)
-					{
-						// waiting at (or coming up to) the far end of this arm: demand for its window, behind everybody already on it
-						++Demand[static_cast<size_t>(A)];
-						Nearest[static_cast<size_t>(A)] = Min(Nearest[static_cast<size_t>(A)], RoadLength(Arm.first) + (B.Dir > 0 ? RoadLength(B.RoadId) - B.S : B.S));
-					}
-				}
+				None.HeavyIn.assign(M.Arms.size(), 0);
+				None.Demand.assign(M.Arms.size(), 0);
+				None.Nearest.assign(M.Arms.size(), Unlimited);
 			}
+			const Tally& Tl = M.TallyStep == MeterStep ? Tallies[static_cast<size_t>(M.TallyIndex)] : None;
+			const std::vector<int>& HeavyIn = Tl.HeavyIn;
+			const std::vector<int>& Demand = Tl.Demand;
+			const std::vector<double>& Nearest = Tl.Nearest;
+			const bool bBoxBusy = Tl.bBoxBusy;
 			int Total = 0;
 			for (int H : HeavyIn) Total += H;
 			if (!M.bOn)
 			{
 				if (Total == 0) continue;
 				M.bOn = true;
+				MetersOn.insert(J);
 				++StatsData.TokenEngagements;
 				M.Active = static_cast<int>(std::min_element(Nearest.begin(), Nearest.end()) - Nearest.begin());
 				StatsData.MeterLog.push_back(Fmt("t %.1f junction %d metering ON: %d heavy vehicle(s) coming in, first window to road %d; %s", Time, J, Total, M.Arms[static_cast<size_t>(M.Active)].first, M.WhyCapable.c_str()));
@@ -1513,6 +1597,7 @@ namespace Hts
 				if (++M.EmptyWindows >= Na)
 				{
 					M.bOn = false;
+					MetersOn.erase(J);
 					M.Active = -1;
 					StatsData.MeterLog.push_back(Fmt("t %.1f junction %d metering OFF: a full round of windows with no heavy vehicle coming in", Time, J));
 					if (StatsData.MeterLog.size() > 200) StatsData.MeterLog.erase(StatsData.MeterLog.begin());
@@ -1533,6 +1618,18 @@ namespace Hts
 		const auto It = Meters.find(Junction);
 		if (It == Meters.end() || !It->second.bOn || It->second.Active < 0) return false;
 		return It->second.Arms[static_cast<size_t>(It->second.Active)] != std::pair<int, int>(Road, Dir);
+	}
+
+	bool TrafficWorld::PairBits::operator==(const PairBits& O) const
+	{
+		return Road == O.Road && Dir == O.Dir && std::memcmp(Bits, O.Bits, sizeof(Bits)) == 0 && NameA == O.NameA && NameB == O.NameB;
+	}
+
+	size_t TrafficWorld::PairBitsHash::operator()(const PairBits& K) const
+	{
+		uint64_t H = 1469598103934665603ull ^ (static_cast<uint64_t>(static_cast<uint32_t>(K.Road)) << 2) ^ static_cast<uint64_t>(K.Dir + 1);
+		for (const uint64_t B : K.Bits) H = (H ^ B) * 1099511628211ull;
+		return static_cast<size_t>(H ^ std::hash<std::string>()(K.NameA) ^ (std::hash<std::string>()(K.NameB) << 1));
 	}
 
 	bool TrafficWorld::PairBlocked(int Road, int Dir, double FromS, const VehicleEnvelope& Mine, const VehicleEnvelope& Theirs, double TheirS) const
@@ -1567,9 +1664,25 @@ namespace Hts
 			return Fmt("%s %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f", E.Name.c_str(), E.Width, E.MirrorWidth, E.Height, E.MirrorHeight, E.Wheelbase, E.FrontOverhang,
 				E.RearOverhang, E.Track, E.MaxSteerDeg);
 		};
-		const std::string Key = Fmt("%d %d|", Road, Dir) + Shape(Mine) + "|" + Shape(Theirs);
-		auto ItP = PairProfiles.find(Key);
-		if (ItP == PairProfiles.end())
+		// the text key only when these exact shapes were never asked for on this road and direction (the same bits always make the same text)
+		PairBits Bits;
+		Bits.Road = Road;
+		Bits.Dir = Dir;
+		const auto PutShape = [&Bits](const VehicleEnvelope& E, int At)
+		{
+			const double V[9] = { E.Width, E.MirrorWidth, E.Height, E.MirrorHeight, E.Wheelbase, E.FrontOverhang, E.RearOverhang, E.Track, E.MaxSteerDeg };
+			std::memcpy(&Bits.Bits[At], V, sizeof(V));
+		};
+		PutShape(Mine, 0);
+		PutShape(Theirs, 9);
+		Bits.NameA = Mine.Name;
+		Bits.NameB = Theirs.Name;
+		const PairProfile* Known = nullptr;
+		const auto ItB = PairProfileByBits.find(Bits);
+		if (ItB != PairProfileByBits.end()) Known = ItB->second;
+		const std::string Key = Known != nullptr ? std::string() : Fmt("%d %d|", Road, Dir) + Shape(Mine) + "|" + Shape(Theirs);
+		auto ItP = Known != nullptr ? PairProfiles.end() : PairProfiles.find(Key);
+		if (Known == nullptr && ItP == PairProfiles.end())
 		{
 			Negotiator Geo;
 			Geo.Params = Np;
@@ -1587,7 +1700,12 @@ namespace Hts
 			}
 			ItP = PairProfiles.emplace(Key, std::move(P)).first;
 		}
-		const PairProfile& P = ItP->second;
+		if (Known == nullptr)
+		{
+			Known = &ItP->second; // a node of an unordered_map: it stays where it is when the map grows
+			PairProfileByBits.emplace(std::move(Bits), Known);
+		}
+		const PairProfile& P = *Known;
 		const double Lo = Clamp(Min(FromS, TheirS), 0.0, C.R->Length()), Hi = Clamp(Max(FromS, TheirS), 0.0, C.R->Length());
 		// they fit past each other while moving: every metre between them (rounded outwards) has room for both
 		double Worst = Unlimited;
