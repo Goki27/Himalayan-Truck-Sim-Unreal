@@ -680,9 +680,11 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		};
 		double Near = 0.0; int32 Inside = 0; bool bBoth = false; FString Ke;
 		const bool bK = Gap(0, 200.0, 2.5, Near, Inside, bBoth, Ke);
-		C.Check(bK && Near >= 2.5 && Inside == 0 && bBoth, FString::Printf(TEXT("K34 a 5 m gap at s = 200 of the way: no piece nearer than %.2f m to its middle, %d inside the audit discs, the run goes on both sides (%s)"), Near, Inside, *Ke));
+		// the samples are 1 m apart (FurnitureOptions): a sample whose piece could reach into the gap, or whose chainage the audit measures up to 0.25 m differently on a bend (the first
+		// template run with 2,398 gaps flagged 29 pieces at along 2.17-2.25 m), is cleared too: the free samples start beyond HalfM + 0.5 m + 0.25 m (3.25 for the 5 m gap, 4.25 for the 7 m one), so the nearest piece lies within one sample beyond that
+		C.Check(bK && Near > 3.25 && Near <= 4.3 && Inside == 0 && bBoth, FString::Printf(TEXT("K34 a 5 m gap at s = 200 of the way: the nearest piece beyond 3.25 m and within a sample of it (%.2f), %d inside the audit discs, the run goes on both sides (%s)"), Near, Inside, *Ke));
 		const bool bK2 = Gap(0, 143.7, 3.5, Near, Inside, bBoth, Ke);
-		C.Check(bK2 && Near >= 3.5 && Inside == 0 && bBoth, FString::Printf(TEXT("K34 a 7 m gap at s = 143.7 (between the samples): nearest piece %.2f m, %d inside, both sides"), Near, Inside));
+		C.Check(bK2 && Near > 4.25 && Near <= 5.3 && Inside == 0 && bBoth, FString::Printf(TEXT("K34 a 7 m gap at s = 143.7 (between the samples): nearest piece beyond 4.25 m and within a sample of it (%.2f), %d inside, both sides"), Near, Inside));
 		const bool bF = Gap(999, 200.0, 2.5, Near, Inside, bBoth, Ke);
 		C.Check(bF && Near < 1.0 && Inside == 0, FString::Printf(TEXT("K34 break: a keep-out of another way leaves the run whole (nearest piece %.2f m from s = 200)"), Near));
 	}

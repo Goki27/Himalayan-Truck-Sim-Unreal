@@ -606,7 +606,10 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 			MovingAverage(Drops[sd], 4);
 			MovingAverage(Rises[sd], 4);
 		}
-		auto InKeep = [&](int32 i) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) if (K.Way == R.WayId && FMath::Abs(R.WayOff + Sm.S[i] - K.S) <= K.HalfM) return true; return false; };     // inside a keep-out stretch of this way (a culvert headwall)
+		// inside a keep-out stretch of this way (a culvert headwall): a sample within the gap, plus half a sample step (its piece reaches that far) and 0.25 m (the audit measures a piece's chainage
+		// by projecting it onto the strip's chord, up to that much off on a bend: the first template run with 2,398 gaps flagged 29 pieces at along 2.17-2.25 m of 2.5), so no piece ever stands
+		// inside the gap the file asked for; the parapet ends up to a sample step + 0.25 m earlier than that
+		auto InKeep = [&](int32 i) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) if (K.Way == R.WayId && FMath::Abs(R.WayOff + Sm.S[i] - K.S) <= K.HalfM + 0.5 * Opt.StepM + 0.25) return true; return false; };
 		TArray<uint8> Clear;
 		Clear.Init(1, N);
 		for (int32 i = 0; i < N; ++i)
