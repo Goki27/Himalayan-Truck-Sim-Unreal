@@ -214,6 +214,7 @@ void AHtsTruckPawn::BeginPlay()
 					if (A.Num() < 4) continue;
 					FCamShot C;
 					C.T = A[0]->AsNumber(); C.DistM = static_cast<float>(A[1]->AsNumber()); C.HeightM = static_cast<float>(A[2]->AsNumber()); C.PitchDeg = static_cast<float>(A[3]->AsNumber());
+					if (A.Num() > 4) C.bHide = A[4]->AsNumber() > 0.5; if (A.Num() > 5) C.YawOffsetDeg = static_cast<float>(A[5]->AsNumber());      // 31 Oct: the tour's hide and yaw offset values
 					CamShots.Add(C);
 				}
 				CamShots.StableSort([](const FCamShot& A, const FCamShot& B) { return A.T < B.T; });
@@ -931,6 +932,7 @@ void AHtsTruckPawn::GuardCamera(FVector& Loc, float Dt, bool bNewFrame)
 			}
 		}
 		CamLiftShownM = static_cast<float>(CamFloorHold.Lifted(Loc.Z * 0.01, GroundZm, bKnown, ViewIndex, Dt));
+		if (CamShots.Num() > 0 && bKnown) CamLiftShownM = FMath::Max(CamLiftShownM, static_cast<float>(GroundZm + 1.5 - Loc.Z * 0.01));      // 31 Oct (head): TOUR SHOTS ONLY: the camera at least 1.5 m above the ground (the grass hid the eye-height pictures); the player's chase cam keeps its own clamp
 		CamLiftMaxM = FMath::Max(CamLiftMaxM, CamLiftShownM);
 
 		// 2. the wall response to the LIFTED camera (the road behind a descending truck is above the line to the unlifted camera: that was a "wall"): sphere sweeps from the pivot, as a ladder (HtsVeh::ResolveWall):
@@ -1175,7 +1177,7 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	const double RoadWheelDeg = LastOutput.Wheels.Num() > 0 ? FMath::RadiansToDegrees(static_cast<double>(LastOutput.Wheels[0].SteerRad)) : 0.0;
 	const HtsVeh::LookOffset Ahead = LookAheadState.Update(RoadWheelDeg, static_cast<double>(LastOutput.GradePct), Dt, bLookIntoTurns && ViewIndex == 1);       // ETS-style: the head yaws toward the curve (a quarter of the road wheel angle, 12 degrees at most), a little down on a descent
 	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(ShownPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg + Ahead.PitchDeg) + SwayPitch, Yaw + static_cast<float>(Ahead.YawDeg), SwayRoll));          // the head rides with the cab
-	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + ShownPitch, Yaw, 0.f));
+	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + ShownPitch, Yaw + ChaseYawOffsetDeg, 0.f));      // 31 Oct: + the tour shot's yaw offset (0 in play)
 }
 
 void AHtsTruckPawn::ReadDriverInput(float Dt)
@@ -1709,7 +1711,8 @@ void AHtsTruckPawn::RunKeyScript(float RealDt)
 	if (NextCamShot < CamShots.Num() && KeyTime >= CamShots[NextCamShot].T)
 	{
 		const FCamShot& C = CamShots[NextCamShot++];
-		ChasePitchDeg = C.PitchDeg;
+		ChasePitchDeg = C.PitchDeg; ChaseYawOffsetDeg = C.YawOffsetDeg;
+		if (C.bHide) { SetActorHiddenInGame(true); if (AActor* Tr = Trailer.Get()) Tr->SetActorHiddenInGame(true); }      // 31 Oct: the eye-height tour pictures show the road, not the tailgate
 		Arm->SetRelativeLocation(FVector(0.f, 0.f, C.HeightM * 100.f));
 		Arm->TargetArmLength = C.DistM * 100.f;
 		CamShotDue = KeyTime + 1.0;

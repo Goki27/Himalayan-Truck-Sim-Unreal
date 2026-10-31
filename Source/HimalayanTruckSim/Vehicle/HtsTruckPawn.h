@@ -359,6 +359,7 @@ private:
 	FKey ActionPad[NumActions];
 	const char* ActionPadCtx[NumActions] = {};                  // the gearbox context of a pad key ("auto" / "manual" / nullptr), from the control table
 	float ChasePitchDeg = static_cast<float>(HtsVeh::Chase::PitchDeg);      // the chase arm points this far down
+	float ChaseYawOffsetDeg = 0.f;                                          // 31 Oct: a cam_shots row's yaw offset (the arm turned about the truck); 0 in play
 	float LookYaw = 0.f, LookPitch = 0.f, LookIdle = 99.f, LookBackBlend = 0.f;   // free look: degrees, seconds since the last look input, 0..1 while the look-back key is held
 	HtsVeh::LookSmoother LookYawShown, LookPitchShown;           // the look as drawn: follows LookYaw / LookPitch (the raw target) at 6 per second
 	bool bPaused = false;
@@ -389,7 +390,7 @@ private:
 	FString LastKeyName;
 	bool bConventionLogged = false;
 	// camera test ("cam_shots": [[seconds, arm length m, pivot height m, pitch degrees], ...] with "keys"): the chase camera is set to each row, and one second later (the arm lags) a picture is saved
-	struct FCamShot { double T = 0.0; float DistM = 0.f, HeightM = 0.f, PitchDeg = 0.f; };
+	struct FCamShot { double T = 0.0; float DistM = 0.f, HeightM = 0.f, PitchDeg = 0.f; bool bHide = false; float YawOffsetDeg = 0.f; };      // 31 Oct: hide = the truck (and trailer) hidden for the picture; yaw offset = the arm turned about the truck (a side view)
 	TArray<FCamShot> CamShots;
 	TArray<FVector> LookShots;                                  // test hook "look_shots": [[seconds, yaw, pitch], ...] turns the driver's head (cab view pictures looking down at the dash)
 	int32 NextLookShot = 0;

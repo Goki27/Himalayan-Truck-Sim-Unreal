@@ -236,7 +236,8 @@ bool HtsCorridorLevel::PlaceBridges(UWorld* World, const TArray<FBridgePlacement
 				A->AddInstanceComponent(C);
 				ByPiece.Add(I.Piece, C);
 			}
-			C->AddInstance(I.Xf, /*bWorldSpace*/ true);
+			FTransform Xf = I.Xf; Xf.AddToTranslation(OffsetCm);      // G14n (31 Oct): the instances are world-space, so the frame offset goes on each of them, not only on the actor (G14k): the kit stood 4 m off in world Y (bridge-builder: the probe's hits were the wing caps at the deck edge)
+			C->AddInstance(Xf, /*bWorldSpace*/ true);
 			++OutInstances;
 		}
 		++OutActors;
