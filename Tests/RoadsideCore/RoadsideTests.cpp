@@ -954,6 +954,27 @@ namespace
 		}
 	}
 
+	// visual review 31 Oct, g2_kakrighat frame: hill-drain pieces tilted up out of the cut face (their pitch followed the ground at their two ends, one of them up the face)
+	void TestDrainTilt(FT& T)
+	{
+		Road R = MakeRoad(Straight(600)); R.Highway = "secondary";
+		R.EdgeL = { { 0, 600, "wall", 0.5 } }; R.EdgeR = { { 0, 600, "open", 0.0 } };
+		auto Base = GroundOf(R, { 0, 600, -0.8 }, { 0, 0, 0 }, 2.1);
+		auto Rough = [Base](double X, double Y) { return Base(X, Y) + ((static_cast<int>(std::floor(X / 4.0)) % 2) ? 1.5 : 0.0); };   // the band's ground jumps 1.5 m every 4 m (a cut face reaching into it)
+		Input In = MakeInput(R, Rough);
+		Options O; O.Density = "code";
+		Result Res; Place(In, O, Res);
+		double Worst = 0.0; int N = 0;
+		for (const Placement& P : Res.P) if (P.Rule == "W2") { Worst = std::max(Worst, std::fabs(P.Pitch)); ++N; }
+		T.Check(N > 10, "drain tilt: hill drains placed (" + std::to_string(N) + ")");
+		T.Check(Worst <= 3.0 + 1e-6, "drain tilt: a drain runs at the road's grade, within 3 deg, however rough the ground at its ends (worst " + std::to_string(Worst).substr(0, 5) + " deg)");
+		// on smooth ground it still follows small undulations of the band (the old behaviour where it was right)
+		auto Wavy = [Base](double X, double Y) { return Base(X, Y) + 0.05 * std::sin(X / 7.0); };
+		Input I2 = MakeInput(R, Wavy); Result R2; Place(I2, O, R2);
+		double Max2 = 0.0; for (const Placement& P : R2.P) if (P.Rule == "W2") Max2 = std::max(Max2, std::fabs(P.Pitch));
+		T.Check(Max2 > 0.05 && Max2 <= 3.0, "drain tilt: on a gently waving band the drain still follows the ground (max " + std::to_string(Max2).substr(0, 5) + " deg)");
+	}
+
 	void TestDrainage(FT& T)
 	{
 		// 1 km with a wavy profile (lows every 70 m), a wall on the left and a fall on the right
@@ -1792,7 +1813,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry }, { "parapet_paint", TestParapetPaint }, { "road_furniture", TestRoadFurniture } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry }, { "parapet_paint", TestParapetPaint }, { "road_furniture", TestRoadFurniture }, { "drain_tilt", TestDrainTilt } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

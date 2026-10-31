@@ -342,6 +342,13 @@ The producer (visual review images 6-8) saw too many concrete walls by the road.
 - On level19: 74,059 blocks, 222 km on the valley drops of 1,450 km of road (about 18 % of one side with the gaps, as the as-built rate from the photos); audit 0 failed.
 - Test `parapet_paint` (5 checks: plain by default, BW blocks valley side only, gaps, nothing on the hill side, unknown paint refused); mutation (the BW name dropped) caught.
 - The W2 hill-side drain stays (visual review: drains as in real life).
+- **Drain tilt (31 Oct, the g2_kakrighat frame):** hill-drain pieces stood tilted out of the cut face. Their pitch followed the ground under their two ends, and one end reached up the face.
+  - A drain now follows the ground only within 3 deg of the road's grade [design], and keeps the road's grade beyond that.
+  - Level22: drains off the road's grade by more than 5 deg fell from 8.3 % to 0.34 % (1 in 5 sampled), those over 10 deg from 930 to 39. The rest follow the carved surface the placer reads, not the cut face.
+  - Steep drains that remain are on steep roads: the graph's own grade over 10 deg (village roads).
+  - Test `drain_tilt`: ground stepping 1.5 m every 4 m gave 20.6 deg before the fix, 0 after; a gently waving band is still followed.
+- **Kakrighat proof frame** (main, level22, 31 Oct 17:40): `claude_temp/env_gap/place/ue/sheets_main/sheet_g2_kakrighat.png`. It shows the gantry 30 m ahead, with the straight road and the hill cut on the right as in the photo. White gate: 16 frames, 0 failed.
+- **Hairpin apexes (visual review image 30):** 25 of 39 route hairpins have no parapet block within 25 m of the apex, on level22 to level24. At 23 of them the ground beside the outer edge rises above the road (median 4.07 m on level23), so the valley-only rule rightly places none there. The fix is road's apex platform (D-HP1). Tool: `claude_temp/env_gap/gantry/apex_ground.py`.
 - **One owner per parapet (head's order 31 Oct, task #4, accepted in writing):** P2 is the only valley-side parapet, road removes its continuous and hill-side walls, the W2 drain stays.
   - **The audit check `road furniture check`** (`RoadFurnitureOverlaps`, run by RunFiles whenever P2 placed blocks and the graph's folder has road's `roads/manifest.json`) fails every P2 block that overlaps road's own PARAPET / STEEL / CONCRETE triangles in plan, with the block grown 1 m across the road each side (the same edge) [design].
     - Road's game frame is read from `roads/report.json` offset_m: grid (x, y) = (X + ox, -(Y + oy)). Measured on level20: the road surface lies within 3.56 m of the centre line in this frame, against a p90 of 7.25 m without the offset.

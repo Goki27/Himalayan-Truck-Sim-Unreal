@@ -355,7 +355,14 @@ namespace HtsRoadside
 						const double Yr = P.Yaw * RsPi / 180.0, Xm = 0.5 * (K.Bbox[2] + K.Bbox[3]);
 						const double X0 = K.Bbox[0] * P.Sx, X1 = K.Bbox[1] * P.Sx;
 						const double G0 = In.Ground(P.X + X0 * std::cos(Yr) - Xm * std::sin(Yr), P.Y + X0 * std::sin(Yr) + Xm * std::cos(Yr)), G1 = In.Ground(P.X + X1 * std::cos(Yr) - Xm * std::sin(Yr), P.Y + X1 * std::sin(Yr) + Xm * std::cos(Yr));
-						if (std::isfinite(G0) && std::isfinite(G1) && std::fabs(X1 - X0) > 1e-6) P.Pitch = RsDeg(std::atan((G1 - G0) / (X1 - X0)));   // a drain follows the ground it is set in
+						// a drain follows the ground it is set in, but only its small undulations: within DrainTiltDeg of the road's grade (design value). Beyond that one end reached
+						// up a cut face and the piece stood tilted out of it (g2_kakrighat frame, 31 Oct): it keeps the road's grade, as a lined drain is built
+						const double DrainTiltDeg = 3.0;
+						if (std::isfinite(G0) && std::isfinite(G1) && std::fabs(X1 - X0) > 1e-6)
+						{
+							const double Ground = RsDeg(std::atan((G1 - G0) / (X1 - X0)));
+							if (std::fabs(Ground - P.Pitch) <= DrainTiltDeg) P.Pitch = Ground;
+						}
 					}
 				}
 				if (std::isnan(P.Z) && !SetZ(P, RoadZ, Pr, Why)) { Out.Skips.push_back({ RuleId, P.Mesh + ": " + Why, Ri, S }); return false; }
