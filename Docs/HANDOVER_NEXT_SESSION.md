@@ -1,5 +1,27 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## HEAD (studio coordinator) LATEST: Sat 31 Oct 2026, 18:05 IST
+
+- **Spend:** $113 of $140 (81 %), about $1/min. Handover protocol ordered to every session at 18:00.
+- **Tracker:** `Docs/TIMELINE.md`, tasks #1-27 with owner, % and deadline. The producer's rule: every update ends with status, % and deadline.
+- **Handover zip:** `D:\HimalayanTruckSim_UE\HANDOVER_*.zip`.
+  - Builder `claude_temp/handover_2026-10-31/build.sh`; it holds all chats, memory, a git bundle, the docs and scripts. The guide is START_HERE.md inside.
+  - A detached loop refreshes the zip every 30 min until 21:30.
+- **Running unattended (road's chain):** rebuild #58 → the full Kumaon FurnCells repair (1,353) → asphalt tint 0.8 → look23 (~19:40) → look24.
+  - If the FurnCells verdict is good, lift the no-Kumaon-cook rule.
+- **Decided today:**
+  - The canopy-corrected DEM (#27, ETH canopy height CC BY 4.0) comes before Uttarakhand (#13 → Fri 6 Nov).
+  - The rock cut stays 4.0.
+  - env-gap's P2 owns the parapets (road builds none).
+  - Traffic hairpin-0 is covered by the entry rule.
+  - Water F0 0.02.
+  - MegaLights Volume.Unified=0 is pre-approved only with A/B ≤ +0.3 ms.
+- **Found today:**
+  - The bridge kit stood 4 m sideways since look18 (fixed by G14n 7ad3e75cc).
+  - The corridor night frames before sky6 had the player lamps off.
+  - A private-index commit race (fixed by ee327a118). Rule: capture P once, then update-ref against P.
+- **Next for the head:** collect the "handover done" lines, rebuild the zip, and stop safely at 95 % ($133).
+
 ## LATEST STATE: 30 Oct 2026, 22:45 IST (read this first; the older sections below are history)
 
 ### Sky session (31 Oct 2026, 13:45 IST): headlight realism P1
