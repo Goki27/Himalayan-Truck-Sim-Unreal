@@ -1,5 +1,7 @@
 # Roadside placement (the roadside stage), 30 Oct 2026
 
+> **Handover state (31 Oct 18:15, account spend 81 %):** env-gap's state, running work (none), next command and open items are in `Docs/HANDOVER_NEXT_SESSION.md`, section "env-gap (roadside kit + placement, 31 Oct 2026, 18:15 IST)".
+
 This stage places the roadside kit (`Content/HimalayanTruckSim/Roads/Accessories`, 121 pieces plus the lettered km stones) along the roads of a lane graph v2 (`graph_v2.json` of `-Task=CorridorBuild`).
 
 - Every number comes from a standards profile, and every piece carries its rule id and the clause it follows.

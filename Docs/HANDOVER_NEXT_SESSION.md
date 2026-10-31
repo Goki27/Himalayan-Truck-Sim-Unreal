@@ -24,6 +24,27 @@
 
 ## LATEST STATE: 30 Oct 2026, 22:45 IST (read this first; the older sections below are history)
 
+### env-gap (roadside kit + placement, 31 Oct 2026, 18:15 IST, handover at 81 % spend)
+- DONE, all committed as Goki27, not pushed:
+  - 54cc636a0: tile mode for the region button.
+  - e763889df: G2, the real NH 109 gantry at Kakrighat, plus boards in tile mode (a region sign pass).
+  - 03fa0bef3: P2 white-black valley parapets (PARAPETS=1).
+  - 795ddd507: the one-owner check `road furniture check` (test `road_furniture`).
+  - 0a220388e: W2 drains no longer tilt out of cut faces.
+  - Docs/ROADSIDE_PLACEMENT.md and Docs/REGION_SIGN_DATA.md.
+  - Tests: RoadsideCore 346 / 346; kit 1,343 / 1,343.
+  - Kakrighat proof frame on main, level22: claude_temp/env_gap/place/ue/sheets_main/sheet_g2_kakrighat.png (white gate 16 / 16).
+- RUNNING: nothing. The waiter claude_temp/env_gap/gantry/kakrighat_waiter.sh finished at 17:44; the lock is not held by env-gap.
+- NEXT COMMAND: none of mine is queued. Road's end-of-build call is `MAP=... PARAPETS=1 NOLOCK=1 NOIMPORT=1 BOARDS=1 bash claude_temp/env_gap/place/ue/run_main_roadside.sh <frozen dir>`. Region tiles add MAP= and TILE_OFFSET=-OffX,-OffY (the sign is negated against road's grid-to-game; check it on the two-tile test).
+- OPEN:
+  - Drains in the rock face: fixed in 0a220388e; in game only after the head's next editor rebuild. 0.34 % of drains are still more than 5 deg off the road grade (the carved-surface estimate).
+  - Hairpin apexes: 25 of 39 bare on level22-24; 23 of them face uphill (SRTM spur; level23 median 4.07 m above the road). Road's fix: a canopy-corrected DEM (task #27), then the apex apron (D-HP1). Re-measure with claude_temp/env_gap/gantry/apex_ground.py <frozen dir> <roadside manifest>. Canopy vs terrain split (terrain_dem vs carved) not done.
+  - Region km stones: tile mode places NH 109 km 36-129, but only km 69-111 are lettered and imported. Build the region's set with Blender build_km_set from the region chain, then -Task=ImportAssets, before region tiles run (RoadsideLevel refuses missing meshes).
+  - Chainage: the Kakrighat board's "Almora 23" = km 46.2 against our 44.8 (road has chainage_anchors.json).
+  - The region sign pass: time and memory on 32.5 km tiles not measured. Two-tile and 4-tile test: compare_seams.py <region> <out>.
+  - Sign data for HP / Ladakh / Nepal: Docs/REGION_SIGN_DATA.md (open items in its section 5).
+- Memory: env-gap-roadside-2026-10-31-main-run.md (project memory folder).
+
 ### Sky session (31 Oct 2026, 13:45 IST): headlight realism P1
 - `300026d4f` (Goki27, not pushed): the dipped beam under the cut-off is the UMTRI-2003-37 median table (mirrored for left-hand traffic), drawn by ONE profiled spot a lamp (512 px run-time light profile, R112 + AIS-010 as drawn, the cut-off meets the road where R48 aims it); traffic beams one profiled spot; the headlamps cast no volumetric shadow (the engine's shadowed fog injection ignores light profiles) and scatter at 1; the fog's phase g 0.85 (water droplets, `HtsEnv::FogDropletPhaseG`). Details and risks: `Docs/LIGHTING.md` section 2 and 9.
 - Open: the main editor rebuild with 300026d4f, then ONE hold as sky for the corridor night frames (`claude_temp/sky_p5/corr_night.ps1`) and the night sheet beside the Wayanad ghat-road photo; private fog check L2 (`claude_temp/sky_p5/l1_run.sh L2_fogpath`, Kumaon package) runs when the lock is free. Beam flux 399 lm is low (foreground tail beyond 5 D is an estimate).
