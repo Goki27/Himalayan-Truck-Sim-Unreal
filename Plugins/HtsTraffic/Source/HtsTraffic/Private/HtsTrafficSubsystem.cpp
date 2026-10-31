@@ -14,6 +14,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Components/AudioComponent.h"
+#include "HtsGraphV2.h"
 #include "HtsTrafficGround.h"
 #include "HtsTrafficLampsComponent.h"
 #include "HtsLamps.h"
@@ -67,7 +68,33 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 	const std::string Utf8(TCHAR_TO_UTF8(*Text));
 	TUniquePtr<RoadGraph> NewGraph = MakeUnique<RoadGraph>();
 	FaultList LoadFaults;
-	if (!LoadRoadGraph(Utf8, *NewGraph, LoadFaults))
+	// the 1:1 corridor's lane graph v2 (road's CorridorBuild): read with its terrain.json beside it, which gives the level's frame
+	bool bLoaded = false;
+	if (FPaths::GetCleanFilename(Path).Equals(TEXT("graph_v2.json"), ESearchCase::IgnoreCase))
+	{
+		FString TerrainText;
+		const FString TerrainPath = FPaths::GetPath(Path) / TEXT("terrain.json");
+		if (!FFileHelper::LoadFileToString(TerrainText, *TerrainPath))
+		{
+			OutError = FString::Printf(TEXT("could not read %s (the corridor's frame)"), *TerrainPath);
+			return false;
+		}
+		GraphV2Frame Frame;
+		std::string FrameError;
+		if (!FrameFromTerrainJson(std::string(TCHAR_TO_UTF8(*TerrainText)), Frame, FrameError))
+		{
+			OutError = FString::Printf(TEXT("%s: %s"), *TerrainPath, UTF8_TO_TCHAR(FrameError.c_str()));
+			return false;
+		}
+		GraphV2Stats V2;
+		bLoaded = LoadGraphV2(Utf8, Frame, *NewGraph, LoadFaults, &V2);
+		if (bLoaded)
+			UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: corridor graph %s: %d ways -> %d roads, %d junctions, %d joints, %d narrower than 5.4 m, %d steep (frame off %.1f, %.1f)"), *Path, V2.Ways,
+				V2.Roads, V2.Junctions, V2.Joints, V2.NarrowWays, V2.SteepRoads, Frame.OffX, Frame.OffY);
+	}
+	else
+		bLoaded = LoadRoadGraph(Utf8, *NewGraph, LoadFaults);
+	if (!bLoaded)
 	{
 		const std::string First = LoadFaults.Items.empty() ? std::string("?") : LoadFaults.Items[0].Message;
 		OutError = FString::Printf(TEXT("%d error(s) loading the graph, first: %s"), LoadFaults.ErrorCount, UTF8_TO_TCHAR(First.c_str()));
@@ -248,7 +275,16 @@ void UHtsTrafficSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	// GraphPath is normally project-relative (its default and what the refresh writes), but an absolute path (e.g. a
 	// staging copy outside the project, for testing a new graph before the day's refresh lands it in place) also
 	// works as-is -- switching which graph the editor loads is then always a settings change, never a code change.
-	const FString FullPath = FPaths::IsRelative(Settings->GraphPath) ? FPaths::ProjectDir() / Settings->GraphPath : Settings->GraphPath;
+	FString FullPath = FPaths::IsRelative(Settings->GraphPath) ? FPaths::ProjectDir() / Settings->GraphPath : Settings->GraphPath;
+	// a map with a lane graph of its own drives on it (the 1:1 corridor AlmoraRanikhet: Data/Map/AlmoraRanikhet/graph_v2.json + terrain.json, the
+	// minimap's per-map rule); every other map on GraphPath
+	{
+		const FString MapName = UWorld::RemovePIEPrefix(InWorld.GetMapName());
+		bool bPlainName = !MapName.IsEmpty() && MapName.Len() <= 64;
+		for (const TCHAR Ch : MapName) bPlainName &= FChar::IsAlnum(Ch) || Ch == TEXT('_');
+		const FString MapGraph = FPaths::ProjectDir() / TEXT("Data/Map") / MapName / TEXT("graph_v2.json");
+		if (bPlainName && FPaths::FileExists(MapGraph)) FullPath = MapGraph;
+	}
 	if (!LoadGraph(FullPath, LoadError))
 	{
 		UE_LOG(LogTemp, Error, TEXT("Hts.Traffic: auto-start could not load %s: %s"), *FullPath, *LoadError);

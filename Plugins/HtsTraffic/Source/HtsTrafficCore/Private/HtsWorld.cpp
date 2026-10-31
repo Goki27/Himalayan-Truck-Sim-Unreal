@@ -55,6 +55,9 @@ namespace Hts
 		ContactBefore.clear();
 		PairPeak.clear();
 		EntryList.clear();
+		RoadMaxGrade.assign(static_cast<size_t>(InNet.GraphRoadCount()), 0.0);
+		for (int R = 0; R < InNet.GraphRoadCount(); ++R)
+			for (const double G : InNet.GraphRoadOf(R).Grade) RoadMaxGrade[static_cast<size_t>(R)] = Max(RoadMaxGrade[static_cast<size_t>(R)], std::fabs(G));
 		// a road end is a way into or out of the world only when nothing is joined to it: no connector starts there and none ends there (the start of a
 		// one-way ring road has no connector leaving it, but the ring road before it feeds it)
 		std::vector<char> Joined(static_cast<size_t>(InNet.GraphRoadCount()) * 2u, 0);
@@ -138,10 +141,36 @@ namespace Hts
 	{
 		if (NetPtr == nullptr || RoadId < 0 || RoadId >= NetPtr->GraphRoadCount()) return -1;
 		const bool bSingle = NetPtr->RoadOf(RoadId).SingleLane(S);
+		// the class and climb rule (TypeMaySpawnOn): a type the road refuses is drawn again, a few times (a road nobody may take gets nobody)
 		const VehicleType* T = PickVehicle(Types, Random, Params.bNight, bSingle);
+		for (int Try = 0; T != nullptr && !TypeMaySpawnOn(RoadId, *T); ++Try) T = Try < 8 ? PickVehicle(Types, Random, Params.bNight, bSingle) : nullptr;
 		const Personality* P = PickPersonality(Personalities, Random, T);
 		if (T == nullptr || P == nullptr) return -1;
 		return Spawn(RoadId, Dir, S, static_cast<int>(T - Types.data()), static_cast<int>(P - Personalities.data()), V0);
+	}
+
+	bool TrafficWorld::TypeCanClimb(int RoadId, const VehicleType& T) const
+	{
+		if (RoadId < 0 || static_cast<size_t>(RoadId) >= RoadMaxGrade.size()) return true; // a connector road: the junction box, never steep enough to matter
+		const double G = RoadMaxGrade[static_cast<size_t>(RoadId)];
+		if (G <= 0.0) return true;
+		const VehicleEnvelope E = EnvelopeOf(T);
+		if (!E.IsValid()) return true; // no physical data: no grounds to keep it off
+		constexpr double DryMu = 0.8; // dry asphalt, the grip HtsEnvelope::EdgeLimits assumes
+		return ClimbSpeed(E, G, DryMu) > 0.0 && BrakingDecel(E, -G, DryMu) > 0.0;
+	}
+
+	bool TrafficWorld::CanClimb(int RoadId, int TypeIndex) const
+	{
+		if (TypeIndex < 0 || TypeIndex >= static_cast<int>(Types.size())) return false;
+		return TypeCanClimb(RoadId, Types[static_cast<size_t>(TypeIndex)]);
+	}
+
+	bool TrafficWorld::TypeMaySpawnOn(int RoadId, const VehicleType& T) const
+	{
+		// design value (no source): service roads and tracks (class TRK) are lanes to a house, a temple, a field; a truck or bus is not put there
+		if (T.bHeavy && NetPtr != nullptr && RoadId >= 0 && RoadId < NetPtr->GraphRoadCount() && NetPtr->GraphRoadOf(RoadId).Cls >= 5) return false;
+		return TypeCanClimb(RoadId, T);
 	}
 
 	void TrafficWorld::Remove(int VehicleId)
@@ -401,6 +430,14 @@ namespace Hts
 		// ring a second time (two vehicles on a ring of a few metres wait for each other for ever); a vehicle that has no other way leaves the world there
 		Cands.erase(std::remove_if(Cands.begin(), Cands.end(), [&](int K) { return Params.bAvoidRings && IsRingConnector(N.Connector(K)); }), Cands.end());
 		if (Cands.empty()) return -1;
+		// nobody turns into a road it cannot climb while another way out is open (the corridor's 79 % link)
+		if (W.Brain.Type != nullptr)
+		{
+			std::vector<int> Climbable;
+			for (int K : Cands)
+				if (TypeCanClimb(N.Connector(K).ToRoad, *W.Brain.Type)) Climbable.push_back(K);
+			if (!Climbable.empty() && Climbable.size() < Cands.size()) Cands.swap(Climbable);
+		}
 		if (W.Plan.size() > PlanSkip)
 		{
 			for (int K : Cands)

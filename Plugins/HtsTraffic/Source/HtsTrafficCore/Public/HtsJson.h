@@ -38,6 +38,9 @@ namespace Hts::Json
 	struct ParseOptions
 	{
 		int MaxDepth = 64;
+		/** Arrays of numbers and other values together ([0.0, 151.9, "open", -0.19], graph v2's edge runs) are read as general arrays (the numbers as Number
+		 *  items). Off: such an array is a parse error, the road_graph.json rule (every array there is all numbers or no numbers). */
+		bool bAllowMixedArrays = false;
 	};
 
 	struct ParseError

@@ -120,3 +120,17 @@ Every fault has a code, a path such as `roads[12].s[5]` and a plain-words messag
 | `duplicate_key`, `duplicate_uid`, `empty_key` | warning | keys and uids should be unique and keys not empty |
 | `long_step`, `sharp_curve`, `steep_grade` | warning | stations more than 30 m apart, a bend tighter than 1 m radius, a grade above 60 % |
 | `unknown_key` | info | a key that is not part of version 1 (ignored) |
+
+## Graph v2 (the 1:1 corridor, 31 Oct 2026)
+The corridor map does not use a road_graph.json. It uses road's lane graph v2 (graph_v2.json of -Task=CorridorBuild, schema 2), which is read by HtsGraphV2.h (LoadGraphV2) into the same RoadGraph.
+- In the game, a map named M with Data/Map/M/graph_v2.json (and terrain.json beside it) drives on that graph. Every other map uses UHtsTrafficSettings::GraphPath.
+- Frame: game x = grid x - OffX, game y = -grid y - OffY, z unchanged. OffX and OffY come from terrain.json (road's HtsCorridorRoads::FFrame).
+- What the reader derives:
+  - lanes: hw = min(hw, ml, mr);
+  - el = er = hw (the corridor has no paved shoulder);
+  - bl / br from edge_l / edge_r (wall and structure → wall, drop → drop, otherwise open);
+  - dl / dr = -gl / -gr on a drop;
+  - class, lanes and speed from the world builder's tables (HtsRoadClasses.cpp, HtsRoadGraph.cpp).
+- Ways are cut at their shared nodes: 2 arms make a joint (the network merges it), 3 or more a junction.
+- Keys are "way.record@s": one OSM way can fill several records.
+- The output is written as v1 text and read back with LoadRoadGraph, so every check in this document applies.

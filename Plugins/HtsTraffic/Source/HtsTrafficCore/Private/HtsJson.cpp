@@ -74,6 +74,7 @@ namespace Hts::Json
 			int MaxDepth;
 			std::string Message;
 			const char* ErrorAt = nullptr;
+			bool bMixed = false; // ParseOptions::bAllowMixedArrays
 
 			bool Fail(const char* Text, const char* At = nullptr)
 			{
@@ -303,9 +304,11 @@ namespace Hts::Json
 					Doc.Arrays.emplace_back();
 					return true;
 				}
+				std::vector<Value> Items;
 				if (*P == '-' || IsDigit(*P))
 				{
 					std::vector<double> Nums;
+					bool bGoMixed = false;
 					for (;;)
 					{
 						double V = 0.0;
@@ -319,7 +322,12 @@ namespace Hts::Json
 							SkipWs();
 							if (P >= End) return Fail("unexpected end of input inside an array");
 							if (*P == ']') return Fail("trailing comma in an array");
-							if (*P != '-' && !IsDigit(*P)) return Fail("an array holds only numbers or no numbers at all (mixed array)");
+							if (*P != '-' && !IsDigit(*P))
+							{
+								if (!bMixed) return Fail("an array holds only numbers or no numbers at all (mixed array)");
+								bGoMixed = true; // the numbers so far become items, the rest is read as a general array
+								break;
+							}
 							continue;
 						}
 						if (*P == ']')
@@ -329,17 +337,26 @@ namespace Hts::Json
 						}
 						return Fail("expected ',' or ']' in an array");
 					}
-					Out.Type = Kind::NumArray;
-					Out.Index = static_cast<uint32_t>(Doc.NumArrays.size());
-					Doc.NumArrays.push_back(std::move(Nums));
-					return true;
+					if (!bGoMixed)
+					{
+						Out.Type = Kind::NumArray;
+						Out.Index = static_cast<uint32_t>(Doc.NumArrays.size());
+						Doc.NumArrays.push_back(std::move(Nums));
+						return true;
+					}
+					for (const double N : Nums)
+					{
+						Value Nv;
+						Nv.Type = Kind::Number;
+						Nv.Num = N;
+						Items.push_back(Nv);
+					}
 				}
-				std::vector<Value> Items;
 				for (;;)
 				{
 					Value V;
 					if (!ParseValue(V, Depth)) return false;
-					if (V.Type == Kind::Number) return Fail("an array holds only numbers or no numbers at all (mixed array)");
+					if (V.Type == Kind::Number && !bMixed) return Fail("an array holds only numbers or no numbers at all (mixed array)");
 					Items.push_back(V);
 					SkipWs();
 					if (P >= End) return Fail("unexpected end of input inside an array");
@@ -462,6 +479,7 @@ namespace Hts::Json
 		Clear();
 		OutError = ParseError();
 		Parser Ps{ *this, Text.data(), Text.data(), Text.data() + Text.size(), Options.MaxDepth < 1 ? 1 : Options.MaxDepth, std::string(), nullptr };
+		Ps.bMixed = Options.bAllowMixedArrays;
 		Value NewRoot;
 		if (!Ps.ParseDocument(NewRoot))
 		{

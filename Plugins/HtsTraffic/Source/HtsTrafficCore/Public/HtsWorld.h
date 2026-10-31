@@ -227,6 +227,10 @@ namespace Hts
 		bool IsRoadClosed(int RoadId) const;
 		/** True when RoadId may be driven in Dir right now: the graph's own one-way flag and no runtime closure. */
 		bool RoadAllowsDir(int RoadId, int Dir) const;
+		/** True when a vehicle of this type (index into Types) can climb and hold the steepest station grade of the graph road on dry asphalt (HtsEnvelope ClimbSpeed
+		 *  and BrakingDecel, mu 0.8, the grip CheckTraversable assumes): spawns and turns keep every vehicle off a road it cannot climb (the 1:1 corridor has a
+		 *  10 m service link at 79 %, way 484273039). False for a bad index. */
+		HTSTRAFFICCORE_API bool CanClimb(int RoadId, int TypeIndex) const;
 		void ClearAllClosures() { RoadClosure.clear(); }
 		HTSTRAFFICCORE_API void SetPlayer(const Body& B);
 		HTSTRAFFICCORE_API void ClearPlayer();
@@ -323,6 +327,10 @@ namespace Hts
 		std::map<std::pair<int, int>, std::pair<int, int>> ArmJunction;
 		uint64_t MeterStep = 0;
 		std::unordered_set<int> MetersOn; // the junctions whose metering is on
+		std::vector<double> RoadMaxGrade; // per graph road: the steepest station grade, unsigned (CanClimb)
+		bool TypeCanClimb(int RoadId, const VehicleType& T) const;
+		/** Spawn rule by road class and climb: no heavy vehicle on a TRK road (service roads and tracks), nobody on a road the type cannot climb. */
+		bool TypeMaySpawnOn(int RoadId, const VehicleType& T) const;
 		/** Arms (road, inbound direction) closed to heavy vehicles by an engaged meter: only trucks and buses are one-way with each other there, cars still pass. */
 		std::set<std::pair<int, int>> HeavyClosed;
 		bool bMetersBuilt = false;

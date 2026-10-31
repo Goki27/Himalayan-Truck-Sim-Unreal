@@ -74,3 +74,37 @@ OneWayArms_FourWayJunctionAtFullLoadDrains, OneWayArms_TwoJunctionsOnAShortLinkD
 
 ## New 31 Oct (perf regression P1)
 StepCost_A317VehicleTownStepsWithinItsBudget (Test_StepCost.cpp): ~317 vehicles in a 40 x 40 town of 3.6 m roads (1,600 metered junctions); the best of three 100-step batch medians <= 2.5 ms and the first step <= 250 ms, both design values (TRAFFIC_RIGHT_OF_WAY.md section 9). Red before the fix (median 4.48 ms, first step 1,240 ms), green after (1.0-1.1 ms, 50-70 ms). No timing check under the address sanitizer. No existing test changed; all 74 scenario captures byte-identical before and after.
+
+## New 31 Oct (traffic on the 1:1 corridor, head order)
+Test_GraphV2.cpp, 24 tests. The synthetic ones (GraphV2_*) build small graph v2 texts. The Corridor_* ones read the real corridor files beside the project (Data/Map/AlmoraRanikhet: graph_v2.json, terrain.json and hairpins.csv of road's ar_square_level17) and fail loudly when the files are missing. One Json test was added, Json_MixedArraysOnlyWhenAsked.
+- The reader (HtsGraphV2.h/.cpp):
+  - Cuts the ways at the nodes they share, and makes junctions, joints and connectors.
+  - Uses the level frame of terrain.json, and lanes = min(hw, ml, mr).
+  - Takes class, lanes and speed from the world builder's own tables.
+  - What lies beyond the edge comes from the edge kinds, and drops from gl / gr.
+  - Sight distance is a geometric proxy (design values).
+  - The result passes through WriteRoadGraph and LoadRoadGraph, so the v1 checks apply unchanged.
+  - Red first: every test failed on the stub. The first real-file run then found two issues:
+    - Mixed JSON arrays in the edge runs. The fix is ParseOptions::bAllowMixedArrays, off by default, so road_graph.json stays strict.
+    - Stations repeated 1 mm apart where two pieces of a way join. These are merged, and the narrower mesh edge is kept.
+- The world (HtsWorld):
+  - CanClimb: a vehicle type is kept off a road whose steepest grade it cannot climb or hold. This uses HtsEnvelope ClimbSpeed and BrakingDecel at mu 0.8, and covers the corridor's 79 % service link.
+  - Spawn rule by class: no heavy vehicle on TRK roads (service roads, tracks). Design value.
+  - In SpawnRandom, a refused type is drawn again (up to 8 times). PickConnector prefers climbable exits while one is open.
+  - No other test changed.
+- Corridor numbers: 641 ways become 1,061 roads, 448 junctions, 225 joints, 3,146 connectors and 26 components, in 2.0-2.3 s. 567 of the 641 ways are narrower than 5.4 m. 0 errors and 3 warnings: steep grades at the starts of three short pieces, including a 14 m jump in 4 m on trunk way 37827305 near the north-west edge of the map (road data).
+- Corridor_StepCostWithinItsBudget (best of 3 runs of 300 steps, at the route start):
+
+  | Density | Vehicles | Median step | First step |
+  |---|---|---|---|
+  | 1.5 (the game's DefaultGame.ini, High profile) | 316 | 1.07 ms | 156 ms |
+  | 2.5 | 326 | 1.39 ms | 199 ms |
+
+  Budget: 2.5 ms (best 100-step batch median) and a 600 ms first step, design values. The first step builds the passing profiles of the long arms the prefilled heavy vehicles stand on: 184 of 195 ms are in the guard phase. It is a one-time hitch on the traffic worker at map start. Under full-suite load the median read 2.78 ms (alone 1.07-1.5), so the test takes batch medians.
+- Corridor_ATruckAndABusMeetAtEachRouteHairpin: a Goods truck and a Hill bus meet at each of road's 39 route hairpins, both ways round (78 scenes).
+  - 76 are placed. Hairpin 38 is 2 m from a junction with no place for the harness.
+  - 0 contacts. 56 scenes get through within 240 s; 16 needed reversing.
+  - 20 end with both vehicles Blocked. 19 of them are on the 7 m trunk (ways 357309439, 357342492, 357342517, 581344973), plus hairpin 0 (3.75 m secondary).
+  - Cause: the pass rule counts mirrors over both edges, edge margins of 0.15-0.2 m, 0.3 m clearance and no shoulder. With these it finds no passing place on any bend under about 35-70 m radius, and no reverse that keeps the margins. The policy never reduces margins, and the start check refuses a bus whose box already overhangs the edge on a 14 m bend.
+  - This extends the head's accepted design-value risk of 30 Oct (buses wait behind trucks on 7 m roads) to a permanent stand-off between two moving vehicles. It needs the head's decision; options are in the 31 Oct report.
+  - The test holds 0 contacts as a hard check and the through-count as a ratchet (>= 56).

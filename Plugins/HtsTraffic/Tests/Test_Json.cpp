@@ -225,6 +225,27 @@ HTS_TEST(Json_ArraysInvalid)
 	for (const char* T : Bad) HTS_CHECK_MSG(!Parses(T), T);
 }
 
+HTS_TEST(Json_MixedArraysOnlyWhenAsked)
+{
+	// graph v2's edge runs [s0, s1, "kind", slope] (ParseOptions::bAllowMixedArrays); road_graph.json keeps the strict rule (Json_ArraysInvalid)
+	ParseOptions Mixed;
+	Mixed.bAllowMixedArrays = true;
+	Document D;
+	ParseError Err;
+	HTS_REQUIRE(D.Parse("[[0.0,151.898,\"open\",-0.197723],[\"a\",1,true,null,[2]]]", Err, Mixed));
+	const Value& Run = D.Item(D.Root, 0);
+	HTS_REQUIRE(D.IsItemArray(Run) && D.Size(Run) == 4);
+	HTS_CHECK(D.IsNumber(D.Item(Run, 0)) && D.IsNumber(D.Item(Run, 1)) && D.IsString(D.Item(Run, 2)) && D.IsNumber(D.Item(Run, 3)));
+	HTS_CHECK_EQ(D.Item(Run, 1).Num, 151.898);
+	HTS_CHECK(D.Text(D.Item(Run, 2)) == "open");
+	const Value& Other = D.Item(D.Root, 1);
+	HTS_CHECK(D.Size(Other) == 5 && D.IsNumber(D.Item(Other, 1)) && D.IsNumberArray(D.Item(Other, 4)));
+	HTS_REQUIRE(D.Parse("[1,2,3]", Err, Mixed));
+	HTS_CHECK(D.Root.Type == Kind::NumArray); // all numbers: still a number array
+	for (const char* Bad : { "[1,]", "[1,\"a\",]", "[1 \"a\"]", "[1,\"a\"", "[\"a\",1" }) HTS_CHECK_MSG(!D.Parse(Bad, Err, Mixed), Bad);
+	HTS_CHECK(!D.Parse("[1,\"a\"]", Err)); // the default stays strict
+}
+
 // ---- objects --------------------------------------------------------------------------------------------------------------------
 
 HTS_TEST(Json_ObjectsValid)
