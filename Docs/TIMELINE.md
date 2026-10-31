@@ -4,13 +4,13 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 16:45
+Last update: Sat 31 Oct 16:50
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
 | 1 | look20/21 test runs + famous-spots tour | road | P0 | 90 % | Sat 31 Oct 17:30 | look21 tour posted as 17-25; flaws (own truck in frame, cam in grass, blocks not yet in) → redo in look22 |
 | 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 100 % | Sat 31 Oct 15:20 | DONE 15:02 (Result: Succeeded) |
-| 3 | Sky check: night headlights + wet ground not white | sky | P0 | 75 % | Sat 31 Oct 18:30 (was 17:15) | veil fix 2ac708220 + night floor 026da7f96 + lamp check d94575080; sky6 armed after #56 |
+| 3 | Sky check: night headlights + wet ground not white | sky | P0 | 100 % | Sat 31 Oct 17:15 | DONE ~16:30: beam proven with the lamp check on every frame (road in beam 0.15 cd/m², a real 5 lux dipped beam gives ~0.13) |
 | 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 90 % | Sat 31 Oct 22:00 | orders given 14:0x |
 | 5 | Kosi arch: road joint + arch shape | road + bridge-builder | P0 | 60 % | Sat 31 Oct 20:00 | kit z-fight fixed bcf0ae8e7 (arch 80 %); level-side items with road; in-game proof after the cook |
 | 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 90 % | Sat 31 Oct 20:00 | e763889df (328/328); the only gantry on the route; in game after #53 + proof frame after sky's hold; km 46.2 vs 44.8 open |
@@ -27,7 +27,7 @@ Last update: Sat 31 Oct 16:45
 | 17 | Trailer | head | P1 | 0 % | Fri 20 Nov | after 16 |
 | 18 | Bridge generator node cleanup (readable graphs) | bridge-builder | P2 | 90 % | Sun 1 Nov 10:00 (was Sat 21:00) | graph files change with the truss fix |
 | 22 | Bridge stone finish: irregular courses + stains instead of a tile grid (image 12) | bridge-builder + env-gap | P1 | 0 % | Sun 1 Nov 14:00 | starts after the packaged drive |
-| 23 | Light balance: overcast ground too bright vs the sky (0.37 vs ~0.06 linear), night ground lighter than the photo | sky | P1 | 80 % | Sun 1 Nov 18:00 | LIGHTING.md item 9 |
+| 23 | Light balance: overcast ground too bright vs the sky (0.37 vs ~0.06 linear), night ground lighter than the photo | sky | P1 | 88 % | Sun 1 Nov 18:00 | LIGHTING.md item 9 |
 | 24 | Truss + Bailey bridges built level while the road climbs (Tandi +5 %: asphalt 3.6 m into the portals) | bridge-builder + road | P0 | 0 % | Sat 31 Oct 17:30 | kit fix tests-first, then road mirrors it in HtsBridgeAssembler + look22 |
 | 25 | Traffic: reverse through a junction onto a side road (forced hairpin-0 scene) | traffic | P2 | 0 % | Mon 2 Nov 18:00 | after the in-game corridor check |
 | 26 | Far-terrain horizon ring (no blue map edge at the Kosi gorge; 30 m DEM, 40 km) | road | P1 | 0 % | Sun 1 Nov 18:00 | region button R2g |
