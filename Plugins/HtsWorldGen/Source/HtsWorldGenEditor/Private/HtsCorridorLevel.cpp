@@ -559,7 +559,7 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 			else
 			{
 				for (const FBridgePlacement& B : Br) BridgesInFile += B.bBuilt ? 1 : 0;
-				PlaceBridges(World, Br, LevBridgeKit, BridgeActors, BridgeInstances, BridgeMissing);
+				PlaceBridges(World, Br, LevBridgeKit, BridgeActors, BridgeInstances, BridgeMissing, TEXT("Bridges_Corridor"), FVector(F.OffX * 100.0, F.OffY * 100.0, 0.0));      // G14k (31 Oct): the kit stands where the road cells stand: the frame offset too (it was placed 4 m beside the deck on this square: the bridge-builder's "a deck beside the kit")
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: bridges: %d built bridges in the file, %d actors with %lld kit-piece instances, %d pieces missing from %s%s%s"), BridgesInFile, BridgeActors, BridgeInstances, BridgeMissing.Num(), LevBridgeKit, BridgeMissing.Num() ? TEXT(": ") : TEXT(""), *FString::Join(BridgeMissing, TEXT(", ")));
 			}
 		}
@@ -691,7 +691,7 @@ bool HtsCorridorLevel::AddTile(const FPlan& P, const FString& MaterialPath, cons
 			else
 			{
 				for (const FBridgePlacement& B : Br) BridgesInFile += B.bBuilt ? 1 : 0;
-				PlaceBridges(World, Br, LevBridgeKit, BridgeActors, BridgeInstances, BridgeMissing, Prefix + TEXT("Bridges_Corridor"), OffsetCm);
+				PlaceBridges(World, Br, LevBridgeKit, BridgeActors, BridgeInstances, BridgeMissing, Prefix + TEXT("Bridges_Corridor"), OffsetCm + FVector(F.OffX * 100.0, F.OffY * 100.0, 0.0));      // G14k: the tile offset AND the frame offset, as the cells
 			}
 		}
 		bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);

@@ -1,0 +1,8 @@
+{
+"_note": "Official road chainage anchors (31 Oct 2026, road session, for env-gap's km-stone / sign stage K1): a measured OSM length from an arbitrary starting station is NOT a road's chainage; the km stones count from the road's official zero, which is outside our square. Each anchor ties one point of a way to the official km read from a board or stone in a geotagged photo; the stage counts from the nearest anchor along the way (the sign increases towards 'towards'). Add an anchor per road per photo; a road without an anchor keeps a measured chainage labelled 'unreferenced'.",
+"anchors": [
+  {"ref": "NH109", "way": 61909883, "lat": 29.54597, "lon": 79.53205, "km": 46.2, "towards": "Almora", "tolerance_m": 50,
+   "source": "the gantry board at Kakrighat reads Almora 23 km (photo NH 109 at Kakrighat, ArmouredCyborg, CC BY-SA 4.0, geotag 29.54597 N 79.53205 E); with NH 109's chainage at Almora = km 69.2 (head's note 31 Oct) the gantry stands at km 46.2; our measured figure there was km 44.8 (1.4 km off): the board is the reference, the measured length is not",
+   "status": "design value until a km stone at the gantry is read: the board gives Almora's distance, the chainage at Almora is the head's figure"}
+]
+}

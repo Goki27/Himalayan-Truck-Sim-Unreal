@@ -76,14 +76,14 @@ namespace
 		FParse::Value(*Params, TEXT("SquareMargin="), Spec.SquareMarginM);
 		{
 			FString Sc;      // R2a: -SquareCentre=lat,lon (a tile of a region)
-			if (FParse::Value(*Params, TEXT("SquareCentre="), Sc))
+			if (FParse::Value(*Params, TEXT("SquareCentre="), Sc, false))      // false: the comma is part of the value
 			{
 				FString A, B;
 				if (!Sc.Split(TEXT(","), &A, &B) || !FMath::IsFinite(FCString::Atod(*A)) || !FMath::IsFinite(FCString::Atod(*B))) { UE_LOG(LogHtsWorldGen, Error, TEXT("-SquareCentre=lat,lon expected (got %s)"), *Sc); return 3; }
 				Spec.SquareCentre = FVector2d(FCString::Atod(*A), FCString::Atod(*B));
 				if (!(Spec.SquareM > 0.0)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-SquareCentre needs -SquareM (the square mode)")); return 3; }
 				FString Ti;      // R2c: -Tile=i,j (the square at the anchor + (i, j) x SquareM), -GridHeight= (the region's grid height), -ZScale= (the region's landscape z scale)
-				if (FParse::Value(*Params, TEXT("Tile="), Ti)) { FString I, J; if (!Ti.Split(TEXT(","), &I, &J)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-Tile=i,j expected (got %s)"), *Ti); return 3; } Spec.Tile = FIntPoint(FCString::Atoi(*I), FCString::Atoi(*J)); }
+				if (FParse::Value(*Params, TEXT("Tile="), Ti, false)) { FString I, J; if (!Ti.Split(TEXT(","), &I, &J)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-Tile=i,j expected (got %s)"), *Ti); return 3; } Spec.Tile = FIntPoint(FCString::Atoi(*I), FCString::Atoi(*J)); }
 				FParse::Value(*Params, TEXT("GridHeight="), Spec.GridHeightM);
 				FParse::Value(*Params, TEXT("ZScale="), Spec.ZScale);
 			}
@@ -227,14 +227,14 @@ namespace
 					KeepOut.Append(Ext);
 					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s furniture keep-outs: %d from %s (%d dropped as not on their way at their s%s%s%s%s), %d in all"), *Name, Ext.Num(), *KeepOutFile, Off, Off > 0 ? TEXT(": ") : TEXT(""), *DropMsg, KoMsg.IsEmpty() ? TEXT("") : TEXT("; "), *KoMsg, KeepOut.Num());
 				}
-				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, bWater ? &Water : nullptr, &KeepOut)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+				if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, bWater ? &Water : nullptr, &KeepOut, /* furniture */ false)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
 				// the water settles on the carved ground (a road cut or a neighbour's bed may lower a lip), then the carve runs again on the settled water: at most 3 passes
 				for (int32 Pass = 1; bWater && Pass <= 3; ++Pass)
 				{
 					const int32 Low = HtsCorridorWater::Settle(Water, Rd.Carved);
 					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s water: settle pass %d lowered %d points"), *Name, Pass, Low);
 					if (Low == 0) break;
-					if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, &Water, &KeepOut)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+					if (!HtsCorridorRoads::Build(C, Ter, Rd, Err, &Water, &KeepOut, /* furniture: off since 31 Oct, env-gap owns the roadside */ false)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
 				}
 				if (bWater)
 				{
@@ -400,7 +400,7 @@ namespace
 	int32 AddCorridorTileMain(const FString& Params)
 	{
 		FString Terrain, Map, Tile, Off, Material = FPackageName::DoesPackageExist(HtsCorridorMaterial::InstancePath) ? FString(HtsCorridorMaterial::InstancePath) : FString(HtsCorridorMaterial::ParentPath);
-		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map) || !FParse::Value(*Params, TEXT("Tile="), Tile) || !FParse::Value(*Params, TEXT("Offset="), Off))
+		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map) || !FParse::Value(*Params, TEXT("Tile="), Tile) || !FParse::Value(*Params, TEXT("Offset="), Off, false))
 		{
 			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=AddCorridorTile -Terrain=<terrain.json> -Map=%s<Name> -Tile=T_<i>_<j> -Offset=<x m>,<y m> [-Roads=<folder>] [-Material=<path>] [-Replace=tile]"), HtsCorridorLevel::MapFolder);
 			return 1;

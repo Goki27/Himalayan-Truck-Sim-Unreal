@@ -1,5 +1,7 @@
 #include "HtsCorridor.h"
 #include "HtsCorridorRoads.h"
+#include "HtsBridgeGlue.h"
+#include "Algo/Reverse.h"
 
 #include "Algo/Sort.h"
 #include "HtsRoadClasses.h"
@@ -364,11 +366,55 @@ void HtsCorridor::FitPlan(const TArray<FVector2d>& In, const TArray<double>& Cor
 	}
 }
 
+namespace
+{
+	/** R2e: bends the last BlendM of a dense plan onto the tangent Tan at its end: a quintic Hermite from the point BlendM back (with the plan's own direction there) to the end point (with Tan),
+	 *  resampled at StepM; the end point stays where it is; the vertex indices follow (none lies inside the blend by construction: Build keeps it inside the last mapped segment). */
+	void CorEndBlend(TArray<FVector2d>& Out, TArray<int32>* VAt, const FVector2d& Tan, double BlendM, double StepM)
+	{
+		const int32 N = Out.Num();
+		if (N < 3 || BlendM <= 0.0 || Tan.IsNearlyZero()) return;
+		TArray<double> S; S.SetNum(N); S[0] = 0.0;
+		for (int32 i = 1; i < N; ++i) S[i] = S[i - 1] + (Out[i] - Out[i - 1]).Size();
+		int32 K0 = N - 2;
+		while (K0 > 1 && S[N - 1] - S[K0] < BlendM) --K0;
+		if (S[N - 1] - S[K0] < 0.5 * BlendM) return;
+		const FVector2d P0 = Out[K0], P1 = Out[N - 1];
+		const FVector2d T0 = (Out[K0] - Out[K0 - 1]).GetSafeNormal(), T1 = Tan.GetSafeNormal();
+		const double Cd = (P1 - P0).Size();
+		if (T0.IsNearlyZero() || Cd < 1e-6) return;
+		const int32 Nn = FMath::Max(2, FMath::CeilToInt32(Cd / FMath::Max(StepM, 1e-3)));
+		TArray<FVector2d> Blend;
+		for (int32 i = 1; i < Nn; ++i)
+		{
+			// a quintic Hermite with zero curvature at both ends (the straight before and the deck after): the last chord lies on the axis to well under 0.5 deg (a cubic's last 5 m chord was 4 deg off)
+			const double U = double(i) / Nn, U2 = U * U, U3 = U2 * U, U4 = U3 * U, U5 = U4 * U;
+			const double H00 = 1 - 10 * U3 + 15 * U4 - 6 * U5, H10 = U - 6 * U3 + 8 * U4 - 3 * U5, H01 = 10 * U3 - 15 * U4 + 6 * U5, H11 = -4 * U3 + 7 * U4 - 3 * U5;
+			Blend.Add(P0 * H00 + T0 * (Cd * H10) + P1 * H01 + T1 * (Cd * H11));
+		}
+		if (Cd > 1.5) { const double U = 1.0 - 0.5 / Cd, U2 = U * U, U3 = U2 * U, U4 = U3 * U, U5 = U4 * U; Blend.Add(P0 * (1 - 10 * U3 + 15 * U4 - 6 * U5) + T0 * (Cd * (U - 6 * U3 + 8 * U4 - 3 * U5)) + P1 * (10 * U3 - 15 * U4 + 6 * U5) + T1 * (Cd * (-4 * U3 + 7 * U4 - 3 * U5))); }      // a last sample 0.5 m before the node: the last chord lies on the axis (the 5 m chord was 1.25 deg off)
+		const int32 OldLast = N - 1;
+		Out.RemoveAt(K0 + 1, OldLast - K0 - 1);
+		Out.Insert(Blend, K0 + 1);
+		if (VAt) for (int32& V : *VAt) { if (V == OldLast) V = Out.Num() - 1; else if (V > K0) V = K0; }
+	}
+}
+
 void HtsCorridor::PlanOf(const FRoad& R, double StepM, TArray<FVector2d>& Out, TArray<int32>* OutVertexAt)
 {
 	TArray<FVector2d> Plan;
 	for (const FVector3d& P : R.OsmGrid) Plan.Add(FVector2d(P.X, P.Y));
 	FitPlan(Plan, R.CornerR, StepM, Out, OutVertexAt);
+	// R2e: an end that meets a bridge deck: the last EndBlend*M bent onto the deck's axis (Build found them at the two-arm deck joints)
+	if (R.EndBlendEndM > 0.0 && !R.EndTangentEnd.IsNearlyZero()) CorEndBlend(Out, OutVertexAt, R.EndTangentEnd, R.EndBlendEndM, StepM);
+	if (R.EndBlendStartM > 0.0 && !R.EndTangentStart.IsNearlyZero())
+	{
+		Algo::Reverse(Out);
+		if (OutVertexAt) for (int32& V : *OutVertexAt) V = Out.Num() - 1 - V;
+		CorEndBlend(Out, OutVertexAt, -R.EndTangentStart, R.EndBlendStartM, StepM);
+		Algo::Reverse(Out);
+		if (OutVertexAt) for (int32& V : *OutVertexAt) V = Out.Num() - 1 - V;
+	}
 }
 
 void HtsCorridor::SmoothHeights(TArray<FVector3d>& Pts, double SigmaM)
@@ -579,23 +625,53 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		Out.Grid = HtsGeodesy::GroundGrid(0.5 * (LaMin + LaMax), 0.5 * (LoMin + LoMax), GridH);
 	}
 	auto PosG = [&](int64 Id) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; return Out.Grid.Forward(Nd.Lat, Nd.Lon); };
-	// R2c: the height of a road end on the square's boundary: the way's DEM heights along its WHOLE polyline (every node of it in the snapshot, the cut point as a vertex), smoothed as
-	// a road's are (SigmaZM) and read at the cut: a function of the snapshot, the DEM and the cut point only, so the neighbour tile computes the same number for the same cut
-	auto EdgeCutHeight = [&](const FHtsOsmWayRec& Wy, const FVector2d& CutLL) -> double
+	// R2c / R2d: a road cut at the square's boundary takes the WHOLE way's profile over its stretch: the way's OSM polyline (every node of it in the snapshot, no corner rounding: the
+	// same polyline on every tile), the DEM read along it, SmoothHeights, GradeProfile with the road's class, width, terrain and altitude, and each point of the road's own plan takes the
+	// height at its projection onto that polyline. A function of the snapshot, the DEM and the way only, so the neighbour tile, cutting the same way, computes the same heights, and the
+	// end at the cut is exactly what the road would have had if the square had not cut it (no pin, no blend at the cap: the proof of 31 Oct had blends of 109-169 m where the piece's own
+	// envelope and the whole way's disagreed by 10 m)
+	auto ApplyWayProfile = [&](const FHtsOsmWayRec& Wy, FRoad& Rd)
 	{
 		TArray<FVector2d> Poly;
 		for (int64 Id : Wy.Refs) { const int32 Ni = Osm.FindNode(Id); if (Ni != INDEX_NONE) Poly.Add(Out.Grid.Forward(Osm.Nodes[Ni].Lat, Osm.Nodes[Ni].Lon)); }
-		const FVector2d Cut = Out.Grid.Forward(CutLL.X, CutLL.Y);
-		int32 Best = INDEX_NONE; double BestD = TNumericLimits<double>::Max();
-		for (int32 k = 1; k < Poly.Num(); ++k) { const double Dd = CorSegDist(Cut, Poly[k - 1], Poly[k]); if (Dd < BestD) { BestD = Dd; Best = k; } }
-		if (Best == INDEX_NONE) return DemHeight(Dem, CutLL.X, CutLL.Y);
-		Poly.Insert(Cut, Best);
-		TArray<FVector2d> Dense; TArray<int32> VAt;
-		Densify(Poly, Spec.StepM, Dense, &VAt);
-		TArray<FVector3d> Pts; Pts.Reserve(Dense.Num());
-		for (const FVector2d& P : Dense) { const FVector2d LL = Out.Grid.Inverse(P.X, P.Y); Pts.Add(FVector3d(P.X, P.Y, DemHeight(Dem, LL.X, LL.Y))); }
-		SmoothHeights(Pts, Spec.SigmaZM);
-		return VAt.IsValidIndex(Best) && Pts.IsValidIndex(VAt[Best]) ? Pts[VAt[Best]].Z : DemHeight(Dem, CutLL.X, CutLL.Y);
+		if (Poly.Num() < 2) return false;
+		TArray<FVector2d> Dense;
+		Densify(Poly, Spec.StepM, Dense);
+		FRoad Wr; Wr.Highway = Rd.Highway; Wr.Width = Rd.Width;
+		Wr.Centre.Reserve(Dense.Num());
+		auto DemAtXY = [&](double X, double Y) { const FVector2d Q = Out.Grid.Inverse(X, Y); return DemHeight(Dem, Q.X, Q.Y); };
+		for (const FVector2d& P : Dense)
+		{
+			const double Z = DemAtXY(P.X, P.Y);
+			Wr.Centre.Add(FVector3d(P.X, P.Y, Z)); Wr.DemZ.Add(Z);
+			const double Zx0 = DemAtXY(P.X - 15.0, P.Y), Zx1 = DemAtXY(P.X + 15.0, P.Y), Zy0 = DemAtXY(P.X, P.Y - 15.0), Zy1 = DemAtXY(P.X, P.Y + 15.0);
+			Wr.DemSlope.Add(FMath::IsFinite(Zx0 + Zx1 + Zy0 + Zy1) ? FMath::Sqrt(FMath::Square((Zx1 - Zx0) / 30.0) + FMath::Square((Zy1 - Zy0) / 30.0)) : 0.0);
+		}
+		for (int32 i = 0; i < Wr.Centre.Num(); ++i)
+		{
+			const FVector3d& A = Wr.Centre[FMath::Max(i - 1, 0)]; const FVector3d& B = Wr.Centre[FMath::Min(i + 1, Wr.Centre.Num() - 1)];
+			FVector2d D(B.X - A.X, B.Y - A.Y); const double L = D.Size(); const FVector2d Nl = L > 1e-9 ? FVector2d(-D.Y / L, D.X / L) : FVector2d(0, 1);
+			const double Hw = 0.5 * Wr.Width.FinalM;
+			Wr.DemEdgeL.Add(DemAtXY(Wr.Centre[i].X + Nl.X * Hw, Wr.Centre[i].Y + Nl.Y * Hw)); Wr.DemEdgeR.Add(DemAtXY(Wr.Centre[i].X - Nl.X * Hw, Wr.Centre[i].Y - Nl.Y * Hw));
+		}
+		SmoothHeights(Wr.Centre, Spec.SigmaZM);
+		GradeProfile(Wr, Spec);
+		Rd.GradeCap = Wr.GradeCap;
+		// each point of the road's plan: the height at its projection onto the way's profile (linear between the dense points; the cut points lie on the polyline exactly)
+		for (FVector3d& P : Rd.Centre)
+		{
+			double BestD = TNumericLimits<double>::Max(), BestZ = P.Z;
+			for (int32 k = 1; k < Wr.Centre.Num(); ++k)
+			{
+				const FVector2d A(Wr.Centre[k - 1].X, Wr.Centre[k - 1].Y), B(Wr.Centre[k].X, Wr.Centre[k].Y), Q(P.X, P.Y);
+				const FVector2d AB = B - A; const double L2 = AB.SizeSquared();
+				const double U = L2 > 1e-12 ? FMath::Clamp(FVector2d::DotProduct(Q - A, AB) / L2, 0.0, 1.0) : 0.0;
+				const double Dd = (Q - (A + AB * U)).SizeSquared();
+				if (Dd < BestD) { BestD = Dd; BestZ = Wr.Centre[k - 1].Z + (Wr.Centre[k].Z - Wr.Centre[k - 1].Z) * U; }
+			}
+			P.Z = BestZ;
+		}
+		return true;
 	};
 	// square mode (SquareM > 0): every drivable way in the square the terrain will cover, cut AT ITS EDGE (R2c: a synthetic node where a segment crosses the boundary, so the
 	// neighbour tile cuts the same way at the same point); else the buffer. The square: tile (i, j) = the anchor + (i, j) x SquareM when the centre is given (the squares of a
@@ -666,6 +742,17 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	// ---- how often each node is used by the roads (a junction, or a way that passes its own node again): those nodes are not rounded
 	TMap<int64, int32> NodeUses;
 	for (const FRun& Rn : Runs) for (int64 Id : Rn.Refs) if (Id < 0 || Osm.FindNode(Id) != INDEX_NONE) NodeUses.FindOrAdd(Id)++;
+	// R2e: the runs that END at a node (a deck / road two-arm joint: the approach's plan is bent onto the deck's axis there)
+	TMap<int64, TArray<int32>> RunEndsAt;
+	for (int32 r = 0; r < Runs.Num(); ++r) if (Runs[r].Refs.Num() >= 2) { RunEndsAt.FindOrAdd(Runs[r].Refs[0]).AddUnique(r); RunEndsAt.FindOrAdd(Runs[r].Refs.Last()).AddUnique(r); }
+	auto PosAny = [&](int64 Id) { if (const FVector2d* Sy = Synth.Find(Id)) return Out.Grid.Forward(Sy->X, Sy->Y); return PosG(Id); };
+	auto IsDeckRun = [&](int32 r)
+	{
+		const FHtsOsmWayRec& Wd = Osm.Ways[Drivable[Runs[r].D]];
+		const FString* Br = Wd.Tags.Find(TEXT("bridge")); const FString* Tu = Wd.Tags.Find(TEXT("tunnel"));
+		if (!Br || *Br == TEXT("no") || (Tu && *Tu != TEXT("no"))) return false;
+		return !HtsBridgeGlue::IsCulvertSpan((PosAny(Runs[r].Refs.Last()) - PosAny(Runs[r].Refs[0])).Size());
+	};
 	// ---- the roads
 	TMap<int32, int32> RoadOfDrivable;
 	for (const FRun& Rn : Runs)
@@ -694,6 +781,33 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		TArray<FVector2d> Plan, Dense; TArray<bool> Fixed;
 		for (int32 k = 0; k < R.OsmGrid.Num(); ++k) { Plan.Add(FVector2d(R.OsmGrid[k].X, R.OsmGrid[k].Y)); Fixed.Add(k == 0 || k + 1 == R.OsmGrid.Num() || NodeUses.FindRef(R.NodeIds[k]) >= 2); }
 		CornerRadii(Plan, Fixed, Spec.PlanToleranceM, R.CornerR);
+		// R2e (producer 31 Oct, the Kosi arch "joins the deck at an angle with a kink"): where this road meets a bridge deck end to end (two runs at the node, the other a deck longer than a
+		// culvert span) at 2-60 deg to the deck's axis, the last stretch of its plan is bent onto the axis (PlanOf): the road meets the deck straight, no junction surface, no overrun. The
+		// blend length keeps the plan within the OSM accuracy (6 m, Haklay 2010): L tan(bend) / 4 <= 6 m, at most 40 m, inside the last mapped segment and half the road; sharper joints keep G14d's pad
+		if (!R.bBridge && !R.bTunnel && Plan.Num() >= 2)
+		{
+			const int32 RunIdx = int32(&Rn - Runs.GetData());
+			double PlanLen = 0.0; for (int32 k = 1; k < Plan.Num(); ++k) PlanLen += (Plan[k] - Plan[k - 1]).Size();
+			for (int32 e = 0; e < 2; ++e)
+			{
+				const int64 Node = e == 0 ? Rn.Refs[0] : Rn.Refs.Last();
+				const TArray<int32>* EndsHere = RunEndsAt.Find(Node);
+				if (!EndsHere || EndsHere->Num() != 2) continue;
+				const int32 Other = (*EndsHere)[0] == RunIdx ? (*EndsHere)[1] : (*EndsHere)[0];
+				if (Other == RunIdx || !IsDeckRun(Other)) continue;
+				const FRun& Dr = Runs[Other];
+				const int64 Far = Dr.Refs[0] == Node ? Dr.Refs.Last() : Dr.Refs[0];
+				const FVector2d AxisIn = (PosAny(Far) - PosAny(Node)).GetSafeNormal();      // into the deck from the shared node
+				const FVector2d Travel = e == 0 ? (Plan[0] - Plan[1]).GetSafeNormal() : (Plan.Last() - Plan[Plan.Num() - 2]).GetSafeNormal();      // the road's direction arriving at the node
+				if (AxisIn.IsNearlyZero() || Travel.IsNearlyZero()) continue;
+				const double Bend = FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(Travel ^ AxisIn), Travel | AxisIn));
+				if (Bend < 2.0 || Bend > 60.0) continue;
+				const double SegLen = e == 0 ? (Plan[1] - Plan[0]).Size() : (Plan.Last() - Plan[Plan.Num() - 2]).Size();
+				const double L = FMath::Min(FMath::Min(40.0, 24.0 / FMath::Tan(FMath::DegreesToRadians(Bend))), FMath::Min(SegLen - 1.0, 0.5 * PlanLen));
+				if (L < 5.0) continue;
+				if (e == 0) { R.EndTangentStart = -AxisIn; R.EndBlendStartM = L; } else { R.EndTangentEnd = AxisIn; R.EndBlendEndM = L; }
+			}
+		}
 		PlanOf(R, Spec.StepM, Dense);
 		for (const FVector2d& P : Dense)
 		{
@@ -718,7 +832,9 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		// G14: a deck the register types as a masonry arch (Spec.LevelDeckWays) or tagged bridge:structure=arch is level by design: level at its higher end, the approaches pinned to it by JoinHeights
 		const FString* BrStructure = W.Tags.Find(TEXT("bridge:structure"));
 		const bool bLevelDeck = R.bBridge && !R.bTunnel && (Spec.LevelDeckWays.Contains(W.Id) || (BrStructure && *BrStructure == TEXT("arch")));
-		if (!R.bBridge && !R.bTunnel) { SmoothHeights(R.Centre, Spec.SigmaZM); GradeProfile(R, Spec); }
+		const bool bEdgeCut = R.NodeIds.Num() >= 2 && (R.NodeIds[0] < 0 || R.NodeIds.Last() < 0);      // R2c: a synthetic node = cut at the square's boundary
+		if (!R.bBridge && !R.bTunnel && bEdgeCut && ApplyWayProfile(W, R)) {}      // R2d: the whole way's graded profile over this stretch
+		else if (!R.bBridge && !R.bTunnel) { SmoothHeights(R.Centre, Spec.SigmaZM); GradeProfile(R, Spec); }
 		else if (bLevelDeck) { DeckProfile(R.Centre, Spec.DeckMaxGrade); R.bLevelDeck = true; }      // G14c: the chord and its cap give the ends; the level pass below sets the height
 		else if (DeckProfile(R.Centre, R.bBridge ? Spec.DeckMaxGrade : 0.0)) ++Out.DecksCapped;
 		// R2c: an end on the square's boundary (a synthetic node) is pinned to the way's DEM heights smoothed along the WHOLE way at that point (EdgeCutHeight: the same number on
@@ -729,9 +845,8 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 			const FVector2d* CutLL = Node < 0 ? Synth.Find(Node) : nullptr;
 			if (!CutLL) continue;
 			FEdgeEnd E; E.Way = W.Id; E.Node = Node; E.Road = Out.Roads.Num() - 1; E.bAtStart = e == 0;
-			E.HeightM = EdgeCutHeight(W, *CutLL);
-			const double Cap = R.bBridge || R.bTunnel ? Spec.DeckMaxGrade : (R.GradeCap > 0.0 ? R.GradeCap : GradeMaxOf(R.Highway, Spec, 0.3, Out.MeanHeightM));
-			E.BlendM = PinEndGrade(R.Centre, E.bAtStart, E.HeightM, Cap);
+			E.HeightM = e == 0 ? R.Centre[0].Z : R.Centre.Last().Z;      // R2d: the way's profile at the cut (a deck or a bore: its own straight profile)
+			E.BlendM = 0.0;
 			E.P = e == 0 ? R.Centre[0] : R.Centre.Last();
 			const FVector3d& Q = e == 0 ? R.Centre[1] : R.Centre[R.Centre.Num() - 2];
 			E.Out = FVector2d(E.P.X - Q.X, E.P.Y - Q.Y).GetSafeNormal();
@@ -774,6 +889,16 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	}
 	// ---- roads that share a node meet at one height there
 	JoinHeights(Out);
+	// R2d: the edge ends after the joins: a junction within the join blend of a cut may have moved the end; back to the way's height, the road graded again from it (the blend is the report)
+	for (FEdgeEnd& E : Out.EdgeEnds)
+	{
+		FRoad& R = Out.Roads[E.Road];
+		if (R.Centre.Num() < 2) continue;
+		const double Cap = R.bBridge || R.bTunnel ? Spec.DeckMaxGrade : (R.GradeCap > 0.0 ? R.GradeCap : GradeMaxOf(R.Highway, Spec, 0.3, Out.MeanHeightM));
+		const double Before = E.bAtStart ? R.Centre[0].Z : R.Centre.Last().Z;
+		E.BlendM = FMath::Abs(Before - E.HeightM) > 1e-9 ? PinEndGrade(R.Centre, E.bAtStart, E.HeightM, Cap) : 0.0;
+		E.P = E.bAtStart ? R.Centre[0] : R.Centre.Last();
+	}
 	// ---- excluded: drivable ways of the snapshot with a node in the buffer that are not roads now (none by design; the list makes a later filter visible)
 	for (int32 d = 0; d < Drivable.Num(); ++d)
 	{

@@ -50,12 +50,15 @@ struct HTSWORLDGENCORE_API FHtsFurnitureOptions
 	double CurveSharpExtendM = 100.0;// ... continued this far (IRC:119-2015 cl. 4.3.7: W-beam 100 m beyond the beginning and end of sharp curves)
 	double MinBarrierM = 0.0;        // > 0: a warranted run shorter than this grows to it at both ends (IRC:119-2015 cl. 4.9: the minimum length of a safety barrier is 50 m)
 	bool bNoGapsOnMain = false;      // class 0-1 roads: a warranted run always gets a barrier (the dice's "none" share goes to the other kinds; the 19:1 maps keep their gaps)
+	TSet<int64> RouteWays;           // R2e (31 Oct): the route's OSM ways (the corridor's bOnRoute roads): their sides are accounted apart (the producer's '% of route sides with parapets')
 	TArray<FHtsFurnitureKeepOut> KeepOut;   // the runs leave a gap over these stretches of their way (the culvert headwalls of the kit); the audit counts the pieces found there
 };
 
 struct HTSWORLDGENCORE_API FHtsFurnitureStats
 {
 	double KmWBeam = 0.0, KmConcrete = 0.0, KmParapet = 0.0, KmGuard = 0.0, KmNone = 0.0, KmBreast = 0.0;
+	double KmRouteSides = 0.0, KmRouteWarranted = 0.0, KmRouteBarrier = 0.0;   // R2e: the route's roads: 2 x their length, their warranted valley runs, the runs that got a barrier
+	int32 PrpPieces = 0; double PrpLenMinM = 0.0, PrpLenMaxM = 0.0, PrpGapMinM = 0.0, PrpGapMaxM = 0.0, PrpHMinM = 0.0, PrpHMaxM = 0.0; int32 PrpStyles = 0;   // R2e: parapet blocks: the full pieces' lengths (a run's tail is shorter), the gaps between pieces, the heights; styles seen as bits (1 plain, 2 whitewash + black base, 4 BRO yellow-black, 8 white-black)
 	int32 EndBarriers = 0;
 	int32 RemovedOnRoad = 0;          // triangles taken out again because they stood on a road surface (the last-resort pass, RemoveOnRoad)
 	int32 InKeepOut = 0;              // valley and hill pieces whose centroid lies inside a keep-out radius after the build (0 is the check)

@@ -58,7 +58,7 @@ namespace
 		const FString A = TEXT("/Game/AsphaltMat/Materials/");
 		FString Fallback;
 		if (Slot == TEXT("NH") || Slot == TEXT("SH") || Slot == TEXT("JUNCTION_NH") || Slot == TEXT("JUNCTION_SH")) Fallback = A + TEXT("MI_AsphaltMat_Inst1");
-		else if (Slot == TEXT("MDR") || Slot == TEXT("ODR") || Slot == TEXT("JUNCTION_MDR") || Slot == TEXT("JUNCTION_ODR")) Fallback = A + TEXT("MI_AsphaltMat_Inst3");
+		else if (Slot == TEXT("MDR") || Slot == TEXT("ODR") || Slot == TEXT("JUNCTION_MDR") || Slot == TEXT("JUNCTION_ODR")) Fallback = A + TEXT("MI_AsphaltMat_Inst2");      // 31 Oct (producer, visual review): Inst3 is the pack's terracotta worn asphalt; every secondary / tertiary road (the state highway half of the route) read as a brown dirt road beside the grey NH
 		else if (Slot == TEXT("VIL") || Slot == TEXT("JUNCTION_VIL")) Fallback = A + TEXT("MI_AsphaltMat_Inst4");
 		else if (Slot == TEXT("TRK") || Slot == TEXT("JUNCTION_TRK")) Fallback = TEXT("/Game/TileableForestRoad/Materials/SM_Forest_Path_Base_Mat");
 		else if (Slot == TEXT("SKIRT") || Slot == TEXT("STRUCT")) Fallback = TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Concrete");

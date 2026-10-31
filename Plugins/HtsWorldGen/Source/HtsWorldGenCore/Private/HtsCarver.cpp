@@ -540,7 +540,7 @@ namespace HtsCarveImpl
 			if (InOptions.bForceSingleThread) PFlags |= EParallelForFlags::ForceSingleThread;
 			SoftenPasses = InOptions.SoftenPasses;
 			DrainM = InOptions.VergeM + InOptions.DrainExtraM;
-			SinkM = InOptions.SinkM; CutSlope = InOptions.CutSlope; FillSlope = InOptions.FillSlope;
+			SinkM = InOptions.SinkM; CutSlope = InOptions.CutSlope; FillSlope = InOptions.FillSlope; CutSlopeRock = InOptions.CutSlopeRock; RockCrossSlope = InOptions.RockCrossSlope;
 			SoftenMaxM = static_cast<float>(InOptions.SoftenMaxM);
 			OpeningClearM = InOptions.OpeningClearM;
 			OpeningEndsM = InOptions.OpeningEndsM;
@@ -572,6 +572,7 @@ namespace HtsCarveImpl
 		float SoftenMaxM = 2.5f;
 		double DrainM = HtsCarveImpl::DrainM;       // the flat verge: wider when the result is filtered (the filter must not reach the road edge)
 		double SinkM = HtsCarveImpl::SinkM, CutSlope = HtsCarveImpl::CutSlope, FillSlope = HtsCarveImpl::FillSlope;      // FHtsCarveOptions: the cross-section
+		double CutSlopeRock = 0.0, RockCrossSlope = 0.6;      // R2e (FHtsCarveOptions): the rock angle where the natural ground rises steeply beyond the band
 		double OpeningClearM = 0.0, OpeningEndsM = 6.0, OpeningInsetM = 1.5, OpeningTaperM = 3.0, OpeningMarginM = 0.5, OpeningBankSlope = 1.0 / 1.5;      // FHtsCarveOptions: the span openings (0 clear = off)
 		bool bOpeningShield = true, bOpeningJoin = true;
 		TArray<uint8> Mask;                           // face softening: 1 = moved by a cut / fill face, 2 = stamped flat (verge, surface, landmark flat), 4 = lake or river bed
@@ -1276,11 +1277,14 @@ namespace HtsCarveImpl
 		const double K = Flat / FMath::Max(D, 1e-6);
 		const double Ex = Px + (X - Px) * K;
 		const double Ey = Py + (Y - Py) * K;
-		const double HEdge = Road - SampleBase(Ex, Ey);                  // > 0: the road is on fill at this side, < 0: in cut
+		const double BaseE = SampleBase(Ex, Ey);
+		const double HEdge = Road - BaseE;                               // > 0: the road is on fill at this side, < 0: in cut
 		const double Out = FMath::Max(D - Flat, 0.0);
-		const double FillT = FMath::Max(HEdge - Out * FillSlope, 0.0);
-		const double CutT = FMath::Max(-HEdge - Out * CutSlope, 0.0);
 		const double Nat = static_cast<double>(BaseP[V]);
+		// R2e: the rock angle where the natural ground rises at least RockCrossSlope per metre from the band edge to this vertex (IRC:SP:48-2023 cl. 1.4.1(b); the cross slope as the geology proxy)
+		const double CutS = (CutSlopeRock > 0.0 && Out > 0.25 && (Nat - BaseE) / Out >= RockCrossSlope) ? CutSlopeRock : CutSlope;
+		const double FillT = FMath::Max(HEdge - Out * FillSlope, 0.0);
+		const double CutT = FMath::Max(-HEdge - Out * CutS, 0.0);
 		double Cur = static_cast<double>(ZP[V]);
 		if (FillT > 0.0 && !bCutOnly) Cur = FMath::Max(Cur, Nat + FillT);             // lower bound
 		if (CutT > 0.0) Cur = FMath::Min(Cur, Nat - CutT);               // upper bound

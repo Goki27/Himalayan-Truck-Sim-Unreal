@@ -93,6 +93,8 @@ namespace HtsCorridor
 		HtsRoadWidth::FRecord Width;
 		TArray<FVector3d> OsmGrid;        // the OSM vertices on the grid, z = DEM
 		TArray<double> CornerR;           // the arc radius at each OSM vertex (0 = kept as mapped: an end, a shared node, a straight); empty = none rounded
+		FVector2d EndTangentStart = FVector2d::ZeroVector, EndTangentEnd = FVector2d::ZeroVector;   // R2e: the plan's tangent at an end that meets a bridge deck end to end (the deck's axis, into the deck): the last EndBlend*M are bent onto it (PlanOf); zero = none
+		double EndBlendStartM = 0.0, EndBlendEndM = 0.0;
 		TArray<FVector3d> Centre;         // processed centreline
 		TArray<double> DemZ;              // DEM height at each processed point (before the height smoothing)
 		TArray<double> DemSlope;          // the DEM's own slope (tan) at each processed point, central differences over +-15 m (the SRTM post spacing): C06's envelope

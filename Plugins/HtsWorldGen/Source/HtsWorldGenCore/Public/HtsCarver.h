@@ -132,6 +132,8 @@ struct HTSWORLDGENCORE_API FHtsCarveOptions
 	double VergeM = 2.2;             // the flat band beyond the shoulder, before the cut / fill faces
 	double CutSlope = 1.0 / 0.8;     // cut face, metres up per metre out
 	double FillSlope = 1.0 / 1.8;    // fill face, metres down per metre out
+	double CutSlopeRock = 0.0;       // R2e: > 0: the cut face in rock (metres up per metre out) where the natural ground beyond the band rises at least RockCrossSlope per metre out (IRC:SP:48-2023 cl. 1.4.1(b): soft rock 1/4:1 to 1/8:1 H:V); 0 = CutSlope everywhere
+	double RockCrossSlope = 0.60;    // ... the natural cross slope that reads as rock (IRC:52-2019 cl. 2.1: steep terrain; a geology proxy, design value)
 	bool bOpeningShield = true;      // the opening is not cut where another road or a junction surface holds the ground (a road 8 m beside a viaduct stays on its ground); false: the opening cuts under everything in its footprint
 };
 

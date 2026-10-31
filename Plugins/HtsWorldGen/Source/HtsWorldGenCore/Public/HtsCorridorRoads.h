@@ -131,7 +131,8 @@ namespace HtsCorridorRoads
 	HTSWORLDGENCORE_API int32 DeckOverruns(const FResult& R, double& OutWorstM, TArray<FString>& OutNames, int32& OutSharp);
 
 	/** Network, a first mesh for the junction ground plans, the carve (with the water of Water when given: river beds and lakes, ToCarveWater), the final mesh on the carved ground, then the checks of FResult. Refuses an empty terrain, no roads, a NaN. */
-	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water = nullptr, const TArray<FHtsFurnitureKeepOut>* FurnitureKeepOut = nullptr);
+	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water = nullptr, const TArray<FHtsFurnitureKeepOut>* FurnitureKeepOut = nullptr, bool bFurniture = true);
+	// bFurniture: the generator's roadside furniture (HtsFurniture). OFF for the corridor since 31 Oct 2026 (head's decision via the visual review desk: env-gap's P2 is the one owner of the valley-side parapet blocks, W2 of the hill-side drain; the road build places no wall or parapet). The corridor command passes false; the generator and its tests keep the default.
 
 	/** The ground-use layer (FGroundUse) from the corridor's roads, the junction surfaces and the carve (BaseZ, CarvedZ: game metres per terrain vertex). Build calls it; public for the tests and tools. */
 	HTSWORLDGENCORE_API void BuildGroundUse(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, const TArray<float>& BaseZ, const TArray<float>& CarvedZ, const TArray<FHtsPadHull>& Pads, const FFrame& F, FGroundUse& Out);

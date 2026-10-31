@@ -358,7 +358,7 @@ void CorridorRoads(FChecks& C, const FString& Work)
 			for (int32 k = 0; k < Roads; ++k) { Fc.Roads.Add(RdRoad(TEXT("trunk"), { 1 + 2 * k, 2 + 2 * k }, { FVector2d(-200, Ys[k]), FVector2d(200, Ys[k]) }, 1000.05 - Fall * Ys[k])); Fc.Roads.Last().Width.FinalM = 7.0; }
 			FTerrain Ft; Hill(Fall, Ft);
 			HtsCorridorRoads::FResult Fr;
-			if (!HtsCorridorRoads::Build(Fc, Ft, Fr, OutErr)) return false;
+			if (!HtsCorridorRoads::Build(Fc, Ft, Fr, OutErr, nullptr, nullptr, true)) return false;      // the generator's furniture on (off in the corridor build)
 			OutValleyKm = Fr.FurnitureStats.KmWBeam + Fr.FurnitureStats.KmConcrete + Fr.FurnitureStats.KmParapet + Fr.FurnitureStats.KmGuard; OutBreastKm = Fr.FurnitureStats.KmBreast; OutOnRoad = Fr.FurnitureOnRoad; OutErr = Fr.FurnitureStats.ToString();
 			// the side of each piece against its nearest road: game y minus the road's game y (-Ys), + = game +y
 			double SumV = 0.0, SumR = 0.0; int32 NV = 0, NR = 0;
@@ -384,6 +384,25 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		C.Check(b2 && Bk > 0.2 && Sr > 0.0 && OnRoad == 0, FString::Printf(TEXT("K28 a 50 degree sidehill: breast walls along the hill side (game +y) of at least one of three trunks (%.2f km, side %.1f), none on the road (%s)"), Bk, Sr, *Fe));
 		const bool b3 = Furn(0.0, 1, Vk, Bk, Sv, Sr, OnRoad, Fe);     // flat
 		C.Check(b3 && Vk < 1e-6 && Bk < 1e-6, FString::Printf(TEXT("K28 break: flat ground gets no barrier and no wall (%.2f / %.2f km)"), Vk, Bk));
+		// K28b (producer 31 Oct, the frames: "one continuous plain-white concrete wall"): on the hill classes the valley barrier is W-beam or parapet BLOCKS, never the continuous concrete
+		// wall; the blocks 2-4 m long with 0.6-1.0 m gaps (IRC:SP:48-2023 cl. 2.7.4: "protective parapets with intermittent gaps"; the sizes from the Kumaon photos: design values), knee high
+		// (0.6 m, the usual parapet size of IRC:52-2019 Table 6.2 note 5), whitewashed with a black base or white-black (the photos), never BRO yellow-black; the route's sides are accounted apart
+		{
+			FCorridor Pc; Pc.Spec.StepM = 5.0;
+			FHtsOsmWayRec W101; W101.Id = 101;
+			for (int32 k = 0; k < 12; ++k) { const double Y = -220.0 + 40.0 * k; Pc.Roads.Add(RdRoad(TEXT("trunk"), { 1 + 2 * k, 2 + 2 * k }, { FVector2d(-200, Y), FVector2d(200, Y) }, 1000.05 - 0.6 * Y)); Pc.Roads.Last().Width.FinalM = 7.0; }
+			Pc.Roads[0].Source = &W101; Pc.Roads[0].bOnRoute = true;
+			FTerrain Pt; Hill(0.6, Pt);
+			HtsCorridorRoads::FResult Pr; FString Pe;
+			const bool bP = HtsCorridorRoads::Build(Pc, Pt, Pr, Pe, nullptr, nullptr, true);
+			const FHtsFurnitureStats& Fs = Pr.FurnitureStats;
+			C.Check(bP && Fs.KmConcrete < 1e-9 && Fs.KmParapet > 0.3 && Fs.PrpPieces >= 40, FString::Printf(TEXT("K28b twelve trunks on a 31 degree sidehill: no continuous concrete wall (%.2f km), parapet blocks on %.2f km (%d full pieces) (%s)"), Fs.KmConcrete, Fs.KmParapet, Fs.PrpPieces, *Pe));
+			C.Check(bP && Fs.PrpPieces > 0 && Fs.PrpLenMinM >= 1.9 && Fs.PrpLenMaxM <= 4.1 && Fs.PrpGapMinM >= 0.55 && Fs.PrpGapMaxM <= 1.05 && Fs.PrpHMinM >= 0.54 && Fs.PrpHMaxM <= 0.66,
+				FString::Printf(TEXT("K28b the blocks are 2-4 m long (%.2f..%.2f), the gaps 0.6-1.0 m (%.2f..%.2f), the height 0.6 m (%.2f..%.2f)"), Fs.PrpLenMinM, Fs.PrpLenMaxM, Fs.PrpGapMinM, Fs.PrpGapMaxM, Fs.PrpHMinM, Fs.PrpHMaxM));
+			C.Check(bP && (Fs.PrpStyles & 4) == 0 && (Fs.PrpStyles & 2) && (Fs.PrpStyles & 8), FString::Printf(TEXT("K28b the paint: whitewash + black base and white-black blocks, never BRO yellow-black (styles seen %d)"), Fs.PrpStyles));
+			C.Check(bP && Fs.KmRouteSides > 0.79 && Fs.KmRouteSides < 0.81 && Fs.KmRouteWarranted > 0.2 && Fs.KmRouteWarranted <= Fs.KmRouteSides + 1e-9 && Fs.KmRouteBarrier <= Fs.KmRouteWarranted + 1e-9,
+				FString::Printf(TEXT("K28b the route (way 101, 400 m): %.3f km of road sides, %.3f km warranted on the valley side, %.3f km with a barrier"), Fs.KmRouteSides, Fs.KmRouteWarranted, Fs.KmRouteBarrier));
+		}
 	}
 	// K29 the ground stays under the road EDGES between stations too (main_look9, the whole square: one trace of 12,074 hit the landscape at the edge of a 3 m road: the carve sinks the band
 	// under the CENTRELINE, the crown puts the edge 2.5 % x hw lower, and the seat only knew the cells that hold a strip vertex, so a cell between two stations was missed)
@@ -589,6 +608,30 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		const bool bHa = bH && Hr.GroundUse.Size > 0 && Hr.GroundUse.Rgba.Num() == 4 * int64(Hr.GroundUse.Size) * Hr.GroundUse.Size;     // (an empty layer must fail the check, not index it)
 		const int32 ACut = bHa ? AAt(0.0, -6.0) : 0, AFill = bHa ? AAt(0.0, 6.0) : 0, AFar = bHa ? AAt(0.0, -60.0) : 1, ARoad = bHa ? AAt(0.0, 0.0) : 1;
 		C.Check(bHa && ACut == 255 && AFill == 255 && AFar == 0 && ARoad == 0, FString::Printf(TEXT("K30 sidehill: the cut face (A %d) and the fill face (A %d) are bare, the far slope (A %d) and the road (A %d) are not; %lld bare texels %s"), ACut, AFill, AFar, ARoad, Hr.GroundUse.BareTexels, *He));
+		// K30b (producer 31 Oct, Kakrighat: "the real road is cut into a steep rock face"): where the natural ground beyond the hill-side band rises at least 0.60 per metre (IRC:52-2019
+		// cl. 2.1 steep terrain: the geology proxy) the cut face stands at the rock angle, 4 m up per metre out (IRC:SP:48-2023 cl. 1.4.1(b): soft rock 1/4:1 to 1/8:1 H:V; hard rock 80-90 deg),
+		// elsewhere at the soil angle; the fill side and the road are not touched by the rule
+		{
+			FCorridor Rc; Rc.Spec.StepM = 5.0;
+			Rc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-200, -0.5), FVector2d(200, -0.5) }, 1000.55)); Rc.Roads.Last().Width.FinalM = 7.0;      // the road at y 0.5 (game), on the hillside: the band edge (3.5 + 1.5 shoulder + 0.6 drain + the carve's extra) at 6.1-7.1 m, so the grid vertex at 8 m is 0.9-1.9 m beyond it, inside the carve's face reach
+			FTerrain Rt; Rt.Verts = 129; Rt.QuadM = 4.0; Rt.X0 = -256.0; Rt.Y0 = 256.0; Rt.ActorZM = 1000.0; Rt.ZScale = 100.0; Rt.R16.SetNumUninitialized(129 * 129);
+			for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) Rt.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 - 1.0 * (Rt.Y0 - r * 4.0) * 12800.0 / Rt.ZScale), 0, 65535));   // z = 1000 - y (grid): a 45 degree sidehill, the hill side grid -y = game +y
+			const HtsCorridorRoads::FFrame Rf = HtsCorridorRoads::MakeFrame(Rt);
+			FHtsRoadNetwork Rn; HtsCorridorRoads::FNetStats Rns; HtsCorridorRoads::ToNetwork(Rc, Rf, Rn, Rns);
+			for (FHtsRoad& Nr : Rn.Roads) Nr.ShoulderM = 1.5;      // as the mesher sets it before the corridor's carve (IRC:52 Table 6.2: the NH shoulder)
+			TArray<float> Base; Base.SetNum(Rt.R16.Num()); for (int32 i2 = 0; i2 < Base.Num(); ++i2) Base[i2] = float(Rf.Geo.U16ToGameZ(Rt.R16[i2]));
+			FHtsCarveInputs Ci; FHtsCarveStats Cs1, Cs2; TArray<float> Soil, Rock;
+			FHtsCarveOptions Co = HtsCorridorRoads::CarveOptions(); Co.CutSlopeRock = 0.0;
+			FHtsCarveOptions Cr = HtsCorridorRoads::CarveOptions(); Cr.CutSlopeRock = 4.0; Cr.RockCrossSlope = 0.60;
+			const bool bCv = FHtsCarver::Carve(Rn, Ci, Base, Soil, Cs1, Rf.Geo, Co) && FHtsCarver::Carve(Rn, Ci, Base, Rock, Cs2, Rf.Geo, Cr) && Soil.Num() == Base.Num() && Rock.Num() == Base.Num();
+			const int32 Ih = 66 * 129 + 64, If = 62 * 129 + 64, Ir = 64 * 129 + 64, Ib = 67 * 129 + 64;      // game (0, +8): the hill side 0.9-1.9 m beyond the band (soil cuts 3-5 m, rock 0-3 m); (0, -8): the fill side; (0, 0): the road; (0, +12): beyond the reach
+			const double Dh = bCv ? Rock[Ih] - Soil[Ih] : 0.0;
+			FString Prof; if (bCv) for (int32 rr = 58; rr <= 72; ++rr) Prof += FString::Printf(TEXT(" %d:%.1f/%.1f"), rr, Soil[rr * 129 + 64], Rock[rr * 129 + 64]);      // rows 58-72 at x 0: soil / rock (diagnosis)
+			HtsCorridorRoads::FResult Rr2; FString Re2; const bool bB2 = HtsCorridorRoads::Build(Rc, Rt, Rr2, Re2);      // the same sidehill through Build (the corridor's options: rock 4.0): the carved rows for comparison
+			if (bB2) { Prof += TEXT(" | Build:"); for (int32 rr = 62; rr <= 68; ++rr) Prof += FString::Printf(TEXT(" %d:%.1f"), rr, Rr2.Carved.HeightM(64, rr)); }
+			C.Check(bCv && Dh >= 1.5 && Rock[Ih] <= Base[Ih] + 1e-3 && Soil[Ih] < Base[Ih] - 1.0 && FMath::Abs(Rock[If] - Soil[If]) < 1e-3 && FMath::Abs(Rock[Ir] - Soil[Ir]) < 1e-3 && FMath::Abs(Rock[Ib] - Soil[Ib]) < 1e-3 && HtsCorridorRoads::CarveOptions().CutSlopeRock >= 4.0,
+				FString::Printf(TEXT("K30b a 45 degree sidehill: 0.9 m beyond the hill-side band the rock cut leaves the ground %.2f m higher than the soil cut (want >= 1.5; soil %.2f, rock %.2f, natural %.2f m), the fill side (%.2f vs %.2f) and the road unchanged; the corridor's rock angle %.1f; rows%s"), Dh, bCv ? Soil[Ih] : 0.0, bCv ? Rock[Ih] : 0.0, bCv ? Base[Ih] : 0.0, bCv ? Soil[If] : 0.0, bCv ? Rock[If] : 0.0, HtsCorridorRoads::CarveOptions().CutSlopeRock, *Prof));
+		}
 		// the files round-trip and a broken pair is refused
 		const FString GuDir = Work / TEXT("ground_use_k30");
 		IFileManager::Get().MakeDirectory(*GuDir, true);
@@ -960,8 +1003,8 @@ void CorridorBridges(FChecks& C, const FString& Work)
 	{
 		const HtsCorridorRoads::FDeckJoint* J2 = nullptr; const HtsCorridorRoads::FDeckJoint* J8 = nullptr;
 		for (const HtsCorridorRoads::FDeckJoint& J : Res.NetStats.DeckJoints) { if (J.DeckWay == 20 && J.RoadWay == 10) J2 = &J; if (J.DeckWay == 70 && J.RoadWay == 60) J8 = &J; }
-		C.Check(Res.NetStats.DeckJoints.Num() == 3 && J2 && J8 && FMath::Abs(J2->BendDeg - 20.0) < 2.0 && !J2->bPad && FMath::Abs(J8->BendDeg - 110.0) < 2.0 && J8->bPad && Res.NetStats.DeckPads == 1,
-			FString::Printf(TEXT("B3 the three deck / road joints are recorded (nodes 2, 8, 9): node 2 at 20 deg (the deck line), node 8 at 110 deg with a pad (got %d joints, %d pads; bends %.0f / %.0f)"), Res.NetStats.DeckJoints.Num(), Res.NetStats.DeckPads, J2 ? J2->BendDeg : -1.0, J8 ? J8->BendDeg : -1.0));
+		C.Check(Res.NetStats.DeckJoints.Num() == 3 && J2 && J8 && J2->BendDeg < 1.0 && !J2->bPad && FMath::Abs(J8->BendDeg - 110.0) < 2.0 && J8->bPad && Res.NetStats.DeckPads == 1,
+			FString::Printf(TEXT("B3 the three deck / road joints are recorded (nodes 2, 8, 9): node 2 straight (R2e: way 10 bent onto the deck axis), node 8 at 110 deg with a pad (got %d joints, %d pads; bends %.1f / %.0f)"), Res.NetStats.DeckJoints.Num(), Res.NetStats.DeckPads, J2 ? J2->BendDeg : -1.0, J8 ? J8->BendDeg : -1.0));
 		const FString Jf = Work / TEXT("deck_joints_test.json"); FString Je, Jt; TSharedPtr<FJsonObject> Jj; const TArray<TSharedPtr<FJsonValue>>* Ja = nullptr;
 		const bool bJ = HtsCorridorRoads::SaveDeckJoints(Res, Jf, Je) && FFileHelper::LoadFileToString(Jt, *Jf) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Jt), Jj) && Jj.IsValid() && Jj->TryGetArrayField(TEXT("joints"), Ja) && Ja->Num() == 3;
 		C.Check(bJ, FString::Printf(TEXT("B3 roads/deck_joints.json holds the three joints and reads back (%s)"), *Je));
@@ -985,6 +1028,52 @@ void CorridorBridges(FChecks& C, const FString& Work)
 	// counted, named with its TRUE bend (G14d: 110, not 70), classed sharp (a corner at the abutment in the data, not a build fault)
 	const FString Ov = Res.DeckOverrunNames.Num() ? Res.DeckOverrunNames[0] : FString();
 	C.Check(Res.DeckOverruns == 0 && Res.DeckOverrunsSharp == 0, FString::Printf(TEXT("B4 no overrun at all: the 20 deg joint cut on the deck line, the 110 deg joint under a deck pad cut on the deck line with its strip cut back (G14e) (got %d, %d sharp, worst %.2f m: %s)"), Res.DeckOverruns, Res.DeckOverrunsSharp, Res.DeckOverrunWorstM, *Ov));
+	// B8 (look20's seam probes, 31 Oct): the ground inside a deck's abutment zone (its first and last 1.5 m, where the carve's span opening has not started) is seated SinkM under the deck
+	// surface like a road's, so the landscape never pokes through the deck at the abutment line (look20: 15-55 cm steps at 8 padded joints were the landscape); the deck's middle keeps its opening
+	{
+		TArray<float> Cz; Cz.SetNum(Res.Carved.R16.Num());
+		for (int32 i2 = 0; i2 < Cz.Num(); ++i2) Cz[i2] = float(F.Geo.U16ToGameZ(Res.Carved.R16[i2]));
+		const FHtsHeightField Gnd(F.Geo, MoveTemp(Cz));
+		const FHtsRoad* Pd = nullptr; for (const FHtsRoad& Rn2 : Res.Net.Roads) if (Rn2.WayId == 20) Pd = &Rn2;
+		double Worst = -1e9, Mid = 0.0; int32 Nchk = 0;
+		if (Pd && Pd->Pts.Num() >= 2)
+		{
+			const FVector3d& A = Pd->Pts[0]; const FVector3d& B = Pd->Pts.Last();
+			const FVector2d Ax = FVector2d(B.X - A.X, B.Y - A.Y).GetSafeNormal();
+			for (double s = 0.3; s <= 1.2; s += 0.3)
+			{
+				for (int32 e = 0; e < 2; ++e)
+				{
+					const FVector2d P = e == 0 ? FVector2d(A.X, A.Y) + Ax * s : FVector2d(B.X, B.Y) - Ax * s;
+					const double Zr = e == 0 ? A.Z + (B.Z - A.Z) * (s / FVector2d::Distance(FVector2d(A.X, A.Y), FVector2d(B.X, B.Y))) : B.Z - (B.Z - A.Z) * (s / FVector2d::Distance(FVector2d(A.X, A.Y), FVector2d(B.X, B.Y)));
+					Worst = FMath::Max(Worst, Gnd.At(P.X, P.Y) - Zr); ++Nchk;
+				}
+			}
+			const FVector2d Mp(0.5 * (A.X + B.X), 0.5 * (A.Y + B.Y)); Mid = Gnd.At(Mp.X, Mp.Y) - 0.5 * (A.Z + B.Z);
+		}
+		C.Check(Pd && Nchk == 8 && Worst <= -HtsCorridorRoads::CarveOptions().SinkM + 0.03 && Mid < -1.0, FString::Printf(TEXT("B8 the ground under the deck 20's first and last 1.2 m sits under the deck surface (highest %.3f m over 8 probes; the seat's sink %.2f m), the middle of the span is opened (%.2f m under)"), Worst, HtsCorridorRoads::CarveOptions().SinkM, Mid));
+	}
+	// B7 (producer 31 Oct, the Kosi arch "joins the deck at an angle with a kink"): the approach meets the deck STRAIGHT: the last stretch of way 10 (20 deg off deck 20's axis at node 2) is
+	// bent onto the deck's axis in the plan (FRoad::EndTangentEnd, PlanOf's cubic blend), the end point and the deck untouched, within the OSM accuracy (6 m, Haklay 2010); the 110 deg joint
+	// (way 60 -> deck 70) is past the limit (60 deg) and keeps its junction surface
+	{
+		const FRoad* R10 = RoadOf(10); const FRoad* R60 = RoadOf(60);
+		const FVector2d Axis = (FVector2d(Deck->Centre.Last().X, Deck->Centre.Last().Y) - FVector2d(Deck->Centre[0].X, Deck->Centre[0].Y)).GetSafeNormal();
+		const int32 Nr = R10 ? R10->Centre.Num() : 0;
+		const FVector2d T10 = Nr >= 2 ? FVector2d(R10->Centre[Nr - 1].X - R10->Centre[Nr - 2].X, R10->Centre[Nr - 1].Y - R10->Centre[Nr - 2].Y).GetSafeNormal() : FVector2d::ZeroVector;
+		const double Bend10 = FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(T10 ^ Axis), T10 | Axis));
+		const double EndOff = Nr ? FVector2d(R10->Centre.Last().X - R10->OsmGrid.Last().X, R10->Centre.Last().Y - R10->OsmGrid.Last().Y).Size() : 1e9;
+		double Dev = 0.0;
+		if (R10 && R10->OsmGrid.Num() >= 2)
+		{
+			const FVector2d A(R10->OsmGrid[R10->OsmGrid.Num() - 2].X, R10->OsmGrid[R10->OsmGrid.Num() - 2].Y), B(R10->OsmGrid.Last().X, R10->OsmGrid.Last().Y);
+			const FVector2d U = (B - A).GetSafeNormal();
+			for (const FVector3d& P : R10->Centre) { const FVector2d Q(P.X - A.X, P.Y - A.Y); Dev = FMath::Max(Dev, FMath::Abs(Q ^ U)); }
+		}
+		C.Check(R10 && Bend10 < 0.5 && EndOff < 1e-6 && Dev <= 6.0 && R10->EndBlendEndM >= 10.0, FString::Printf(TEXT("B7 way 10 meets deck 20 straight: its end tangent %.2f deg off the deck's axis (want < 0.5), the end point %.6f m off node 2, at most %.2f m off the mapped line, blended over %.1f m"), Bend10, EndOff, Dev, R10 ? R10->EndBlendEndM : 0.0));
+		const HtsCorridorRoads::FDeckJoint* J2b = nullptr; for (const HtsCorridorRoads::FDeckJoint& J : Res.NetStats.DeckJoints) if (J.DeckWay == 20 && J.RoadWay == 10) J2b = &J;
+		C.Check(J2b && J2b->BendDeg < 1.0 && !J2b->bPad && R60 && R60->EndBlendEndM == 0.0 && Res.NetStats.DeckPads == 1, FString::Printf(TEXT("B7 the network sees the joint at node 2 at %.2f deg (no pad); the 110 deg joint keeps its pad, no blend on way 60 (%d pads)"), J2b ? J2b->BendDeg : -1.0, Res.NetStats.DeckPads));
+	}
 	// B5 the culvert way is carved and seated like a road: the ground under its centre line sits the carve's sink under the surface, never at or above it
 	TArray<float> Cz; Cz.SetNum(Res.Carved.R16.Num());
 	for (int32 i = 0; i < Cz.Num(); ++i) Cz[i] = float(F.Geo.U16ToGameZ(Res.Carved.R16[i]));

@@ -166,8 +166,8 @@ namespace
 		TArray<FW> W;
 		switch (FMath::Min(Cls, 4))
 		{
-		case 0: W = { { EKind::WBeam, 0.45 }, { EKind::Concrete, 0.22 }, { EKind::Parapet, 0.25 }, { EKind::None, 0.08 } }; break;
-		case 1: W = { { EKind::Parapet, 0.38 }, { EKind::WBeam, 0.27 }, { EKind::Guard, 0.18 }, { EKind::Concrete, 0.07 }, { EKind::None, 0.10 } }; break;
+		case 0: W = { { EKind::WBeam, 0.35 }, { EKind::Parapet, 0.45 }, { EKind::None, 0.20 } }; break;      // R2e (producer 31 Oct): no continuous concrete wall on a hill road; the Kumaon photos show parapet blocks, W-beam on the newer NH stretches, stretches with nothing
+		case 1: W = { { EKind::Parapet, 0.50 }, { EKind::WBeam, 0.22 }, { EKind::Guard, 0.15 }, { EKind::None, 0.13 } }; break;
 		case 2: W = { { EKind::Guard, 0.38 }, { EKind::Parapet, 0.34 }, { EKind::None, 0.28 } }; break;
 		case 3: W = { { EKind::Guard, 0.42 }, { EKind::Parapet, 0.26 }, { EKind::None, 0.32 } }; break;
 		default: W = { { EKind::Guard, 0.30 }, { EKind::Parapet, 0.08 }, { EKind::None, 0.62 } }; break;
@@ -182,7 +182,7 @@ namespace
 		if (Kind == EKind::Parapet || Kind == EKind::Guard)
 		{
 			const double R = Rng.FRand();
-			Style = R < 0.28 ? 0 : R < 0.62 ? 64 : R < 0.84 ? 128 : 192;
+			Style = R < 0.10 ? 0 : R < 0.65 ? 64 : 192;      // R2e: whitewash + black base (the photos' parapets), white-black blocks, a few plain; the BRO yellow-black scheme is the border roads', not Kumaon's
 		}
 	}
 
@@ -282,6 +282,24 @@ namespace
 		}
 	}
 
+	/** R2e: the footing line between two stations S0 < S1 (metres along the road, between samples): the samples strictly inside, the ends interpolated between their neighbours. */
+	void SliceAt(const FSamples& Sm, double S0, double S1, double Side, double Beyond, TArray<FVector3d>& Q, TArray<FVector2d>& T2, TArray<FVector2d>& N2, TArray<double>& S2)
+	{
+		Q.Reset(); T2.Reset(); N2.Reset(); S2.Reset();
+		const int32 N = Sm.Num();
+		if (N < 2 || !(S1 > S0)) return;
+		auto At = [&](double Sv)
+		{
+			int32 i = 1; while (i + 1 < N && Sm.S[i] < Sv) ++i;      // Sm.S[i - 1] <= Sv <= Sm.S[i]
+			const double U = Sm.S[i] > Sm.S[i - 1] ? FMath::Clamp((Sv - Sm.S[i - 1]) / (Sm.S[i] - Sm.S[i - 1]), 0.0, 1.0) : 0.0;
+			const FVector3d A = PointAt(Sm, i - 1, Side, Beyond), B = PointAt(Sm, i, Side, Beyond);
+			Q.Add(A + (B - A) * U); T2.Add((Sm.T[i - 1] + (Sm.T[i] - Sm.T[i - 1]) * U).GetSafeNormal()); N2.Add((Sm.N[i - 1] + (Sm.N[i] - Sm.N[i - 1]) * U).GetSafeNormal() * Side); S2.Add(Sv);
+		};
+		At(S0);
+		for (int32 i = 0; i < N; ++i) if (Sm.S[i] > S0 + 1e-6 && Sm.S[i] < S1 - 1e-6) { Q.Add(PointAt(Sm, i, Side, Beyond)); T2.Add(Sm.T[i]); N2.Add(Sm.N[i] * Side); S2.Add(Sm.S[i]); }
+		At(S1);
+	}
+
 	void BuildValley(const FCtx& X, const FSamples& Sm, int32 I0, int32 I1, double Side, EKind Kind, int32 Style, FRandomStream& Rng)
 	{
 		FHtsMeshCells& Cells = *X.Cells;
@@ -289,7 +307,60 @@ namespace
 		const double StepM = X.Opt->StepM;
 		const int32 Weather = Rng.RandRange(40, 199);
 		TArray<FVector3d> Q; TArray<FVector2d> T2, N2; TArray<double> S2;
-		if (Kind == EKind::Parapet || Kind == EKind::Concrete)
+		if (Kind == EKind::Parapet)
+		{
+			// R2e (producer 31 Oct): masonry parapet BLOCKS with gaps: 2-4 m long, 0.6-1.0 m apart (IRC:SP:48-2023 cl. 2.7.4: "protective parapets with intermittent gaps"; the sizes from the
+			// Kumaon photos: design values), 0.6 m high (the usual parapet size of IRC:52-2019 Table 6.2 note 5), 0.45-0.60 m thick; the dice as before (lean, a missing block's rubble)
+			const double Thick = Rng.FRandRange(0.45, 0.60);
+			const double HBase = Rng.FRandRange(0.57, 0.63);
+			const double SEnd = Sm.S[I1];
+			double S0 = Sm.S[I0];
+			int32 SegI = 0;
+			while (S0 < SEnd - 0.5)
+			{
+				const double Block = Rng.FRandRange(2.0, 4.0), Gap = Rng.FRandRange(0.6, 1.0);
+				const double S1 = FMath::Min(S0 + Block, SEnd);
+				const bool bFull = S1 - S0 >= Block - 1e-9;
+				const bool bMissing = Rng.FRand() < 0.045;
+				SliceAt(Sm, S0, S1, Side, Beyond, Q, T2, N2, S2);
+				const double H = HBase + 0.02 * Rng.GetFraction() * (Rng.FRand() < 0.5 ? -1.0 : 1.0);
+				if (!bMissing && Q.Num() >= 2)
+				{
+					const double Lean = 0.02 * (Rng.FRand() - 0.5) * 2.0;
+					const FColor Col(static_cast<uint8>(Style), static_cast<uint8>(FMath::Clamp(Weather + Rng.RandRange(-25, 24), 0, 255)), static_cast<uint8>(Rng.RandRange(0, 255)), (SegI % 2) ? 255 : 0);
+					TArray<double> Hs, Lns;
+					for (int32 k = 0; k < Q.Num(); ++k) { Hs.Add(H * (1.0 + 0.01 * FMath::Sin(k * 2.3))); Lns.Add(Lean); }
+					FProf Prof = { { -Thick / 2, -0.25 }, { -Thick / 2, 1.0 - 0.08 }, { -Thick / 2 + 0.04, 1.0 }, { Thick / 2 - 0.04, 1.0 }, { Thick / 2, 1.0 - 0.08 }, { Thick / 2, -0.25 } };
+					X.Stats->Triangles += Extrude(Cells, KeyOfPoint(Cells, Q[0]), Q, T2, N2, Prof, HtsSlots::Parapet, Col, &Hs, &Lns, true, true, S2[0]);
+				}
+				else if (bMissing && Q.Num() >= 1)
+				{
+					const int32 Stones = Rng.RandRange(2, 5);
+					for (int32 n = 0; n < Stones; ++n)
+					{
+						const int32 K = Rng.RandRange(0, Q.Num() - 1);
+						const double Off = Rng.FRandRange(0.2, 1.0);
+						FVector3d C = Q[K];
+						C.X += N2[K].X * Off; C.Y += N2[K].Y * Off;
+						X.Stats->Triangles += Box(Cells, KeyOfPoint(Cells, Q[0]), C, T2[K], N2[K], Rng.FRandRange(0.15, 0.3), Rng.FRandRange(0.12, 0.22), Rng.FRandRange(0.12, 0.3), HtsSlots::Rock,
+							FColor(0, 120, static_cast<uint8>(Rng.RandRange(0, 255)), 0), 0.15 * (Rng.FRand() - 0.5) * 2.0, 0.8, 0.1);
+					}
+				}
+				if (bFull)      // the report: the full blocks' lengths, the gaps after them, the heights, the styles seen
+				{
+					FHtsFurnitureStats& St = *X.Stats;
+					if (St.PrpPieces == 0) { St.PrpLenMinM = St.PrpLenMaxM = S1 - S0; St.PrpGapMinM = St.PrpGapMaxM = Gap; St.PrpHMinM = St.PrpHMaxM = H; }
+					St.PrpLenMinM = FMath::Min(St.PrpLenMinM, S1 - S0); St.PrpLenMaxM = FMath::Max(St.PrpLenMaxM, S1 - S0);
+					St.PrpGapMinM = FMath::Min(St.PrpGapMinM, Gap); St.PrpGapMaxM = FMath::Max(St.PrpGapMaxM, Gap);
+					St.PrpHMinM = FMath::Min(St.PrpHMinM, H); St.PrpHMaxM = FMath::Max(St.PrpHMaxM, H);
+					St.PrpStyles |= Style == 0 ? 1 : Style == 64 ? 2 : Style == 128 ? 4 : 8;
+					++St.PrpPieces;
+				}
+				S0 = S1 + Gap;
+				++SegI;
+			}
+		}
+		else if (Kind == EKind::Concrete)
 		{
 			const double Thick = Kind == EKind::Parapet ? Rng.FRandRange(0.42, 0.50) : 0.60;
 			const double HBase = Kind == EKind::Parapet ? Rng.FRandRange(0.78, 0.98) : 0.80;
@@ -477,8 +548,9 @@ namespace
 
 FString FHtsFurnitureStats::ToString() const
 {
-	return FString::Printf(TEXT("furniture: W-beam %.1f km, concrete %.1f km, parapet %.1f km, guard stones %.1f km, nothing %.1f km, breast walls %.1f km; %d road-closed barriers; %d roads, %d triangles, %.1f s; %d pieces inside a keep-out"),
-		KmWBeam, KmConcrete, KmParapet, KmGuard, KmNone, KmBreast, EndBarriers, Roads, Triangles, Seconds, InKeepOut);
+	return FString::Printf(TEXT("furniture: W-beam %.1f km, concrete %.1f km, parapet %.1f km, guard stones %.1f km, nothing %.1f km, breast walls %.1f km; %d road-closed barriers; %d roads, %d triangles, %.1f s; %d pieces inside a keep-out; route: %.2f km of road sides, %.2f km warranted on the valley side (%.0f %%), %.2f km with a barrier (%.0f %% of the sides); parapet blocks %d: %.2f-%.2f m long, gaps %.2f-%.2f m, %.2f-%.2f m high, styles %d"),
+		KmWBeam, KmConcrete, KmParapet, KmGuard, KmNone, KmBreast, EndBarriers, Roads, Triangles, Seconds, InKeepOut,
+		KmRouteSides, KmRouteWarranted, KmRouteSides > 0.0 ? 100.0 * KmRouteWarranted / KmRouteSides : 0.0, KmRouteBarrier, KmRouteSides > 0.0 ? 100.0 * KmRouteBarrier / KmRouteSides : 0.0, PrpPieces, PrpLenMinM, PrpLenMaxM, PrpGapMinM, PrpGapMaxM, PrpHMinM, PrpHMaxM, PrpStyles);
 }
 
 void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const FHtsHeightField& Ground, const FHtsFurnitureOptions& Opt, FHtsMeshCells& Out, FHtsFurnitureStats& Stats)
@@ -561,6 +633,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 		if (!Resample(Strips.Strips[r], Opt.StepM, Sm)) continue;
 		Sm.Shoulder = FMath::Max(R.ShoulderM, 0.0);
 		++Stats.Roads;
+		if (Opt.RouteWays.Num() && Opt.RouteWays.Contains(R.WayId)) Stats.KmRouteSides += 2.0 * (Sm.S.Last() - Sm.S[0]) / 1000.0;      // R2e: the route's road sides
 		{
 			// debugging aid: HTS_DEBUG_FURN=x,y,radius logs the samples of the roads near a spot (where the furniture line lies against the surface edge)
 			static TArray<FString> Dbg;
@@ -716,6 +789,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 				EKind Kind; int32 Style;
 				PickStyle(Rng, R.Cls, MaxDrop, Kind, Style, Opt.bNoGapsOnMain && R.Cls <= 1);
 				const double Len = Sm.S[Run.Value] - Sm.S[Run.Key];
+				if (Opt.RouteWays.Num() && Opt.RouteWays.Contains(R.WayId)) { Stats.KmRouteWarranted += Len / 1000.0; if (Kind != EKind::None) Stats.KmRouteBarrier += Len / 1000.0; }      // R2e: the route's sides
 				switch (Kind)
 				{
 				case EKind::WBeam: Stats.KmWBeam += Len / 1000.0; break;

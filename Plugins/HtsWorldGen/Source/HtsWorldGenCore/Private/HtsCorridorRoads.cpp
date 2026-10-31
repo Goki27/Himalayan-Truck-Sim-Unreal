@@ -42,6 +42,7 @@ namespace
 	 * The carve sets the vertices whose own position is in a road's band; on a 4 m grid a 3 m road can have none, and the bilinear ground at its edge then mixes in the vertex beyond
 	 * it, which a neighbouring road's fill or a hillside holds up (corridor A: 4.75 m over an edge). Lowers only, never raises; bridges and tunnels are left to the carve's spans.
 	 */
+	constexpr double SeatDeckEndsM = 2.5;      // G14j: a deck's abutment zone that is seated like a road: the carve's OpeningInsetM 1.5 m plus one metre
 	void RdsSeat(const FHtsGeoRef& Geo, const FHtsRoadNetwork& Net, const FHtsMeshedStrips& Strips, const TArray<FHtsPadHull>& Hulls, double SinkM, TArray<float>& Z, int64& OutLowered, double& OutMaxM)
 	{
 		const int32 N = Geo.LandscapeVerts;
@@ -63,11 +64,14 @@ namespace
 		for (int32 i = 0; i < Strips.Strips.Num(); ++i)
 		{
 			const FHtsStrip& St = Strips.Strips[i];
-			if (St.Stations() < 2 || !Net.Roads.IsValidIndex(i) || Net.Roads[i].bBridge || Net.Roads[i].bTunnel) continue;
+			if (St.Stations() < 2 || !Net.Roads.IsValidIndex(i) || Net.Roads[i].bTunnel) continue;
+			const bool bDeck = Net.Roads[i].bBridge;      // G14j: a deck is seated only inside its abutment zones (its first and last SeatDeckEndsM: the carve's span opening starts 1.5 m in; look20's probes found the landscape 15-55 cm above the deck there)
+			double Sacc = 0.0, Stot = 0.0; if (bDeck) for (int32 s = 0; s + 1 < St.Stations(); ++s) Stot += RdsLen2(St.Vert(s, 0), St.Vert(s + 1, 0));
 			const int32 Nc = St.Columns();
 			for (int32 s = 0; s + 1 < St.Stations(); ++s)
 			{
 				const FVector3d A0 = St.Vert(s, 0), A1 = St.Vert(s, Nc - 1), B0 = St.Vert(s + 1, 0), B1 = St.Vert(s + 1, Nc - 1);
+				if (bDeck) { const double S0 = Sacc; Sacc += RdsLen2(A0, B0); if (S0 > SeatDeckEndsM && Stot - Sacc > SeatDeckEndsM) continue; }      // outside both abutment zones: the opening
 				const int32 Na = FMath::Max(1, FMath::CeilToInt32(FMath::Max(RdsLen2(A0, B0), RdsLen2(A1, B1)) / Step));
 				const int32 Nl = FMath::Max(1, FMath::CeilToInt32(FMath::Max(RdsLen2(A0, A1), RdsLen2(B0, B1)) / Step));
 				for (int32 a = 0; a <= Na; ++a)
@@ -363,6 +367,8 @@ FHtsCarveOptions HtsCorridorRoads::CarveOptions()
 	                                    // ground, about 63 deg on a 31 deg sidehill. IRC:SP:48-2023 cl. 1.4.1: ordinary soil 1:1 (H:V) to a steeper figure the OCR lost, soft rock 1/4:1 to 1/8:1, hard rock 80-90 deg:
 	                                    // the corridor's faces lie inside that range; one value for soil and rock alike is a design choice (no material map; risk: hard-rock stretches should stand steeper)
 	O.FillSlope = 1.0 / 2.0;            // fill 2H : 1V: "side slopes shall not be steeper than 2H:1V unless soil is retained by suitable soil retaining structures" (IRC:SP:73-2018 cl. 4.2.3.2); was 1:1.5
+	O.CutSlopeRock = 4.0;               // R2e (producer 31 Oct, Kakrighat): the cut face in rock 1/4:1 H:V, 4 m up per metre out (IRC:SP:48-2023 cl. 1.4.1(b): soft rock 1/4:1 to 1/8:1; hard rock 80-90 deg): the gentler end, a design value
+	O.RockCrossSlope = 0.60;            // ... where the natural ground beyond the band rises 0.60 per metre or more (IRC:52-2019 cl. 2.1: steep terrain, read as rock: a geology proxy; no material map on disk: risk, deep soil that steep is cut too steep)
 	return O;
 }
 
@@ -410,7 +416,7 @@ void HtsCorridorRoads::ToCarveWater(const HtsCorridorWater::FResult& W, const FF
 	}
 }
 
-bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water, const TArray<FHtsFurnitureKeepOut>* FurnitureKeepOut)
+bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water, const TArray<FHtsFurnitureKeepOut>* FurnitureKeepOut, bool bFurniture)
 {
 	Out = FResult();
 	if (T.Verts < 2 || T.R16.Num() != int64(T.Verts) * T.Verts || !(T.QuadM > 0.0) || !(T.ZScale > 0.0)) { OutError = TEXT("empty or broken terrain"); return false; }
@@ -460,6 +466,8 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 	{
 		FHtsMeshCells Furniture(Geo);
 		FHtsFurnitureOptions FO = FurnitureOptions();
+		FO.bEnabled = bFurniture;      // 31 Oct: the corridor command passes false (env-gap owns the roadside: P2 parapet blocks on the valley side, W2 drains); the generator keeps its furniture
+		for (const HtsCorridor::FRoad& Rr : C.Roads) if (Rr.bOnRoute && Rr.Source) FO.RouteWays.Add(Rr.Source->Id);      // R2e: the route's sides accounted apart
 		if (FurnitureKeepOut) FO.KeepOut = *FurnitureKeepOut;          // the culvert headwalls: the runs leave a gap there
 		FHtsFurniture::Build(Out.Net, Out.Strips, Ground, FO, Furniture, Out.FurnitureStats);
 		Out.FurnitureInKeepOut = Out.FurnitureStats.InKeepOut;
