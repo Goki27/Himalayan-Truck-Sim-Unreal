@@ -753,6 +753,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
 	// R6 step 4: the bridge actors and their kit-piece instances against the file; a trace on each built deck 5 m from its start must find the road mesh, not a kit piece
 	int32 BridgeActors = 0, BridgesInFile = 0, DeckTraces = 0, KitFirst = 0, DeckOther = 0, BridgeByLabel = 0, IsmActors = 0, KitNoCollision = 0, DeckKitOk = 0, DeckKitOff = 0, DeckRoad = 0; double DeckWorstCm = 0.0; int64 BridgeInstances = 0; FString FirstBridgeFolder; TSet<const UStaticMesh*> KitSeen;
+	int32 DeckSeams = 0, DeckSeamsOver = 0, DeckSeamPads = 0; double DeckSeamWorstCm = 0.0;      // G14e: the seam at every deck / road joint (roads/deck_joints.json): the step between the deck and the road or pad 10 cm each side of the line
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		// look15 (31 Oct 07:43) found 0 bridge actors by folder although the level had saved 74: the label and the component count are counted too, so the next run says where they went
@@ -905,9 +906,44 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 			}
 		}
 	}
-	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"deck_probes\":%d,\"deck_kit_ok\":%d,\"deck_road_ok\":%d,\"deck_off\":%d,\"deck_other\":%d,\"deck_worst_cm\":%.1f,\"kit_meshes\":%d,\"kit_no_collision\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, DeckTraces, DeckKitOk, DeckRoad, DeckKitOff, DeckOther, DeckWorstCm, KitSeen.Num(), KitNoCollision));
+	// G14e: the seam at every deck / road joint (roads/deck_joints.json, game metres): 10 cm into the deck and 10 cm along the road from the node, simple traces, the step between the two
+	// first hits in cm; over 2 cm is a bump a truck feels (head 31 Oct): C20 fails. A joint whose corner got a junction surface (pad: true) is reported as such
+	{
+		const FString JFile = RoadsDir / TEXT("deck_joints.json");
+		FString Jt; TSharedPtr<FJsonObject> Jj; const TArray<TSharedPtr<FJsonValue>>* Ja = nullptr;
+		if (!RoadsDir.IsEmpty() && FPaths::FileExists(JFile) && FFileHelper::LoadFileToString(Jt, *JFile) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Jt), Jj) && Jj.IsValid() && Jj->TryGetArrayField(TEXT("joints"), Ja))
+		{
+			FCollisionQueryParams Qs(SCENE_QUERY_STAT(HtsDeckSeam), false);
+			int32 Logged = 0;
+			for (const TSharedPtr<FJsonValue>& V : *Ja)
+			{
+				const TSharedPtr<FJsonObject> O = V->AsObject(); if (!O.IsValid()) continue;
+				const TArray<TSharedPtr<FJsonValue>>* At = nullptr; const TArray<TSharedPtr<FJsonValue>>* In = nullptr; const TArray<TSharedPtr<FJsonValue>>* Ro = nullptr;
+				if (!O->TryGetArrayField(TEXT("at"), At) || !O->TryGetArrayField(TEXT("into"), In) || !O->TryGetArrayField(TEXT("road_out"), Ro) || At->Num() < 2 || In->Num() < 2 || Ro->Num() < 2) continue;
+				const FVector2d A2((*At)[0]->AsNumber(), (*At)[1]->AsNumber()), I2((*In)[0]->AsNumber(), (*In)[1]->AsNumber()), R2((*Ro)[0]->AsNumber(), (*Ro)[1]->AsNumber());
+				const int64 DeckWay = int64(O->GetNumberField(TEXT("deck_way"))), RoadWay = int64(O->GetNumberField(TEXT("road_way")));
+				const bool bPad = O->HasTypedField<EJson::Boolean>(TEXT("pad")) && O->GetBoolField(TEXT("pad"));
+				const double Bend = O->HasTypedField<EJson::Number>(TEXT("bend_deg")) ? O->GetNumberField(TEXT("bend_deg")) : 0.0;
+				auto HitZ = [&](const FVector2d& P, double& OutZcm, FString& OutWhat) -> bool
+				{
+					FHitResult H;
+					const FVector Top(P.X * 100.0, P.Y * 100.0, 500000.0), Bot(P.X * 100.0, P.Y * 100.0, -500000.0);
+					if (!World->LineTraceSingleByChannel(H, Top, Bot, ECC_Visibility, Qs)) return false;
+					OutZcm = H.ImpactPoint.Z; OutWhat = H.GetActor() ? H.GetActor()->GetActorNameOrLabel() : TEXT("?"); return true;
+				};
+				double Zd = 0.0, Zr = 0.0; FString Wd, Wr;
+				if (!HitZ(A2 + I2 * 0.1, Zd, Wd) || !HitZ(A2 + R2 * 0.1, Zr, Wr)) { if (++Logged <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("deck seam: deck %lld / road %lld: no surface 10 cm from the node"), DeckWay, RoadWay); continue; }
+				const double StepCm = FMath::Abs(Zd - Zr);
+				++DeckSeams; DeckSeamPads += bPad; DeckSeamWorstCm = FMath::Max(DeckSeamWorstCm, StepCm);
+				if (StepCm > 2.0) { ++DeckSeamsOver; if (++Logged <= 30) UE_LOG(LogHtsWorldGen, Log, TEXT("deck seam: deck %lld / road %lld (bend %.0f deg%s): %.1f cm step at the abutment line (%s %.0f cm | %s %.0f cm)"), DeckWay, RoadWay, Bend, bPad ? TEXT(", pad") : TEXT(""), StepCm, *Wd, Zd, *Wr, Zr); }
+				else if (bPad && ++Logged <= 30) UE_LOG(LogHtsWorldGen, Log, TEXT("deck seam: deck %lld / road %lld (bend %.0f deg, pad): %.1f cm, flush"), DeckWay, RoadWay, Bend, StepCm);
+			}
+		}
+	}
+	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"deck_probes\":%d,\"deck_kit_ok\":%d,\"deck_road_ok\":%d,\"deck_off\":%d,\"deck_other\":%d,\"deck_worst_cm\":%.1f,\"kit_meshes\":%d,\"kit_no_collision\":%d,\"deck_seams\":%d,\"deck_seams_over_2cm\":%d,\"deck_seam_worst_cm\":%.1f,\"deck_seam_pads\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, DeckTraces, DeckKitOk, DeckRoad, DeckKitOff, DeckOther, DeckWorstCm, KitSeen.Num(), KitNoCollision, DeckSeams, DeckSeamsOver, DeckSeamWorstCm, DeckSeamPads));
 	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"game_mode\":\"%s\""), *GmName));
 	if (GmName != TEXT("HtsCareerGameMode")) { OutError = FString::Printf(TEXT("game mode: the map's DefaultGameMode is %s, not HtsCareerGameMode (G12): Play on it gives no truck"), *GmName); return false; }
+	if (DeckSeamsOver > 0) { OutError = FString::Printf(TEXT("deck seams (C20): %d of %d deck / road joints step more than 2 cm at the abutment line (worst %.1f cm): a bump a truck feels, not a seam"), DeckSeamsOver, DeckSeams, DeckSeamWorstCm); return false; }
 	if (BridgesInFile > 0 && (BridgeActors != BridgesInFile || DeckKitOk + DeckRoad != DeckTraces)) { OutError = FString::Printf(TEXT("bridges (C20): %d built in the file, %d actors in the map, %d of %d deck probes meet a kit piece or a road cell within 30 cm of the road profile (%d kit, %d road, %d off, %d other; %d of %d kit meshes have no collision): the corridor is not drivable across its bridges"), BridgesInFile, BridgeActors, DeckKitOk + DeckRoad, DeckTraces, DeckKitOk, DeckRoad, DeckKitOff, DeckOther, KitNoCollision, KitSeen.Num()); return false; }
 	if (Roads.IsValid() && NanBounds > 0) { OutError = FString::Printf(TEXT("road meshes: %d of %d have bounds that are not finite or still carry the fast-build flag (the cook would ship them empty or with NaN bounds)"), NanBounds, RoadActors); return false; }
 	if (!GuWhy.IsEmpty() || GuTexels == 0 || GuMismatch > 0 || (Roads.IsValid() && GuPoints == 0) || GuGrassPossible > 0) { OutError = FString::Printf(TEXT("ground use: %s%d of %d texels differ from the file, %d of %d road surface points could grow grass (over VergeBareM %.1f)"), GuWhy.IsEmpty() ? TEXT("") : *(GuWhy + TEXT("; ")), GuMismatch, GuTexels, GuGrassPossible, GuPoints, GuVergeBare); return false; }

@@ -100,6 +100,7 @@ struct HTSWORLDGENCORE_API FHtsJunction
 	TArray<FHtsJunctionArm> Arms;
 	TArray<FHtsJunctionEnd> Ends;       // one per arm, in the same order (may be shorter in old files)
 	bool bDeadEnd = false;              // made by the mesher for a road that ends in the open: one arm, the pad is its turning area (two arms where an open road meets a closed one: the turning area before the barrier)
+	bool bDeckPad = false;              // G14e (corridor): a two-arm joint of a deck and a plain road too sharp for the deck-line rule: a junction surface fills the corner and is cut on the deck line; never a structure joint
 };
 
 class HTSWORLDGENCORE_API FHtsRoadNetwork
