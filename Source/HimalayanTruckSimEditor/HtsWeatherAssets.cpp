@@ -141,17 +141,18 @@ float I = lerp(iceB[i], iceB[j], tt);
 
 float2 q = WP.xy * 0.01;
 float2 ip = floor(q * 0.35); float2 fp = frac(q * 0.35); fp = fp * fp * (3.0 - 2.0 * fp);
-float a0 = frac(sin(dot(ip, float2(127.1, 311.7))) * 43758.5453);
-float b0 = frac(sin(dot(ip + float2(1, 0), float2(127.1, 311.7))) * 43758.5453);
-float c0 = frac(sin(dot(ip + float2(0, 1), float2(127.1, 311.7))) * 43758.5453);
-float d0 = frac(sin(dot(ip + float2(1, 1), float2(127.1, 311.7))) * 43758.5453);
-float n1 = lerp(lerp(a0, b0, fp.x), lerp(c0, d0, fp.x), fp.y);
 float2 ip2 = floor(q * 1.9); float2 fp2 = frac(q * 1.9); fp2 = fp2 * fp2 * (3.0 - 2.0 * fp2);
-float a1 = frac(sin(dot(ip2, float2(269.5, 183.3))) * 43758.5453);
-float b1 = frac(sin(dot(ip2 + float2(1, 0), float2(269.5, 183.3))) * 43758.5453);
-float c1 = frac(sin(dot(ip2 + float2(0, 1), float2(269.5, 183.3))) * 43758.5453);
-float d1 = frac(sin(dot(ip2 + float2(1, 1), float2(269.5, 183.3))) * 43758.5453);
-float n2 = lerp(lerp(a1, b1, fp2.x), lerp(c1, d1, fp2.x), fp2.y);
+// the lattice hash: an integer one on the cell (HtsEnv::PuddleHash), the same bits as the core at every coordinate (31 Oct: the sin hash broke down in float on the GPU)
+float hv[8];
+[unroll] for (int k = 0; k < 8; ++k)
+{
+uint2 hc = (uint2)(int2)((k < 4 ? ip : ip2) + float2(k & 1, (k >> 1) & 1));
+uint hh = hc.x * 0x8da6b343u ^ hc.y * 0xd8163841u ^ (uint)(k / 4 + 1) * 0xcb1ab31fu;
+hh ^= hh >> 16; hh *= 0x7feb352du; hh ^= hh >> 15; hh *= 0x846ca68bu; hh ^= hh >> 16;
+hv[k] = (hh >> 8) * (1.0 / 16777216.0);
+}
+float n1 = lerp(lerp(hv[0], hv[1], fp.x), lerp(hv[2], hv[3], fp.x), fp.y);
+float n2 = lerp(lerp(hv[4], hv[5], fp2.x), lerp(hv[6], hv[7], fp2.x), fp2.y);
 float n = 0.65 * n1 + 0.35 * n2;
 
 float3 base = BaseColor.rgb;
@@ -165,7 +166,7 @@ rough = lerp(rough, min(rough, lerp(0.25, 0.6, g)), saturate(W));
 // puddles: the low spots of a flat road hold water: PuddleMaxAreaShare (0.15) of it when they are full (P 1), where the noise is lowest; the threshold comes
 // from the noise's own distribution (HtsEnv::PuddleThresholdTable), so the area is the share (31 Oct: P * 1.15 covered 80-95 % of the road at P 0.72)
 float flatness = smoothstep(0.90, 0.985, N.z);
-float pt[31] = { 0.0186, 0.1800, 0.2111, 0.2326, 0.2495, 0.2637, 0.2759, 0.2869, 0.2969, 0.3061, 0.3148, 0.3230, 0.3307, 0.3381, 0.3452, 0.3520, 0.3585, 0.3648, 0.3709, 0.3768, 0.3826, 0.3883, 0.3938, 0.3992, 0.4045, 0.4097, 0.4149, 0.4200, 0.4249, 0.4299, 0.4348 };
+float pt[31] = { 0.0140, 0.1808, 0.2120, 0.2333, 0.2501, 0.2642, 0.2765, 0.2876, 0.2976, 0.3069, 0.3156, 0.3237, 0.3314, 0.3387, 0.3457, 0.3524, 0.3590, 0.3653, 0.3714, 0.3774, 0.3832, 0.3889, 0.3944, 0.3998, 0.4051, 0.4103, 0.4155, 0.4205, 0.4254, 0.4303, 0.4351 };
 float ps = saturate(P) * (0.15 / 0.01);
 int pk = min((int)ps, 29);
 float thr = lerp(pt[pk], pt[pk + 1], ps - pk);
