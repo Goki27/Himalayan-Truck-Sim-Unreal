@@ -34,7 +34,7 @@ HTS_TEST(EnvWetLook_ADryRoadIsUnchangedAndAWetRoadIsDarkerAndSmoother)
 HTS_TEST(EnvWetLook_APuddleIsADarkMirror)
 {
 	const WetLook P = WetFilmLook(1.0, 1.0, 0.85);
-	HTS_CHECK_EQ(P.Roughness, PuddleRoughness);
+	HTS_CHECK_NEAR(P.Roughness, PuddleRoughness, 1e-12);
 	HTS_CHECK_NEAR(P.AlbedoScale, 0.62 * PuddleAlbedoScale, 1e-12);
 	const WetLook Half = WetFilmLook(1.0, 0.5, 0.85);         // the edge of a puddle blends
 	HTS_CHECK(Half.Roughness < WetRoughnessFloor && Half.Roughness > PuddleRoughness);
@@ -62,7 +62,10 @@ HTS_TEST(EnvWetLook_TheMaterialFunctionUsesTheSameNumbers)
 	auto Has = [&](const std::string& Text) { return Src.find(Text) != std::string::npos; };
 	HTS_CHECK(Has("base *= lerp(1.0, 0.62, saturate(W));"));
 	HTS_CHECK(Has("float g = saturate(Ground.x);"));
-	HTS_CHECK(Has("rough = lerp(rough, min(rough, lerp(0.25, 0.6, g)), saturate(W));"));
+	HTS_CHECK(Has("rough = lerp(rough, min(rough, lerp(0.35, 0.6, g)), saturate(W));"));
+	HTS_CHECK(Has("float spec = lerp(0.5, 0.25, max(saturate(W), max(pm, im)));"));
+	HTS_CHECK(Has("spec = lerp(spec, 0.5, cover);"));
+	HTS_CHECK(Has("OutSpecular = spec;"));
 	// the puddle area (EnvWetLook_PuddlesCoverTheirShareOfAFlatRoad): the noise, the threshold table, the share and the edge of the core
 	for (const char* Line : { "float2 q = WP.xy * 0.01;", "float2 ip = floor(q * 0.35);", "float2 ip2 = floor(q * 1.9);",
 			 "uint2 hc = (uint2)(int2)((k < 4 ? ip : ip2) + float2(k & 1, (k >> 1) & 1));", "uint hh = hc.x * 0x8da6b343u ^ hc.y * 0xd8163841u ^ (uint)(k / 4 + 1) * 0xcb1ab31fu;",
@@ -87,7 +90,7 @@ HTS_TEST(EnvWetLook_TheMaterialFunctionUsesTheSameNumbers)
 	HTS_CHECK(Has("base *= lerp(1.0, 0.45, pm);"));
 	HTS_CHECK(Has("rough = lerp(rough, 0.03, pm);"));
 	HTS_CHECK_NEAR(1.0 - WetAlbedoDrop, 0.62, 1e-12);
-	HTS_CHECK_EQ(WetRoughnessFloor, 0.25); HTS_CHECK_EQ(PuddleAlbedoScale, 0.45); HTS_CHECK_EQ(PuddleRoughness, 0.03); HTS_CHECK_EQ(GroundWetRoughnessFloor, 0.6);
+	HTS_CHECK_EQ(WetRoughnessFloor, 0.35); HTS_CHECK_NEAR(WaterF0 / 0.08, 0.25, 0.001); HTS_CHECK_NEAR(DryF0 / 0.08, 0.5, 1e-12); HTS_CHECK_EQ(PuddleAlbedoScale, 0.45); HTS_CHECK_EQ(PuddleRoughness, 0.03); HTS_CHECK_EQ(GroundWetRoughnessFloor, 0.6);
 }
 
 HTS_TEST(EnvWetLook_NaturalGroundDarkensButIsNoMirror)
@@ -210,4 +213,37 @@ HTS_TEST(EnvWetLook_ThePuddleHashIsExactAndUniformAtCorridorCoordinates)
 		for (int I = 0; I < 4000; ++I) { const double V = PuddleNoise(X0 + I * 61.7, -X0 + I * 23.3); Lo = std::min(Lo, V); Hi = std::max(Hi, V); Sum += V; }
 		HTS_CHECK_MSG(Hi - Lo > 0.5 && std::fabs(Sum / 4000.0 - 0.5) < 0.05, "noise at " + std::to_string(X0) + ": " + std::to_string(Lo) + " .. " + std::to_string(Hi));
 	}
+}
+
+// 31 Oct (visual review 37 (1), the head's (C)): under one overcast sky at one exposure the wet road rendered 1.7 times the dry one from 33 deg above
+// (1.1 with the mist's airlight taken out), where a wet road is darker but at grazing views. The film is water: F0 = ((n - 1) / (n + 1))^2 = 0.020 for
+// n = 1.33 [P], UE's Specular 0.25 (F0 / 0.08). The film's roughness is fitted to the CIE: the specular factor S1 = r(0,2) / r(0,0) of a wet rough asphalt
+// is more than 12 times the dry one (CIE 2019 session paper PO187 [S2]); the road model (Lambert + GGX as the engine draws it) peaks at 11 times, at a
+// film roughness of 0.35 .. 0.40: WetRoughnessFloor 0.35 (it was 0.25, E).
+HTS_TEST(EnvWetLook_AWetRoadReflectsAsWaterDoes)
+{
+	HTS_CHECK_NEAR(WaterF0, std::pow((1.33 - 1.0) / (1.33 + 1.0), 2.0), 1e-4);
+	const double S1Dry = RoadS1(0.11, 0.78, DryF0);
+	HTS_CHECK_MSG(S1Dry > 0.58 && S1Dry < 1.11, "dry asphalt S1 " + std::to_string(S1Dry) + " (CIE R2 0.58, R3 1.11)");
+	const double WetAlb = 0.11 * (1.0 - WetAlbedoDrop);
+	const double S1Wet = RoadS1(WetAlb, WetRoughnessFloor, WaterF0);
+	HTS_CHECK_MSG(S1Wet / S1Dry > 10.5, "wet / dry S1 " + std::to_string(S1Wet / S1Dry) + " (CIE: more than 12)");
+	HTS_CHECK(RoadS1(WetAlb, 0.25, WaterF0) < S1Wet && RoadS1(WetAlb, 0.5, WaterF0) < S1Wet);   // near the model's peak
+	// under the CIE standard overcast sky: darker than dry from 33 deg above (the diffuse loss outweighs the water's reflection), lighter near grazing
+	const double Dry33 = RoadOvercast(0.11, 0.78, DryF0, 33.0), Wet33 = RoadOvercast(WetAlb, WetRoughnessFloor, WaterF0, 33.0);
+	HTS_CHECK_MSG(Wet33 / Dry33 > 0.6 && Wet33 / Dry33 < 0.85, "wet / dry at 33 deg " + std::to_string(Wet33 / Dry33));
+	HTS_CHECK(RoadOvercast(WetAlb, WetRoughnessFloor, WaterF0, 5.0) > RoadOvercast(0.11, 0.78, DryF0, 5.0));
+	HTS_CHECK(RoadOvercast(WetAlb, 0.25, DryF0, 33.0) > Wet33);   // the old film (F0 0.04, roughness 0.25) was lighter
+	HTS_CHECK_NEAR(Dry33, 0.11 * 7.0 / 9.0 + 0.02, 0.01);          // Lambert's (7/9) albedo Lz plus a little gloss
+	// the look carries the reflection: dry asphalt F0 0.04, a film or a puddle water's 0.02, between them by the wetness
+	HTS_CHECK_NEAR(WetFilmLook(0.0, 0.0, 0.85).F0, DryF0, 1e-12);
+	HTS_CHECK_NEAR(WetFilmLook(1.0, 0.0, 0.85).F0, WaterF0, 1e-12);
+	HTS_CHECK_NEAR(WetFilmLook(0.0, 1.0, 0.85).F0, WaterF0, 1e-12);
+	const double Half = WetFilmLook(0.5, 0.0, 0.85).F0;
+	HTS_CHECK(Half < DryF0 && Half > WaterF0);
+	HTS_CHECK_NEAR(WetFilmLook(1.0, 1.0, 0.85, 1.0).F0, WaterF0, 1e-12);   // wet grass and soil: a water film too
+	// break: odd inputs stay finite
+	const double Nan = std::numeric_limits<double>::quiet_NaN();
+	HTS_CHECK(std::isfinite(RoadS1(Nan, 0.5, 0.04)) && std::isfinite(RoadOvercast(0.1, Nan, 0.04, 33.0)) && std::isfinite(RoadOvercast(0.1, 0.5, 0.04, Nan)));
+	HTS_CHECK(RoadBrdf(0.1, 0.5, 0.04, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0) == 0.0);   // light from under the road: nothing
 }

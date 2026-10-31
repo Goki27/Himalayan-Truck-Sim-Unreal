@@ -137,7 +137,7 @@ return col;
 
 	// ---- the surface material function ----------------------------------------------------------------------------------------------------------
 	// Inputs: BaseColor, Roughness, WP (absolute world position, cm), N (vertex normal), the collection's vectors by altitude band (8 bands of 500 m: Wet, Puddle, Snow depth in m, Ice) and AltScale.
-	// Returns the new base colour and writes the new roughness to the additional output OutRoughness. The wet film darkens and smooths, a puddle is a dark mirror with a noisy edge, snow covers up-facing ground by its depth, ice is smooth and cold.
+	// Returns the new base colour and writes the new roughness and specular to the additional outputs OutRoughness and OutSpecular (water's F0 where wet). The wet film darkens and smooths, a puddle is a dark mirror with a noisy edge, snow covers up-facing ground by its depth, ice is smooth and cold.
 	const TCHAR* const SurfaceCode = TEXT(R"HLSL(
 float alt = clamp(WP.z * 0.01 * AltScale.x, 0.0, 3499.0);
 float x = alt / 500.0;
@@ -176,7 +176,7 @@ float g = saturate(Ground.x);
 
 // wet film
 base *= lerp(1.0, 0.62, saturate(W));
-rough = lerp(rough, min(rough, lerp(0.25, 0.6, g)), saturate(W));
+rough = lerp(rough, min(rough, lerp(0.35, 0.6, g)), saturate(W));
 // puddles: the low spots of a flat road hold water: PuddleMaxAreaShare (0.15) of it when they are full (P 1), where the noise is lowest; the threshold comes
 // from the noise's own distribution (HtsEnv::PuddleThresholdTable), so the area is the share (31 Oct: P * 1.15 covered 80-95 % of the road at P 0.72)
 float flatness = smoothstep(0.90, 0.985, N.z);
@@ -197,6 +197,10 @@ float cover = saturate((S * 40.0 - (1.0 - n) * 0.8)) * up;
 cover = saturate(cover * 1.4);
 base = lerp(base, float3(0.86, 0.88, 0.92), cover);
 rough = lerp(rough, 0.78, cover);
+// the water's own reflection: F0 0.02 (n 1.33; HtsEnv::WaterF0), UE's Specular 0.25, where a film, a puddle or ice covers the surface; dry ground and snow 0.5 (F0 0.04)
+float spec = lerp(0.5, 0.25, max(saturate(W), max(pm, im)));
+spec = lerp(spec, 0.5, cover);
+OutSpecular = spec;
 OutRoughness = saturate(rough);
 return base;
 )HLSL");
@@ -363,6 +367,10 @@ return base;
 			Rough.OutputName = TEXT("OutRoughness");
 			Rough.OutputType = CMOT_Float1;
 			Code->AdditionalOutputs.Add(Rough);
+			FCustomOutput Spec;
+			Spec.OutputName = TEXT("OutSpecular");
+			Spec.OutputType = CMOT_Float1;
+			Code->AdditionalOutputs.Add(Spec);
 			Code->RebuildOutputs();   // the node must know its additional output before anything connects to it
 		}
 		Code->Code = SurfaceCode;
@@ -383,9 +391,14 @@ return base;
 		RoughOut->OutputName = TEXT("Roughness");
 		RoughOut->SortPriority = 1;
 		RoughOut->Id = FGuid(0x48545300u, 0x57535246u, 0x4F555400u, 2u);
+		UMaterialExpressionFunctionOutput* SpecOut = MakeIn<UMaterialExpressionFunctionOutput>(F, 0, 320);
+		SpecOut->OutputName = TEXT("Specular");
+		SpecOut->SortPriority = 2;
+		SpecOut->Id = FGuid(0x48545300u, 0x57535246u, 0x4F555400u, 3u);
 		// the custom node returns the colour and writes the roughness to its additional output
 		BaseOut->A.Connect(0, Code);     // the returned colour
 		RoughOut->A.Connect(1, Code);    // the additional output of the custom node: the roughness
+		SpecOut->A.Connect(2, Code);     // its second: the specular (water F0 where wet, HtsEnv::WaterF0)
 		UMaterialEditingLibrary::UpdateMaterialFunction(F, nullptr);
 	}
 }
@@ -543,6 +556,15 @@ namespace
 			}
 		return false;
 	}
+	// water's F0 where wet (the function's Specular output, 31 Oct): fed only into an empty Specular pin; a material with its own Specular keeps it
+	bool HtsWxFeedSpecular(UMaterial* M, UMaterialExpressionMaterialFunctionCall* Call)
+	{
+		if (!M || !Call || UMaterialEditingLibrary::GetMaterialPropertyInputNode(M, MP_Specular)) return false;
+		Call->UpdateFromFunctionResource();   // a call made before the function had its Specular output
+		bool bHasOutput = false;
+		for (const FFunctionExpressionOutput& O : Call->FunctionOutputs) bHasOutput |= O.ExpressionOutput && O.ExpressionOutput->OutputName == TEXT("Specular");
+		return bHasOutput && UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("Specular"), MP_Specular);
+	}
 	UMaterialExpressionMaterialFunctionCall* HtsWxWeatherCallOf(UMaterial* M)
 	{
 		for (const TObjectPtr<UMaterialExpression>& E : M->GetExpressions())
@@ -564,9 +586,11 @@ FString UHtsWeatherAssets::HookWeatherSurface(UMaterial* M, bool bSave, bool bVe
 	if (IsWeatherSurfaceHooked(M))
 	{
 		if (!IsWeatherSurfaceConnected(M)) return Name + TEXT(": BROKEN hook: the function call's colour or roughness input is not connected (the function was rebuilt under it with other ids?): restore the unhooked material (git checkout of its uasset from before the hook) and hook it again");
-		if (!bGround || !HtsWxFeedGround(M, HtsWxWeatherCallOf(M))) return Name + TEXT(": already hooked, left alone");
+		const bool bFedGround = bGround && HtsWxFeedGround(M, HtsWxWeatherCallOf(M));
+		const bool bFedSpec = HtsWxFeedSpecular(M, HtsWxWeatherCallOf(M));
+		if (!bFedGround && !bFedSpec) return Name + TEXT(": already hooked, left alone");
 		HtsWxRecompile(M);
-		FString Report = Name + TEXT(": already hooked; Ground fed (natural ground: no puddles)\n");
+		FString Report = Name + TEXT(": already hooked;") + (bFedGround ? TEXT(" Ground fed (natural ground: no puddles);") : TEXT("")) + (bFedSpec ? TEXT(" Specular fed (water F0 where wet)") : TEXT("")) + TEXT("\n");
 		if (bVerify)
 		{
 			if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
@@ -608,8 +632,9 @@ FString UHtsWeatherAssets::HookWeatherSurface(UMaterial* M, bool bSave, bool bVe
 		return Name + TEXT(": not hooked: a connection was refused, the material is as it was");
 	}
 	const bool bGroundFed = bGround && HtsWxFeedGround(M, Call);
+	const bool bSpecFed = HtsWxFeedSpecular(M, Call);
 	HtsWxRecompile(M);
-	FString Report = Name + TEXT(": hooked") + Note + (bGroundFed ? TEXT(" (ground: Ground fed)") : TEXT("")) + TEXT("\n");
+	FString Report = Name + TEXT(": hooked") + Note + (bGroundFed ? TEXT(" (ground: Ground fed)") : TEXT("")) + (bSpecFed ? TEXT(" (Specular fed)") : TEXT(" (its own Specular kept)")) + TEXT("\n");
 	if (bVerify)
 	{
 		if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();

@@ -467,6 +467,8 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 	TestTrue(*(TEXT("report says hooked: ") + R), R.Contains(TEXT("hooked")) && !R.Contains(TEXT("already")) && CompiledClean(R));
 	UMaterialExpressionMaterialFunctionCall* CB = CallOf(A, MP_BaseColor);
 	UMaterialExpressionMaterialFunctionCall* CR = CallOf(A, MP_Roughness);
+	// 31 Oct (head's (C)): the empty Specular pin is fed water's F0 where wet (the function's Specular output, HtsEnv::WaterF0)
+	TestTrue(*(TEXT("the Specular pin comes from the same call: ") + R), CallOf(A, MP_Specular) != nullptr && CallOf(A, MP_Specular) == CB && R.Contains(TEXT("Specular fed")));
 	if (TestNotNull(TEXT("base colour now comes from a function call"), CB) && TestNotNull(TEXT("roughness now comes from a function call"), CR))
 	{
 		TestTrue(TEXT("both outputs of ONE call"), CB == CR);

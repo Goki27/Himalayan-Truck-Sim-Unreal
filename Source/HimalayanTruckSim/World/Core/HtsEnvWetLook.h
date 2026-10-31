@@ -16,7 +16,11 @@
 namespace HtsEnv
 {
 	constexpr double WetAlbedoDrop = 0.38;        // D: the albedo of a fully wet road is 0.62 of the dry one
-	constexpr double WetRoughnessFloor = 0.25;    // E: GGX roughness a damp film gives a rough road
+	// the film's GGX roughness, fitted (31 Oct) to the CIE: a wet rough asphalt's specular factor S1 is more than 12 times the dry one (CIE 2019 PO187 [S2]);
+	// RoadS1 of this model peaks at 11 times for 0.35 .. 0.40 (EnvWetLook_AWetRoadReflectsAsWaterDoes). Was 0.25 (E).
+	constexpr double WetRoughnessFloor = 0.35;
+	constexpr double WaterF0 = 0.02;              // P: Fresnel at normal incidence of water, ((n - 1) / (n + 1))^2, n = 1.33; UE's Specular 0.25 (F0 / 0.08)
+	constexpr double DryF0 = 0.04;                // UE's default dielectric, Specular 0.5
 	constexpr double PuddleRoughness = 0.03;      // E: still water
 	constexpr double PuddleAlbedoScale = 0.45;    // D: a puddle is a dark mirror, on top of the wet film
 	// D (31 Oct): natural ground (the landscape: grass canopy, soil clods) keeps its macro-roughness under a film: a faint sheen, never a mirror; and it
@@ -29,6 +33,7 @@ namespace HtsEnv
 	{
 		double AlbedoScale = 1.0;   // times the dry base colour
 		double Roughness = 0.85;    // GGX roughness
+		double F0 = DryF0;          // the reflectance at normal incidence (the shader's Specular is F0 / 0.08): water's where a film or a puddle covers it
 	};
 
 	namespace WetLookDetail
@@ -48,7 +53,56 @@ namespace HtsEnv
 		L.Roughness = Dry + (std::min(Dry, WetRoughnessFloor + (GroundWetRoughnessFloor - WetRoughnessFloor) * G) - Dry) * W;
 		L.AlbedoScale *= 1.0 + (PuddleAlbedoScale - 1.0) * P;
 		L.Roughness += (PuddleRoughness - L.Roughness) * P;   // the shader lerps toward it
+		L.F0 = DryF0 + (WaterF0 - DryF0) * std::max(W, P);
 		return L;
+	}
+
+	/** The road's BRDF (1/sr) as the engine draws it: Lambert (Albedo / pi) + GGX (alpha = Roughness^2) with UE's Smith joint approximation and Schlick's
+	 *  Fresnel; L toward the light, V toward the eye (unit vectors), the surface normal +z. Light or eye under the surface: 0. */
+	inline double RoadBrdf(double Albedo, double Roughness, double F0, double Lx, double Ly, double Lz, double Vx, double Vy, double Vz)
+	{
+		if (!(Lz > 0.0) || !(Vz > 0.0)) return 0.0;
+		const double A = std::isfinite(Albedo) ? std::max(0.0, Albedo) : 0.0, R = std::isfinite(Roughness) ? std::min(1.0, std::max(0.02, Roughness)) : 0.85;
+		const double F = std::isfinite(F0) ? std::min(1.0, std::max(0.0, F0)) : DryF0;
+		double Hx = Lx + Vx, Hy = Ly + Vy, Hz = Lz + Vz;
+		const double Hl = std::sqrt(Hx * Hx + Hy * Hy + Hz * Hz);
+		if (!(Hl > 0.0)) return A / 3.14159265358979;
+		Hx /= Hl; Hy /= Hl; Hz /= Hl;
+		const double VoH = Vx * Hx + Vy * Hy + Vz * Hz, a = R * R, a2 = a * a, d = Hz * Hz * (a2 - 1.0) + 1.0;
+		const double D = a2 / (3.14159265358979 * d * d);
+		const double Vis = 0.5 / (Lz * (Vz * (1.0 - a) + a) + Vz * (Lz * (1.0 - a) + a));
+		const double Fr = F + (1.0 - F) * std::pow(std::max(0.0, 1.0 - VoH), 5.0);
+		return A / 3.14159265358979 + D * Vis * Fr;
+	}
+
+	/** The CIE specular factor S1 = r(0, 2) / r(0, 0) of that road: the observer 1 deg above the road, the light overhead and, in the plane of observation
+	 *  beyond the point, at tan(gamma) = 2; r = BRDF x cos^3(gamma) (CIE 30-2 / 66: dry R1 0.25, R2 0.58, R3 1.11, R4 1.55 [S2]). */
+	inline double RoadS1(double Albedo, double Roughness, double F0)
+	{
+		const double El = 1.0 * 3.14159265358979 / 180.0, Vx = -std::cos(El), Vz = std::sin(El), G = std::atan(2.0);
+		const double R0 = RoadBrdf(Albedo, Roughness, F0, 0.0, 0.0, 1.0, Vx, 0.0, Vz);
+		const double R2 = RoadBrdf(Albedo, Roughness, F0, std::sin(G), 0.0, std::cos(G), Vx, 0.0, Vz) * std::pow(std::cos(G), 3.0);
+		return R0 > 0.0 ? R2 / R0 : 0.0;
+	}
+
+	/** The road's luminance (in units of the zenith's Lz) under the CIE standard overcast sky, L(a) = Lz (1 + 2 sin a) / 3 (Moon and Spencer 1942; CIE S 011),
+	 *  seen from ViewElevDeg above the road. */
+	inline double RoadOvercast(double Albedo, double Roughness, double F0, double ViewElevDeg)
+	{
+		if (!std::isfinite(ViewElevDeg)) return 0.0;
+		const double Pi = 3.14159265358979, El = std::min(89.0, std::max(0.1, ViewElevDeg)) * Pi / 180.0, Vx = -std::cos(El), Vz = std::sin(El);
+		const int NT = 180, NP = 360;
+		double Sum = 0.0;
+		for (int I = 0; I < NT; ++I)
+		{
+			const double Th = (I + 0.5) * (Pi / 2.0) / NT, St = std::sin(Th), Ct = std::cos(Th), Sky = (1.0 + 2.0 * Ct) / 3.0;
+			for (int J = 0; J < NP; ++J)
+			{
+				const double Ph = (J + 0.5) * 2.0 * Pi / NP;
+				Sum += RoadBrdf(Albedo, Roughness, F0, St * std::cos(Ph), St * std::sin(Ph), Ct, Vx, 0.0, Vz) * Sky * Ct * St;
+			}
+		}
+		return Sum * ((Pi / 2.0) / NT) * (2.0 * Pi / NP);
 	}
 
 	// Where the puddles are (31 Oct, visual review sheet 14: the mask P x 1.15 against the noise covered 80-95 % of a flat road at P 0.72, a silvery road).
