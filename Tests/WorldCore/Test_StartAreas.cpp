@@ -158,6 +158,18 @@ HTS_TEST(StartAreas_LieOnTheRealRoads)
 	for (const StartArea& A : L.World.Areas)
 	{
 		const std::string Who = "start area " + A.Id + ": ";
+		// R1d (31 Oct 2026): an area of another network (the 1:1 corridor's ar_square) is not on this network's roads: its own file when there is one, else its own test
+		// (StartAreas_CorridorSpotLiesOnACorridorRoad reads the corridor's corridor.json; the corridor has no net_prepared.json)
+		if (A.Network != L.World.Areas[0].Network)
+		{
+			std::string OwnText, OwnError;
+			if (!ReadWholeFile(ProjectFile("../scratch/uk_out/" + A.Network + "/net_prepared.json"), OwnText)) { std::printf("    (%s: its network %s has no road file here, checked by its own test)\n", A.Id.c_str(), A.Network.c_str()); continue; }
+			RoadNet Own;
+			HTS_REQUIRE(Own.Load(OwnText, OwnError));
+			const OnRoad Ro = Own.Nearest(A.X, A.Y, 8.0);
+			HTS_CHECK_MSG(Ro.Road >= 0, Who + "no road of its own network within 8 m of its spot");
+			continue;
+		}
 		const bool bSameRun = Given.empty() || Given.find("/" + A.Network + "/") != std::string::npos || Given.find("\\" + A.Network + "\\") != std::string::npos;   // another run may number its roads again
 		const OnRoad R = Net.Nearest(A.X, A.Y, 8.0);
 		HTS_CHECK_MSG(R.Road >= 0, Who + "no road within 8 m of its spot");
