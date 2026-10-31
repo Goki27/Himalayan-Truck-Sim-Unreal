@@ -34,6 +34,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "World/Core/HtsEnvCollection.h"
 #include "World/HtsSkyWeatherActor.h"
 #include "World/HtsWorldStateSubsystem.h"
 
@@ -577,6 +578,36 @@ bool FHtsWeatherAssetsInProject::RunTest(const FString& Parameters)
 	const TCHAR* Assets[] = { TEXT("/Game/HimalayanTruckSim/Materials/Weather/MPC_HTS_Weather.MPC_HTS_Weather"), TEXT("/Game/HimalayanTruckSim/Materials/Weather/M_HTS_PP_Weather.M_HTS_PP_Weather"), TEXT("/Game/HimalayanTruckSim/Materials/Weather/MF_HTS_WeatherSurface.MF_HTS_WeatherSurface") };
 	for (const TCHAR* Path : Assets)
 		TestNotNull(*FString::Printf(TEXT("%s exists: run hts.wx.buildassets in the editor and commit Content/HimalayanTruckSim/Materials/Weather"), Path), StaticLoadObject(UObject::StaticClass(), nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+	return true;
+}
+
+// REGRESSION of 31 Oct (env-gap's editor frames of the corridor: road, ground and parapets white with a noise mask): an editor world has no sky actor, so materials see the collection's SAVED defaults. They must be the
+// clear day the actor writes for the ClearNoon preset (HtsEnv::ClearDayCollectionDefaults; the core's own test is Tests/WorldCore/Test_EnvCollection.cpp). This test reads the asset as the project holds it (it does not
+// build it first): red until hts.wx.buildassets has set the defaults and the asset is committed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsWeatherCollectionDefaults, "Hts.Weather.CollectionDefaultsAreTheClearDay", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsWeatherCollectionDefaults::RunTest(const FString& Parameters)
+{
+	const UMaterialParameterCollection* Mpc = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/HimalayanTruckSim/Materials/Weather/MPC_HTS_Weather.MPC_HTS_Weather"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!TestNotNull(TEXT("MPC_HTS_Weather exists: run hts.wx.buildassets in the editor and commit Content/HimalayanTruckSim/Materials/Weather"), Mpc)) return false;
+	const HtsEnv::CollectionValues D = HtsEnv::ClearDayCollectionDefaults();
+	for (const HtsEnv::CollectionScalar& X : D.Scalars)
+	{
+		bool bFound = false;
+		const float Saved = Mpc->GetScalarParameterDefaultValue(FName(X.Name), bFound);
+		if (TestTrue(*FString::Printf(TEXT("the collection has %s"), ANSI_TO_TCHAR(X.Name)), bFound))
+			TestTrue(*FString::Printf(TEXT("%s: saved %.4f, the clear day %.4f"), ANSI_TO_TCHAR(X.Name), Saved, X.Value), FMath::Abs(Saved - X.Value) <= 1e-3 * FMath::Max(1.0, FMath::Abs(X.Value)));
+	}
+	for (const HtsEnv::CollectionVector& X : D.Vectors)
+	{
+		bool bFound = false;
+		const FLinearColor Saved = Mpc->GetVectorParameterDefaultValue(FName(X.Name), bFound);
+		if (!TestTrue(*FString::Printf(TEXT("the collection has %s"), ANSI_TO_TCHAR(X.Name)), bFound)) continue;
+		const double S[4] = { Saved.R, Saved.G, Saved.B, Saved.A };
+		for (int32 K = 0; K < 4; ++K)
+			TestTrue(*FString::Printf(TEXT("%s[%d]: saved %.4f, the clear day %.4f"), ANSI_TO_TCHAR(X.Name), K, S[K], X.V[K]), FMath::Abs(S[K] - X.V[K]) <= 1e-3 * FMath::Max(1.0, FMath::Abs(X.V[K])));
+	}
+	bool bPp = false;
+	TestTrue(TEXT("PpDebug saved off"), Mpc->GetScalarParameterDefaultValue(FName(TEXT("PpDebug")), bPp) == 0.f && bPp);
 	return true;
 }
 

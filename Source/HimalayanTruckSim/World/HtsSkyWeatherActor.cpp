@@ -18,6 +18,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "World/Core/HtsEnvCollection.h"
 #include "World/HtsWorldStateSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHtsSky, Log, All);
@@ -457,53 +458,14 @@ void AHtsSkyWeatherActor::WriteCollection(const HtsEnv::World& W, const HtsEnv::
 	if (!Mpc || !World) return;
 	UMaterialParameterCollectionInstance* I = World->GetParameterCollectionInstance(Mpc);
 	if (!I) return;
-	auto S = [&](const TCHAR* Name, double V) { I->SetScalarParameterValue(FName(Name), static_cast<float>(V)); };
-	auto V4 = [&](const TCHAR* Name, double A, double B, double C, double D) { I->SetVectorParameterValue(FName(Name), FLinearColor(static_cast<float>(A), static_cast<float>(B), static_cast<float>(C), static_cast<float>(D))); };
-
-	S(TEXT("Wetness"), L.Wetness);
-	S(TEXT("Puddle"), L.Puddle);
-	S(TEXT("SnowCover"), L.SnowCover01);
-	S(TEXT("Ice"), L.Ice01);
-	S(TEXT("Rain01"), L.Rain01);
-	S(TEXT("Snow01"), L.Snow01);
-	S(TEXT("Darkness"), L.Darkness01);
-	S(TEXT("StarVisibility"), L.StarVisibility01);
 #if !UE_BUILD_SHIPPING
-	S(TEXT("PpDebug"), FMath::Clamp(FMath::RoundToDouble(FMath::IsFinite(DebugPpMode) ? DebugPpMode : 0.0), 0.0, 3.0));
+	I->SetScalarParameterValue(FName(TEXT("PpDebug")), static_cast<float>(FMath::Clamp(FMath::RoundToDouble(FMath::IsFinite(DebugPpMode) ? DebugPpMode : 0.0), 0.0, 3.0)));
 #endif
-	S(TEXT("Lightning"), L.Lightning01);
-	S(TEXT("FogAmount"), L.FogAmount01);
-	S(TEXT("WindSpeed"), L.WindSpeedMs);
-	S(TEXT("MoonPhase"), L.MoonPhase);
-	S(TEXT("CameraAltitudeM"), Q.AltitudeM);
-	S(TEXT("AltitudeScale"), EffectiveAltitudeScale());
-	S(TEXT("RoadTemperatureC"), L.TempC);
-	// wind direction in the game plane (the post-process rain leans with it)
-	const double WindDir = FMath::DegreesToRadians(L.WindDirDeg);
-	V4(TEXT("WindDir"), FMath::Cos(WindDir), FMath::Sin(WindDir), 0.0, L.WindSpeedMs);
-	S(TEXT("WindDirX"), FMath::Cos(WindDir) * L.WindSpeedMs);   // m/s along the game axes: the rain leans with them
-	S(TEXT("WindDirY"), FMath::Sin(WindDir) * L.WindSpeedMs);
-	const FVector ToSun = DirectionTo(L.SunAzDeg, L.SunElevDeg, NorthYawOffsetDeg);
-	const FVector ToMoon = DirectionTo(L.MoonAzDeg, L.MoonElevDeg, NorthYawOffsetDeg);
-	V4(TEXT("SunDir"), ToSun.X, ToSun.Y, ToSun.Z, L.SunElevDeg);
-	V4(TEXT("MoonDir"), ToMoon.X, ToMoon.Y, ToMoon.Z, L.MoonIlluminated);
-
-	// the road's state by real altitude: eight bands of 500 m (0 .. 3,500), four to a vector, so a material interpolates by its own height
-	HtsEnv::Surface B[8];
-	for (int32 K = 0; K < 8; ++K) B[K] = W.SurfaceAt(K * 500.0);
-	V4(TEXT("WetLow"), B[0].Wetness, B[1].Wetness, B[2].Wetness, B[3].Wetness);
-	V4(TEXT("WetHigh"), B[4].Wetness, B[5].Wetness, B[6].Wetness, B[7].Wetness);
-	V4(TEXT("PuddleLow"), B[0].Puddle, B[1].Puddle, B[2].Puddle, B[3].Puddle);
-	V4(TEXT("PuddleHigh"), B[4].Puddle, B[5].Puddle, B[6].Puddle, B[7].Puddle);
-	V4(TEXT("SnowLow"), B[0].SnowM, B[1].SnowM, B[2].SnowM, B[3].SnowM);
-	V4(TEXT("SnowHigh"), B[4].SnowM, B[5].SnowM, B[6].SnowM, B[7].SnowM);
-	V4(TEXT("IceLow"), B[0].Ice, B[1].Ice, B[2].Ice, B[3].Ice);
-	V4(TEXT("IceHigh"), B[4].Ice, B[5].Ice, B[6].Ice, B[7].Ice);
-	// the snow line: the lowest real altitude with 3 cm of snow (a very high number when there is none)
-	double Line = 9000.0;
-	for (int32 K = 0; K < 8; ++K)
-		if (B[K].SnowM >= 0.03) { Line = K == 0 ? 0.0 : K * 500.0 - 500.0 * FMath::Clamp((B[K].SnowM - 0.03) / FMath::Max(1e-4, B[K].SnowM - B[K - 1].SnowM), 0.0, 1.0); break; }
-	S(TEXT("SnowLineAltM"), Line);
+	// every other parameter comes from the core (HtsEnv::MakeCollectionValues), the same function that gives the asset its saved clear-day defaults (Test_EnvCollection)
+	const HtsEnv::CollectionValues C = HtsEnv::MakeCollectionValues(W, L, Q.AltitudeM, EffectiveAltitudeScale(), NorthYawOffsetDeg);
+	for (const HtsEnv::CollectionScalar& S : C.Scalars) I->SetScalarParameterValue(FName(S.Name), static_cast<float>(S.Value));
+	for (const HtsEnv::CollectionVector& V : C.Vectors)
+		I->SetVectorParameterValue(FName(V.Name), FLinearColor(static_cast<float>(V.V[0]), static_cast<float>(V.V[1]), static_cast<float>(V.V[2]), static_cast<float>(V.V[3])));
 }
 
 #if !UE_BUILD_SHIPPING

@@ -31,6 +31,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "UObject/Package.h"
+#include "World/Core/HtsEnvCollection.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHtsWeatherAssets, Log, All);
 
@@ -234,23 +235,39 @@ return base;
 		}
 	}
 
-	void FillCollection(UMaterialParameterCollection* C)
+	/** Gives the collection its parameters with the saved defaults of a clear day: what the sky actor writes for the ClearNoon preset (HtsEnv::ClearDayCollectionDefaults, the same function), so an editor view, a
+	 *  thumbnail or a first frame before the actor ticks shows a dry clear road. In place: a parameter that exists keeps its id, so materials that read the collection keep their slots. Returns true when anything changed.
+	 *  REGRESSION of 31 Oct: the hand-typed defaults gave the band vectors FLinearColor::Black, whose alpha is 1: 1 m of snow (and ice, puddles, a wet film) in the 1,500 m and 3,500 m bands, and AltitudeScale 10 put
+	 *  a 1:1 map's road at the 3,499 m clamp, so every editor view of the corridor without a sky actor drew the road, ground and parapets white (MF_HTS_WeatherSurface's snow path). */
+	bool FillCollection(UMaterialParameterCollection* C)
 	{
-		C->ScalarParameters.Reset();
-		C->VectorParameters.Reset();
-		auto S = [&](const TCHAR* Name, float Default) { FCollectionScalarParameter P; P.ParameterName = FName(Name); P.DefaultValue = Default; C->ScalarParameters.Add(P); };
-		auto V = [&](const TCHAR* Name, FLinearColor Default) { FCollectionVectorParameter P; P.ParameterName = FName(Name); P.DefaultValue = Default; C->VectorParameters.Add(P); };
-		S(TEXT("Wetness"), 0.f); S(TEXT("Puddle"), 0.f); S(TEXT("SnowCover"), 0.f); S(TEXT("Ice"), 0.f);
-		S(TEXT("PpDebug"), 0.f);
-		S(TEXT("Rain01"), 0.f); S(TEXT("Snow01"), 0.f); S(TEXT("Darkness"), 0.f); S(TEXT("StarVisibility"), 0.f); S(TEXT("Lightning"), 0.f);
-		S(TEXT("FogAmount"), 0.f); S(TEXT("WindSpeed"), 0.f); S(TEXT("WindDirX"), 1.f); S(TEXT("WindDirY"), 0.f); S(TEXT("MoonPhase"), 0.f);
-		S(TEXT("CameraAltitudeM"), 1000.f); S(TEXT("AltitudeScale"), 10.f); S(TEXT("RoadTemperatureC"), 15.f); S(TEXT("SnowLineAltM"), 9000.f);
-		V(TEXT("WindDir"), FLinearColor(1, 0, 0, 0)); V(TEXT("SunDir"), FLinearColor(0, 0, 1, 45)); V(TEXT("MoonDir"), FLinearColor(0, 0, -1, 0));
-		V(TEXT("WetLow"), FLinearColor::Black); V(TEXT("WetHigh"), FLinearColor::Black);
-		V(TEXT("PuddleLow"), FLinearColor::Black); V(TEXT("PuddleHigh"), FLinearColor::Black);
-		V(TEXT("SnowLow"), FLinearColor::Black); V(TEXT("SnowHigh"), FLinearColor::Black);
-		V(TEXT("IceLow"), FLinearColor::Black); V(TEXT("IceHigh"), FLinearColor::Black);
-		C->PostEditChange();   // builds the uniform buffer of the collection: materials that read it cannot compile before this
+		bool bChanged = false;
+		auto S = [&](const FName Name, float Default)
+		{
+			for (FCollectionScalarParameter& P : C->ScalarParameters)
+				if (P.ParameterName == Name) { bChanged |= P.DefaultValue != Default; P.DefaultValue = Default; return; }
+			FCollectionScalarParameter P;
+			P.ParameterName = Name;
+			P.DefaultValue = Default;
+			C->ScalarParameters.Add(P);
+			bChanged = true;
+		};
+		auto V = [&](const FName Name, const FLinearColor& Default)
+		{
+			for (FCollectionVectorParameter& P : C->VectorParameters)
+				if (P.ParameterName == Name) { bChanged |= P.DefaultValue != Default; P.DefaultValue = Default; return; }
+			FCollectionVectorParameter P;
+			P.ParameterName = Name;
+			P.DefaultValue = Default;
+			C->VectorParameters.Add(P);
+			bChanged = true;
+		};
+		const HtsEnv::CollectionValues D = HtsEnv::ClearDayCollectionDefaults();
+		for (const HtsEnv::CollectionScalar& X : D.Scalars) S(FName(X.Name), static_cast<float>(X.Value));
+		for (const HtsEnv::CollectionVector& X : D.Vectors) V(FName(X.Name), FLinearColor(static_cast<float>(X.V[0]), static_cast<float>(X.V[1]), static_cast<float>(X.V[2]), static_cast<float>(X.V[3])));
+		S(FName(TEXT("PpDebug")), 0.f);   // the actor's debug switch for the post material: off
+		if (bChanged) C->PostEditChange();   // builds the uniform buffer of the collection: materials that read it cannot compile before this
+		return bChanged;
 	}
 
 	void BuildPostProcess(UMaterial* M, UMaterialParameterCollection* C)
@@ -414,12 +431,10 @@ FString UHtsWeatherAssets::BuildWeatherAssets(bool bRebuild, bool bVerify)
 		Report += TEXT("FAILED: the material parameter collection could not be created\n");
 		return Report;
 	}
-	if (!bExisted || bRebuild)
-	{
-		FillCollection(Mpc);
-		Report += Save(Mpc) ? (bExisted ? TEXT("rebuilt and saved MPC_HTS_Weather\n") : TEXT("created and saved MPC_HTS_Weather\n")) : TEXT("FAILED to save MPC_HTS_Weather\n");
-	}
-	else Report += TEXT("kept MPC_HTS_Weather\n");
+	// every run, not only a rebuild: a collection saved with older defaults gets the clear day in place (its parameter ids stay)
+	if (FillCollection(Mpc) || !bExisted || bRebuild)
+		Report += Save(Mpc) ? (bExisted ? TEXT("set the clear-day defaults of and saved MPC_HTS_Weather\n") : TEXT("created and saved MPC_HTS_Weather\n")) : TEXT("FAILED to save MPC_HTS_Weather\n");
+	else Report += TEXT("kept MPC_HTS_Weather (its defaults are the clear day)\n");
 
 	UMaterial* Pp = MakeOrLoad<UMaterial>(Tools, TEXT("M_HTS_PP_Weather"), NewObject<UMaterialFactoryNew>(), bRebuild, bExisted);
 	if (Pp && (!bExisted || bRebuild))
