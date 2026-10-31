@@ -697,6 +697,32 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		const FVector2d AtGame(AtG.X, AtG.Y);
 		const bool bS = Gap(999, 200.0, 2.5, Near, Inside, bBoth, Ke, &AtGame);
 		C.Check(bS && Inside == 0 && Near > 3.25 && bBoth, FString::Printf(TEXT("K34e a keep-out keyed to another way, with its spot on this road at s = 200: the run leaves a gap there (nearest piece %.2f m, %d inside)"), Near, Inside));
+		// K34f two hairpin legs: the lower leg A at y = 0 (3 m wide), the upper leg B at y = +6 on a bench 4 m higher, the ground rising between them, so B's valley furniture faces A at 1.8 m from
+		// B's centre line = 4.2 m from A's; a headwall gap of A at its uphill edge (y = 2.2, 5 m wide) must also clear B's pieces, which stand 2.0 m from the gap's middle (the fourth template run
+		// of 31 Oct found 239 such pieces of neighbouring roads inside gaps). The gap is keyed to A (way 0): only the spatial rule can reach B
+		{
+			auto TerrainF = [](HtsCorridor::FTerrain& T) { T.Verts = 129; T.QuadM = 4.0; T.X0 = -256.0; T.Y0 = 256.0; T.ActorZM = 1000.0; T.ZScale = 100.0; T.R16.SetNumUninitialized(129 * 129);
+				for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) { const double Yy = T.Y0 - r * 4.0; const double Z = 4.0 * FMath::Clamp((Yy - 2.0) / 4.0, 0.0, 1.0); T.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 + Z * 12800.0 / T.ZScale), 0, 65535)); } };
+			FCorridor Fc; Fc.Spec.StepM = 5.0;
+			Fc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-200, 0), FVector2d(200, 0) }, 1000.05)); Fc.Roads.Last().Width.FinalM = 3.0;
+			FHtsOsmWayRec WayB; WayB.Id = 77;        // B is another OSM way (both test roads would otherwise share way 0, and the keyed rule would cut B by accident)
+			Fc.Roads.Add(RdRoad(TEXT("trunk"), { 3, 4 }, { FVector2d(-200, 6), FVector2d(200, 6) }, 1004.05)); Fc.Roads.Last().Width.FinalM = 3.0; Fc.Roads.Last().Source = &WayB;
+			FTerrain Ft; TerrainF(Ft);
+			const HtsCorridorRoads::FFrame Ff = HtsCorridorRoads::MakeFrame(Ft);
+			const FVector3d AtG2 = Ff.GridToGame(FVector3d(0.0, 2.2, 0.0));
+			FHtsFurnitureKeepOut K; K.Way = 0; K.S = 200.0; K.HalfM = 2.5; K.At = FVector2d(AtG2.X, AtG2.Y); K.bHasAt = true;
+			TArray<FHtsFurnitureKeepOut> Ko = { K };
+			HtsCorridorRoads::FResult Fr; FString Fe2;
+			const bool bOk = HtsCorridorRoads::Build(Fc, Ft, Fr, Fe2, nullptr, &Ko);
+			// B's pieces: furniture vertices between the legs (game y between A's edge and B's edge), far from the gap and near it
+			int32 FarB = 0, NearB = 0;
+			if (bOk) for (const auto& Cell : Fr.Cells->All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+			{
+				if (Sl.Key != HtsSlots::Parapet && Sl.Key != HtsSlots::Steel && Sl.Key != HtsSlots::Concrete) continue;
+				for (int32 Idx : Sl.Value) { const FVector3d G = Ff.GameToGrid(Cell.Value.P[Idx]); if (G.Y > 2.5 && G.Y < 5.5) { if (FMath::Abs(G.X) > 20.0) ++FarB; if (FMath::Abs(G.X) <= 2.25) ++NearB; } }
+			}
+			C.Check(bOk && FarB > 0 && NearB == 0 && Fr.FurnitureInKeepOut == 0, FString::Printf(TEXT("K34f hairpin legs: the upper leg's furniture faces the lower leg (%d vertices far from the gap), none of it within 2.25 m of the gap's middle (%d), the audit counts 0 inside (%d) (%s)"), FarB, NearB, Fr.FurnitureInKeepOut, *Fe2));
+		}
 	}
 }
 

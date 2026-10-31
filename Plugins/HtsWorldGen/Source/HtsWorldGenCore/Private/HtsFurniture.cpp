@@ -612,6 +612,9 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 		// a gap with a known middle (At, the game frame) also clears the furniture of OTHER roads within its radius: a headwall at a junction (the third template run of 31 Oct found 14 parapet
 		// posts of a side road inside such gaps)
 		auto InKeep = [&](int32 i) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) { const double Reach = K.HalfM + 0.5 * Opt.StepM + 0.25; if (K.Way == R.WayId && FMath::Abs(R.WayOff + Sm.S[i] - K.S) <= Reach) return true; if (K.bHasAt && FVector2d::Distance(FVector2d(Sm.P[i].X, Sm.P[i].Y), K.At) <= Reach) return true; } return false; };
+		// the spatial gap where a piece will STAND: a neighbouring road's furniture facing the gap (the two legs of a hairpin) stands 4-5 m from its own centre line, so the sample test above misses it
+		// (the fourth template run of 31 Oct: 239 such pieces inside gaps); tested per side on the furniture line point
+		auto InKeepAt = [&](const FVector3d& Pt) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) if (K.bHasAt && FVector2d::Distance(FVector2d(Pt.X, Pt.Y), K.At) <= K.HalfM + 0.5 * Opt.StepM + 0.25) return true; return false; };
 		TArray<uint8> Clear;
 		Clear.Init(1, N);
 		for (int32 i = 0; i < N; ++i)
@@ -654,7 +657,7 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 			for (int32 i = 0; i < N; ++i)
 			{
 				const bool bFolds = Side * Kappa[i] > 1e-4 && 1.0 / FMath::Abs(Kappa[i]) < LatOf(Sm, i, Side, Opt.OutsideM) + 1.5;
-				const bool bOk = Clear[i] && !bFolds && !OnOtherRoad(PointAt(Sm, i, Side, Opt.OutsideM), r, Sm.S[i]);
+				const bool bOk = Clear[i] && !bFolds && !InKeepAt(PointAt(Sm, i, Side, Opt.OutsideM)) && !OnOtherRoad(PointAt(Sm, i, Side, Opt.OutsideM), r, Sm.S[i]);
 				Mask[i] = bOk ? Drops[sd][i] : 0.0; Hill[i] = bOk ? Rises[sd][i] : 0.0;
 				Blocked[i] = bOk ? 0 : 1;
 			}
