@@ -20,7 +20,7 @@ if errorlevel 1 (
 	exit /b 1
 )
 rem The shadow and narrowing warnings are errors in engine builds, so they are errors here too.
-cl /nologo /std:c++20 /EHsc /D_CRT_SECURE_NO_WARNINGS /W4 /WX /we4456 /we4457 /we4458 /we4459 /we4244 /we4267 /we4305 /permissive- /utf-8 /O2 /DNDEBUG /MP /I"%HTS_ROADSIDE_SRC%\Public" /I"%HTS_SIGNS_SRC%\Public" /I"%HTS_SIGNS_SRC%\Private" /I"%HTS_ROADSIDE_SRC%\Private" /Fo"%OBJ%\\" /Fe"%EXE%" "%HERE%RoadsideMain.cpp" "%HERE%RoadsideTests.cpp" "%HERE%RoadsideFiles.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadside.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideIo.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideData.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideRun.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideSigns.cpp" "%HTS_SIGNS_SRC%\Private\HtsSigns*.cpp"
+cl /nologo /std:c++20 /EHsc /D_CRT_SECURE_NO_WARNINGS /W4 /WX /we4456 /we4457 /we4458 /we4459 /we4244 /we4267 /we4305 /permissive- /utf-8 /O2 /DNDEBUG /MP /I"%HTS_ROADSIDE_SRC%\Public" /I"%HTS_SIGNS_SRC%\Public" /I"%HTS_SIGNS_SRC%\Private" /I"%HTS_ROADSIDE_SRC%\Private" /Fo"%OBJ%\\" /Fe"%EXE%" "%HERE%RoadsideMain.cpp" "%HERE%RoadsideTests.cpp" "%HERE%RoadsideFiles.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadside.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideIo.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideData.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideRun.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideSigns.cpp" "%HTS_ROADSIDE_SRC%\Private\HtsRoadsideTiles.cpp" "%HTS_SIGNS_SRC%\Private\HtsSigns*.cpp"
 if errorlevel 1 exit /b 1
 "%EXE%" %*
 exit /b %errorlevel%

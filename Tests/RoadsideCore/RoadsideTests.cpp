@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <vector>
@@ -1296,6 +1297,279 @@ namespace
 		T.Check(bSaid, "skip: the skipped rules are reported");
 	}
 
+	// ---------------- tiles (the region button, road's REGION_BUTTON_DESIGN.md): a way cut at a tile edge, placed from both tiles ----------------
+
+	// a tile's piece of a road: samples K0..K1, s from 0 as road's square mode writes them, edge runs clipped to it
+	Road Piece(const Road& R, size_t K0, size_t K1)
+	{
+		Road Q = R; Q.Smp.assign(R.Smp.begin() + static_cast<std::ptrdiff_t>(K0), R.Smp.begin() + static_cast<std::ptrdiff_t>(K1) + 1);
+		const double S0 = Q.Smp.front().S, S1 = Q.Smp.back().S;
+		for (Sample& S : Q.Smp) S.S -= S0;
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			std::vector<EdgeRun>& E = Side ? Q.EdgeR : Q.EdgeL; std::vector<EdgeRun> V;
+			for (EdgeRun Er : E) { Er.S0 = std::max(Er.S0, S0) - S0; Er.S1 = std::min(Er.S1, S1) - S0; if (Er.S1 > Er.S0) V.push_back(Er); }
+			E = V;
+		}
+		Q.Hairpins.clear();
+		return Q;
+	}
+	// vertices every 10th sample (an OSM node id each), the ends always
+	std::vector<std::pair<int64_t, double>> VertsOf(const Road& R, size_t K0, size_t K1, int64_t Base)
+	{
+		std::vector<std::pair<int64_t, double>> V;
+		for (size_t k = K0; k <= K1; ++k) if (k == K0 || k == K1 || k % 10 == 0) V.push_back({ Base + static_cast<int64_t>(k), R.Smp[k].S - R.Smp[K0].S });
+		return V;
+	}
+	TileIn TileOf(int I, int J, double X0, double Y0, double Size)
+	{
+		TileIn T; T.I = I; T.J = J; T.Sq.X0 = X0; T.Sq.Y0 = Y0; T.Sq.Size = Size; T.G.Lat0 = 29.64; T.G.Lon0 = 79.55; T.G.K0 = 1.0; T.G.Name = "test";
+		return T;
+	}
+	std::string Key6(const Placement& P) { char B[200]; std::snprintf(B, sizeof(B), "%s|%.6f|%.6f|%.6f|%.4f|%s", P.Mesh.c_str(), P.X, P.Y, P.Z, P.Yaw, P.Text.c_str()); return B; }
+	std::vector<std::string> Keys(const std::vector<Placement>& P) { std::vector<std::string> K; for (const Placement& Q : P) K.push_back(Key6(Q)); std::sort(K.begin(), K.end()); return K; }
+	// the stage on a stitched graph (the chain from the OSM refs, as RunFiles does in tile mode)
+	Result PlaceOn(const StitchOut& S, const std::function<double(double, double)>& Gr, const Options& O, const ChainageSpec* Sp)
+	{
+		Input In = MakeInput(S.G.Roads.empty() ? Road() : S.G.Roads[0], Gr); In.Roads = S.G.Roads; In.Junctions = S.G.Junctions; In.Zones = S.Zones;
+		if (Sp) { Chain C; std::string Why; if (BuildChain(*Sp, S.G, nullptr, C, Why)) In.Chains.push_back(C); }
+		Result R; Place(In, O, R);
+		return R;
+	}
+
+	void TestTiles(FT& T)
+	{
+		// owners: half-open squares, so a point on the shared edge belongs to one tile only
+		TileSquare A; A.X0 = -3600; A.Y0 = -2000; A.Size = 4000;
+		TileSquare B = A; B.X0 = 400;
+		TileSquare N = A; N.Y0 = 2000;
+		TileSquare NE = B; NE.Y0 = 2000;
+		bool bOne = true;
+		for (double Y : { -2000.0, -1.0, 0.0, 1999.999999, 2000.0, 2000.000001, 3000.0 })
+			for (double X : { -1000.0, 399.999999, 400.0, 400.000001, 1000.0 }) bOne &= (A.Owns(X, Y) ? 1 : 0) + (B.Owns(X, Y) ? 1 : 0) + (N.Owns(X, Y) ? 1 : 0) + (NE.Owns(X, Y) ? 1 : 0) == 1;
+		T.Check(bOne, "tiles: every point on and beside the shared edges has exactly one owner (four tiles round a corner)");
+		T.Check(!A.Owns(400.0, 0.0) && B.Owns(400.0, 0.0) && !A.Owns(0.0, 2000.0) && N.Owns(0.0, 2000.0), "tiles: the east and north edges belong to the next tile");
+
+		// one NH road through two tiles: a straight, a bend of 50 m radius turning 120 degrees, a straight; a drop on the valley side for the whole road (barriers, parapets)
+		Road R = MakeRoad(Bend(800, 50, 120, 800)); R.Highway = "trunk"; R.Ref = "NH109"; R.Way = 7;
+		auto Gr = GroundOf(R, { 0, 0, 0 }, { 0, 1e9, 1.5 });
+		ChainageSpec Sp; Sp.Ref = "NH109"; Sp.Cls = "NH"; Sp.Status = "anchored"; Sp.AnchorWay = 7; Sp.AnchorKm = 41.3; Sp.Source = "test";
+		auto CutAt = [&](double Xc) { size_t k = 0; while (k + 1 < R.Smp.size() && R.Smp[k + 1].X < Xc) ++k; return k; };
+		auto Whole = [&]()
+		{
+			TileIn W = TileOf(0, 0, -3600, -4000, 8000); W.G.Roads.push_back(R); W.G.Vertices.push_back(VertsOf(R, 0, R.Smp.size() - 1, 1000));
+			StitchOut S; std::string Err; StitchTiles({ W }, 0, 2000, S, Err); return S;
+		};
+		for (const char* Dens : { "code", "as_built" })
+			for (double Xc : { 400.0, 801.0 })   // the edge in the straight, then at the start of the bend
+			{
+				Options O; O.Density = Dens; O.SkipRules.clear();
+				const std::string Tag = std::string(" (") + Dens + ", edge at x " + std::to_string(static_cast<int>(Xc)) + ")";
+				const TileSquare Sa{ Xc - 4000, -2000, 4000 }, Sb{ Xc, -2000, 4000 };
+				const size_t K = CutAt(Xc);
+				TileIn Ta = TileOf(0, 0, Sa.X0, Sa.Y0, 4000), Tb = TileOf(1, 0, Sb.X0, Sb.Y0, 4000);
+				Ta.G.Roads.push_back(Piece(R, 0, K)); Ta.G.Vertices.push_back(VertsOf(R, 0, K, 1000));
+				Tb.G.Roads.push_back(Piece(R, K + 1, R.Smp.size() - 1)); Tb.G.Vertices.push_back(VertsOf(R, K + 1, R.Smp.size() - 1, 1000));
+				StitchOut Ga, Gb; std::string Ea, Eb;
+				T.Check(StitchTiles({ Ta, Tb }, 0, 2000, Ga, Ea) && StitchTiles({ Ta, Tb }, 1, 2000, Gb, Eb), "tiles: two tiles of one grid stitch" + Tag + " " + Ea + Eb);
+				T.Check(Ga.Joins == 1 && Ga.G.Roads.size() == 1 && Gb.G.Roads.size() == 1, "tiles: the cut way is one road again in both tiles" + Tag);
+				Result Ra = PlaceOn(Ga, Gr, O, &Sp), Rb = PlaceOn(Gb, Gr, O, &Sp), Rw = PlaceOn(Whole(), Gr, O, &Sp);
+				KeepOwned(Ra.P, Sa); KeepOwned(Rb.P, Sb);
+				std::vector<Placement> U = Ra.P; U.insert(U.end(), Rb.P.begin(), Rb.P.end());
+				const std::vector<std::string> Ku = Keys(U), Kw = Keys(Rw.P);
+				std::vector<std::string> D; std::set_symmetric_difference(Ku.begin(), Ku.end(), Kw.begin(), Kw.end(), std::back_inserter(D));
+				if (!D.empty()) std::printf("    first difference: %s\n", D[0].c_str());
+				T.Check(!Rw.P.empty() && D.empty(), "tiles: the two tiles' pieces are exactly the uncut road's: none twice, none lost (" + std::to_string(Ku.size()) + " vs " + std::to_string(Kw.size()) + ", " + std::to_string(D.size()) + " differ)" + Tag);
+				int Km = 0, KmW = 0; bool bKmOk = true;
+				for (const Placement& P : U) if (P.Rule == "K1") { ++Km; bKmOk &= P.Text.find("NH 109") != std::string::npos; }
+				for (const Placement& P : Rw.P) KmW += P.Rule == "K1";
+				T.Check(Km > 0 && Km == KmW && bKmOk, "tiles: the km stones keep the chainage of the anchor across the edge (" + std::to_string(Km) + " stones)" + Tag);
+				bool bA = !Ra.P.empty() && !Rb.P.empty();
+				for (const Placement& P : Ra.P) bA &= Sa.Owns(P.X, P.Y);
+				for (const Placement& P : Rb.P) bA &= Sb.Owns(P.X, P.Y);
+				T.Check(bA, "tiles: each tile writes only what lies in its square" + Tag);
+			}
+		// the check above can fail: each tile placed alone (its neighbour not loaded) does not give the uncut road's pieces
+		{
+			const double Xc = 801.0; const size_t K = CutAt(Xc); Options O;
+			TileIn Ta = TileOf(0, 0, Xc - 4000, -2000, 4000), Tb = TileOf(1, 0, Xc, -2000, 4000);
+			Ta.G.Roads.push_back(Piece(R, 0, K)); Ta.G.Vertices.push_back(VertsOf(R, 0, K, 1000));
+			Tb.G.Roads.push_back(Piece(R, K + 1, R.Smp.size() - 1)); Tb.G.Vertices.push_back(VertsOf(R, K + 1, R.Smp.size() - 1, 1000));
+			StitchOut Ga, Gb; std::string E; StitchTiles({ Ta }, 0, 2000, Ga, E); StitchTiles({ Tb }, 0, 2000, Gb, E);
+			Result Ra = PlaceOn(Ga, Gr, O, &Sp), Rb = PlaceOn(Gb, Gr, O, &Sp), Rw = PlaceOn(Whole(), Gr, O, &Sp);
+			std::vector<Placement> U = Ra.P; U.insert(U.end(), Rb.P.begin(), Rb.P.end());
+			T.Check(Keys(U) != Keys(Rw.P), "tiles: without the neighbour's road the edge differs from the uncut road (the equality above is a real test)");
+		}
+		// a gap between the tiles (road's square mode stops each run at its last node inside the square less a margin): both tiles fill it alike
+		{
+			const double Xc = 400.0; const size_t K = CutAt(Xc - 30.0), K2 = CutAt(Xc + 30.0) + 1;
+			TileIn Ta = TileOf(0, 0, Xc - 4000, -2000, 4000), Tb = TileOf(1, 0, Xc, -2000, 4000);
+			Ta.G.Roads.push_back(Piece(R, 0, K)); Ta.G.Vertices.push_back(VertsOf(R, 0, K, 1000));
+			Tb.G.Roads.push_back(Piece(R, K2, R.Smp.size() - 1)); Tb.G.Vertices.push_back(VertsOf(R, K2, R.Smp.size() - 1, 1000));
+			StitchOut Ga, Gb; std::string E;
+			StitchTiles({ Ta, Tb }, 0, 2000, Ga, E); StitchTiles({ Tb, Ta }, 0, 2000, Gb, E);   // B first in its own list: the order of the list does not matter
+			Options O; Result Ra = PlaceOn(Ga, Gr, O, &Sp), Rb = PlaceOn(Gb, Gr, O, &Sp);
+			T.Check(Ga.Joins == 1 && Keys(Ra.P) == Keys(Rb.P) && !Ra.P.empty(), "tiles: across a 60 m gap both tiles make the same pieces (the gap filled straight)");
+			bool bGap = false; for (const Placement& P : Ra.P) bGap |= P.X > Xc - 30 && P.X < Xc + 30;
+			T.Check(bGap, "tiles: pieces stand in the filled gap too (no hole at the edge)");
+			const size_t Na = Ra.P.size(); KeepOwned(Ra.P, TileSquare{ Xc - 4000, -2000, 4000 }); KeepOwned(Rb.P, TileSquare{ Xc, -2000, 4000 });
+			T.Check(Ra.P.size() + Rb.P.size() == Na, "tiles: every piece of the joined road has one owner");
+		}
+		// the halo: a road of the neighbour far from the own tile is left out, one near it kept
+		{
+			TileIn Ta = TileOf(0, 0, -4000, -2000, 4000), Tb = TileOf(1, 0, 0, -2000, 4000);
+			Road Near = MakeRoad({ { 300, 0 }, { 900, 0 } }); Near.Way = 11;
+			Road Far = MakeRoad({ { 3000, 0 }, { 3600, 0 } }); Far.Way = 12;
+			Road Own = MakeRoad({ { -900, 0 }, { -300, 0 } }); Own.Way = 13;
+			Ta.G.Roads = { Own }; Ta.G.Vertices = { {} }; Tb.G.Roads = { Near, Far }; Tb.G.Vertices = { {}, {} };
+			StitchOut S; std::string E;
+			StitchTiles({ Ta, Tb }, 0, 1000, S, E);
+			bool b11 = false, b12 = false, b13 = false; for (const Road& Q : S.G.Roads) { b11 |= Q.Way == 11; b12 |= Q.Way == 12; b13 |= Q.Way == 13; }
+			T.Check(b11 && !b12 && b13 && S.Dropped == 1, "tiles: the neighbour's roads within the halo are placed with the own, the others left out");
+			// junction arms follow the roads (index and s) into the joined list
+			Junction Jx; Jx.Node = 99; Jx.X = -600; Jx.Y = 0; Jx.Arms = { { 0, 300.0 } }; Ta.G.Junctions.push_back(Jx);
+			StitchTiles({ Tb, Ta }, 1, 1000, S, E);
+			bool bArm = false; for (const Junction& J : S.G.Junctions) if (J.Node == 99) bArm = J.Arms.size() == 1 && S.G.Roads[static_cast<size_t>(J.Arms[0].first)].Way == 13 && std::fabs(J.Arms[0].second - 300.0) < 1e-9;
+			T.Check(bArm, "tiles: a junction's arm points at its road in the joined list");
+			// a way end near an edge with no tile loaded across it is reported (its pieces near the own tile may differ from the missing tile's)
+			Road West = MakeRoad({ { -3000, 0 }, { -3990, 0 } }); West.Way = 14; Ta.G.Roads.push_back(West); Ta.G.Vertices.push_back({});
+			StitchTiles({ Ta, Tb }, 0, 1000, S, E);
+			T.Check(S.OpenEnds >= 1, "tiles: an end near an edge with no tile across is counted as open (" + std::to_string(S.OpenEnds) + ")");
+		}
+		// broken input: tiles of another grid are refused, never stitched
+		{
+			TileIn Ta = TileOf(0, 0, -4000, -2000, 4000); StitchOut S; std::string E;
+			TileIn Tb = TileOf(1, 0, 0, -2000, 3999); T.Check(!StitchTiles({ Ta, Tb }, 0, 1000, S, E) && !E.empty(), "tiles: another size is refused (" + E + ")");
+			Tb = TileOf(1, 0, 7.5, -2000, 4000); T.Check(!StitchTiles({ Ta, Tb }, 0, 1000, S, E), "tiles: a square off the lattice is refused");
+			Tb = TileOf(1, 0, 0, -2000, 4000); Tb.G.Lat0 = 30.0; T.Check(!StitchTiles({ Ta, Tb }, 0, 1000, S, E), "tiles: another projection centre is refused");
+			Tb = TileOf(1, 0, -4000, -2000, 4000); T.Check(!StitchTiles({ Ta, Tb }, 0, 1000, S, E), "tiles: two tiles on one square are refused");
+			T.Check(!StitchTiles({ Ta }, 3, 1000, S, E), "tiles: an own index outside the list is refused");
+			TileIn Z = TileOf(0, 0, 0, 0, 0); T.Check(!StitchTiles({ Z }, 0, 1000, S, E), "tiles: a tile without a square is refused");
+			T.Check(StitchTiles({ Ta }, 0, 1000, S, E) && S.G.Roads.empty(), "tiles: a tile without roads stitches to nothing");
+			// a way that leaves the square and comes back: two runs in the own tile, one in the neighbour, joined into one road
+			Road Ra = MakeRoad({ { -100, 0 }, { -1, 0 } }); Ra.Way = 5;
+			Road Rb = MakeRoad({ { 1, 0 }, { 100, 0 }, { 100, 50 }, { 1, 50 } }); Rb.Way = 5;
+			Road Rc = MakeRoad({ { -1, 50 }, { -100, 50 }, { -100, 2 } }); Rc.Way = 5;
+			Ta.G.Roads = { Ra, Rc }; Ta.G.Vertices = { {}, {} }; Tb = TileOf(1, 0, 0, -2000, 4000); Tb.G.Roads = { Rb }; Tb.G.Vertices = { {} };
+			T.Check(StitchTiles({ Ta, Tb }, 0, 1000, S, E) && S.G.Roads.size() == 1 && S.Joins == 2, "tiles: a way leaving and coming back joins into one road (" + std::to_string(S.G.Roads.size()) + " roads, " + std::to_string(S.Joins) + " joins)");
+		}
+		// the instance files: rows in game metres (y = -grid y); the owner keeps its rows only
+		{
+			const TileSquare Sq{ 0, 0, 100 }; std::string Out, E;
+			T.Check(OwnedInstances("{\"SM_A\": [[10, -10, 0, 0, 1, 1, 1], [10, 10, 0, 0, 1, 1, 1], [100, -5, 0, 0, 1, 1, 1, 0]], \"SM_B\": [[200, -5, 0, 0, 1, 1, 1]]}", Sq, Out, E), "instances: read (" + E + ")");
+			T.Check(Out.find("SM_A") != std::string::npos && Out.find("SM_B") == std::string::npos && Out.find("[10.0, -10.0") != std::string::npos && Out.find("[10.0, 10.0") == std::string::npos, "instances: only the owned rows, y read as -grid y: " + Out);
+			T.Check(!OwnedInstances("{\"SM_A\": 3}", Sq, Out, E) && !OwnedInstances("nope", Sq, Out, E), "instances: broken files are refused");
+		}
+	}
+
+	// the chain of a ref from the OSM refs alone (tile mode): the roads that carry it can be several pieces; the anchor's piece is the chain
+	void TestRefChain(FT& T)
+	{
+		Graph G; G.Lat0 = 29.64; G.Lon0 = 79.55; G.K0 = 1.0;
+		auto Add = [&](std::vector<std::pair<double, double>> Poly, int64_t Way, int64_t N0, int64_t N1)
+		{
+			Road R = MakeRoad(Poly); R.Way = Way; R.Ref = "NH109"; R.Highway = "trunk";
+			G.Vertices.push_back({ { N0, 0.0 }, { N1, R.Smp.back().S } }); G.Roads.push_back(R);
+		};
+		Add({ { -5000, 3000 }, { -4000, 3000 } }, 1, 100, 101);   // another piece of the NH, not joined to the anchor's
+		Add({ { 0, 0 }, { 1000, 0 } }, 2, 200, 201);
+		Add({ { 1000, 0 }, { 2000, 0 } }, 3, 201, 300);           // shares node 201 with way 2: one piece with it
+		ChainageSpec Sp; Sp.Ref = "NH109"; Sp.Cls = "NH"; Sp.Status = "anchored"; Sp.AnchorWay = 3; Sp.AnchorKm = 10.0; Sp.Source = "test";
+		Chain C; std::string Why;
+		T.Check(BuildChain(Sp, G, nullptr, C, Why), "ref chain: the anchor's piece is found when another piece of the ref comes first (" + Why + ")");
+		T.Check(C.Legs.size() == 2 && std::fabs(C.StartKm - 8.5) < 1e-6, "ref chain: both ways of the anchor's piece, km 8.5 at its start (" + std::to_string(C.StartKm) + ")");
+		// places listed in rising chainage against the walk: the chain is turned round, not refused
+		auto LatLon = [&](double X, double Y, double& Lat, double& Lon)
+		{
+			const double A = 6378137.0, F = 1.0 / 298.257223563, E2 = F * (2 - F), P = G.Lat0 * kPi / 180.0, S = std::sin(P) * std::sin(P);
+			Lat = G.Lat0 + Y / (A * (1 - E2) / std::pow(1 - E2 * S, 1.5)) * 180.0 / kPi; Lon = G.Lon0 + X / (A / std::sqrt(1 - E2 * S) * std::cos(P)) * 180.0 / kPi;
+		};
+		ChainageSpec S2 = Sp; double La, Lo;
+		LatLon(1900, 0, La, Lo); S2.Places.push_back({ "EAST", "", La, Lo, 0, false });
+		LatLon(100, 0, La, Lo); S2.Places.push_back({ "WEST", "", La, Lo, 0, false });
+		Chain C2;
+		T.Check(BuildChain(S2, G, nullptr, C2, Why) && C2.Places.size() == 2 && C2.Places[0].second < C2.Places[1].second, "ref chain: places that run against the walk turn the chain round (" + Why + ")");
+		T.Check(std::fabs(C2.StartKm - 9.5) < 1e-3 && C2.Places.size() == 2 && std::fabs(C2.Places[0].second - 9.6) < 0.01 && std::fabs(C2.Places[1].second - 11.4) < 0.01, "ref chain: turned round, the chainage still counts from the anchor: km 9.5 at the east end, EAST 9.6, WEST 11.4 (start km " + std::to_string(C2.StartKm) + ")");
+	}
+
+	// the region index and the region's chains: an NH anchored two tiles away keeps its chainage
+	void TestRegion(FT& T)
+	{
+		// three tiles in a row, 4 km each; NH 109 is way 7 (the anchor, in tile 0) then way 8 through tiles 1 and 2 (they share node 500)
+		Road A = MakeRoad({ { -5800, 0 }, { -4100, 0 } }); A.Way = 7; A.Ref = "NH109"; A.Highway = "trunk";
+		Road B = MakeRoad({ { -4100, 0 }, { 7800, 0 } }); B.Way = 8; B.Ref = "NH109"; B.Highway = "trunk";
+		auto Gr = GroundOf(B, { 0, 0, 0 }, { 0, 0, 0 });
+		auto Flat = [](double, double) { return 1000.0 - 0.45; };
+		ChainageSpec Sp; Sp.Ref = "NH109"; Sp.Cls = "NH"; Sp.Status = "anchored"; Sp.AnchorWay = 7; Sp.AnchorKm = 20.0; Sp.Source = "test";
+		std::vector<TileIn> Tl;
+		for (int i = 0; i < 3; ++i) Tl.push_back(TileOf(i, 0, -6000 + 4000.0 * i, -2000, 4000));
+		Tl[0].G.Roads.push_back(A); Tl[0].G.Vertices.push_back({ { 400, 0.0 }, { 500, A.Smp.back().S } });
+		auto Run = [&](const Road& R, double X0, double X1, int64_t N0, int64_t N1, TileIn& Tt)
+		{
+			size_t a = 0; while (R.Smp[a].X < X0) ++a; size_t b = a; while (b + 1 < R.Smp.size() && R.Smp[b + 1].X < X1) ++b;
+			Tt.G.Roads.push_back(Piece(R, a, b)); Tt.G.Vertices.push_back({ { N0, 0.0 }, { N1, R.Smp[b].S - R.Smp[a].S } });
+		};
+		Run(B, -6000, -2000, 500, 501, Tl[0]); Run(B, -2000, 2000, 502, 503, Tl[1]); Run(B, 2000, 6000, 504, 505, Tl[2]);
+		// the light index: thinned, and the same after a write and a read
+		std::vector<TileIn> Li;
+		bool bRound = true;
+		for (const TileIn& Tt : Tl)
+		{
+			TileIn L = LightTile(Tt), L2; std::string E;
+			bRound &= LoadLight(LightJson(L), L2, E) && L2.G.Roads.size() == L.G.Roads.size() && L2.I == L.I && std::fabs(L2.Sq.X0 - L.Sq.X0) < 1e-9 && std::fabs(L2.G.Lat0 - L.G.Lat0) < 1e-12;
+			for (size_t r = 0; bRound && r < L.G.Roads.size(); ++r) bRound &= L2.G.Roads[r].Smp.size() == L.G.Roads[r].Smp.size() && L2.G.Roads[r].Smp.back().S == L.G.Roads[r].Smp.back().S && L2.G.Vertices[r] == L.G.Vertices[r];
+			Li.push_back(L2);
+		}
+		T.Check(bRound, "region index: a light tile is the same after a write and a read");
+		T.Check(Li[1].G.Roads.size() == 1 && Li[1].G.Roads[0].Smp.size() < Tl[1].G.Roads[0].Smp.size() / 10 && Li[1].G.Roads[0].Smp.back().S == Tl[1].G.Roads[0].Smp.back().S, "region index: samples thinned to one every 50 m, the ends exact");
+		{ TileIn Bad; std::string E; T.Check(!LoadLight("{\"schema\": \"roadside_runs 1\", \"i\": 0, \"j\": 0, \"square\": [0, 0], \"grid\": [1, 2, 3], \"roads\": []}", Bad, E) && !LoadLight("{}", Bad, E) && !LoadLight("x", Bad, E), "region index: broken files are refused"); }
+		// tile 2 alone with its neighbour: the anchor is not loaded, the region index still gives the chain
+		StitchOut S2; std::string E;
+		StitchTiles({ Tl[2], Tl[1] }, 0, 2000, S2, E);
+		Chain Local; std::string Why;
+		T.Check(!BuildChain(Sp, S2.G, nullptr, Local, Why), "region chains: without the index the anchor two tiles away is out of reach (" + Why + ")");
+		std::vector<Chain> Cs; std::vector<std::string> Lg;
+		const bool bRc = RegionChains(Li, 2, { Sp }, S2.G, Cs, Lg, E);
+		T.Check(bRc && Cs.size() == 1, "region chains: the chain is built over the region (" + E + (Lg.empty() ? std::string() : Lg[0]) + ")");
+		bool bElse = false, bHere = false; for (const ChainLeg& L : Cs.empty() ? std::vector<ChainLeg>() : Cs[0].Legs) { bElse |= L.Road == -2; bHere |= L.Road >= 0; }
+		T.Check(bElse && bHere, "region chains: the anchor's leg is elsewhere (-2), the tile's own leg on its road");
+		// the stones in tile 2 = the whole road's stones there
+		Options O; O.Density = "code";
+		Input In = MakeInput(S2.G.Roads[0], Flat); In.Roads = S2.G.Roads; In.Chains = Cs;
+		Result R2; Place(In, O, R2); KeepOwned(R2.P, Tl[2].Sq);
+		TileIn W = TileOf(0, 0, -6000, -2000, 12000); W.G.Roads = { A, B }; W.G.Vertices = { { { 400, 0.0 }, { 500, A.Smp.back().S } }, { { 500, 0.0 }, { 505, B.Smp.back().S } } };
+		StitchOut Sw; StitchTiles({ W }, 0, 2000, Sw, E);
+		Input Iw = MakeInput(Sw.G.Roads[0], Flat); Iw.Roads = Sw.G.Roads; Chain Cw; BuildChain(Sp, Sw.G, nullptr, Cw, Why); Iw.Chains = { Cw };
+		Result Rw; Place(Iw, O, Rw); KeepOwned(Rw.P, Tl[2].Sq);
+		std::vector<Placement> K2, Kw;
+		for (const Placement& P : R2.P) if (P.Rule == "K1" || P.Rule == "K2") K2.push_back(P);
+		for (const Placement& P : Rw.P) if (P.Rule == "K1" || P.Rule == "K2") Kw.push_back(P);
+		T.Check(!Kw.empty() && Keys(K2) == Keys(Kw), "region chains: tile 2's km and 200 m stones are the whole road's there, same km on the faces (" + std::to_string(K2.size()) + " vs " + std::to_string(Kw.size()) + ")");
+		bool bNoSkip = true; for (const Skip& S : R2.Skips) bNoSkip &= S.Rule != "K1" || S.Why.find("missing road") == std::string::npos;
+		T.Check(bNoSkip, "region chains: the legs elsewhere are not reported as missing roads");
+		(void)Gr;
+	}
+
+	// tile mode audit: the own pieces only, measured against all (a wire whose far pole stands in the next tile passes)
+	void TestTileAudit(FT& T)
+	{
+		Road R = MakeRoad(Straight(400)); R.Highway = "secondary";
+		Input In = MakeInput(R, GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 }));
+		const KitPiece& Kw = GKit.at("SM_HTS_Rd_Wire_LT_Span40");
+		const double L = Kw.Bbox[1] - Kw.Bbox[0];
+		Placement P1; P1.Mesh = "SM_HTS_Rd_Pole_PSC8_LT"; P1.Rule = "E1"; P1.Clause = "t"; P1.X = 190; P1.Y = 8; P1.Z = 999.55;
+		Placement P2 = P1; P2.X = 190 + L;
+		Placement Wr; Wr.Mesh = "SM_HTS_Rd_Wire_LT_Span40"; Wr.Rule = "E1"; Wr.Clause = "t"; Wr.X = 190; Wr.Y = 8; Wr.Z = 1007; Wr.Yaw = 0;
+		if (!GKit.count(P1.Mesh)) { T.Check(false, "tile audit: the kit has no SM_HTS_Rd_Pole_PSC8_LT"); return; }
+		const TileSquare Own{ 0, -100, 200 };
+		Options O;
+		auto Wire = [](const std::vector<std::string>& F) { int N = 0; for (const std::string& S : F) N += S.find("wire end without a pole") != std::string::npos; return N; };
+		T.Check(Wire(Audit(In, O, { P1, Wr })) == 1, "tile audit: without its far pole a wire fails");
+		T.Check(Wire(Audit(In, O, { P1, P2, Wr }, &Own)) == 0, "tile audit: the far pole in the next tile counts (the wire is the own tile's, the pole is not)");
+		Placement Far = Wr; Far.X = 5000;
+		T.Check(Wire(Audit(In, O, { P1, P2, Wr, Far }, &Own)) == 0, "tile audit: a piece outside the own square is not checked");
+	}
+
 	struct FCase { const char* Name; void (*Fn)(FT&); };
 }
 
@@ -1306,7 +1580,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

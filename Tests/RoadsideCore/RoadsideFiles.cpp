@@ -1,5 +1,5 @@
 // A run of the roadside stage on real files (HtsRoadside::RunFiles, the same as -Task=Roadside in the editor):
-//   hts_roadside --graph graph_v2.json [--corridor corridor.json] --terrain terrain.json --kit roadside_kit_manifest.json --standards <dir> --chainage <dir> --out <dir> [--country IN] [--verge 2.2] [--seed 1]
+//   hts_roadside --graph graph_v2.json [--corridor corridor.json] --terrain terrain.json --kit roadside_kit_manifest.json --standards <dir> --chainage <dir> --out <dir> [--country IN] [--verge 2.2] [--seed 1] [--tile 1 [--halo 2000]]
 //   ... --verge-stats 1    only measures how far under the road the carved ground lies beside the lanes
 // Prints the counts: per rule, per mesh, per km of the route, the shortfall under code height, the skips by reason, the audit.
 #include "HtsRoadside.h"
@@ -93,6 +93,8 @@ int RunRoadsideFiles(int Argc, char** Argv)
 	if (A.count("--verge")) Ra.Opt.VergeM = std::atof(A["--verge"].c_str());
 	if (A.count("--seed")) Ra.Opt.Seed = static_cast<uint32_t>(std::atoi(A["--seed"].c_str()));
 	if (A.count("--density")) Ra.Opt.Density = A["--density"];   // as_built (default) or code
+	if (A.count("--tile")) Ra.bTile = A["--tile"] == "1";                 // the graph's folder is a region tile t_<i>_<j>: its neighbours' roads joined, its own square written
+	if (A.count("--halo")) Ra.HaloM = std::atof(A["--halo"].c_str());
 	RunOut Ro;
 	if (!RunFiles(Ra, Ro)) { std::printf("roadside: %s\n", Ro.Error.c_str()); return 3; }
 	for (const std::string& L : Ro.Log) std::printf("%s\n", L.c_str());

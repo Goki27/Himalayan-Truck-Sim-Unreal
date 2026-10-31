@@ -36,6 +36,7 @@ namespace HtsRoadside
 		// else the profile's class table (ResolveShoulders); < 0 = not resolved, read as 0 (the old layout: everything from the lane limit)
 		double ShoulderL = -1.0, ShoulderR = -1.0, BandM = -1.0;
 		double MaxSpeedKmh = 0.0;            // OSM maxspeed in km/h (mph converted); 0 = not tagged, or not a number ("signals", "none")
+		int64_t SeedKey = -1;                // tile mode: a seed key every tile computes alike (the joined way's first point); -1: the road's index
 		double LaneLimit(size_t I, bool bLeft) const;            // min(hw, ml or mr)
 		double Shoulder(bool bLeft) const { const double V = bLeft ? ShoulderL : ShoulderR; return V > 0.0 ? V : 0.0; }
 		double Band() const { return BandM > 0.0 ? BandM : 0.0; }
@@ -134,8 +135,10 @@ namespace HtsRoadside
 	HTSWORLDGENCORE_API void ResolveShoulders(Input& In, const Options& Opt);
 	HTSWORLDGENCORE_API bool Place(const Input& In, const Options& Opt, Result& Out);
 
-	/** The independent audit: re-measures placements against the roads, zones and ground. Returns the failed checks (empty = pass). */
-	HTSWORLDGENCORE_API std::vector<std::string> Audit(const Input& In, const Options& Opt, const std::vector<Placement>& P);
+	struct TileSquare;
+	/** The independent audit: re-measures placements against the roads, zones and ground. Returns the failed checks (empty = pass). Only: tile mode, the pieces of that square are
+	 *  checked, against all of P (a wire's far pole, a plate's post across the edge). */
+	HTSWORLDGENCORE_API std::vector<std::string> Audit(const Input& In, const Options& Opt, const std::vector<Placement>& P, const TileSquare* Only = nullptr);
 
 	// The rules one by one (Place calls them; the tests call them on synthetic roads).
 	void Barriers(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
@@ -226,9 +229,42 @@ namespace HtsRoadside
 	/** The whole stage on files (the editor's -Task=Roadside and the standalone runner): graph v2 (+ the corridor's route legs), carved ground, kit manifest, every profile in Standards,
 	 *  every chainage file in Chainage; writes roadside_instances.json, roadside_manifest.json and km_stones.json into Out. False only when an input is missing or broken (Error);
 	 *  the audit result is in Fails. */
-	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; std::vector<std::string> Pois; std::string SignsRoot, SignsOsm, SignsOverrides; Options Opt; double SeatM = -1.0; };   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)   // SignsRoot / SignsOsm (G1): the project root (Data/, Tools/) and the OSM folder (places.json, admin*.json) of the sign stage; empty: no direction boards
+	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; std::vector<std::string> Pois; std::string SignsRoot, SignsOsm, SignsOverrides; Options Opt; double SeatM = -1.0; bool bTile = false; double HaloM = 2000.0; };   // bTile: the graph's folder is a region tile t_<i>_<j> (see the tiles below); HaloM: design value, the ring of the neighbours' roads placed with the own   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)   // SignsRoot / SignsOsm (G1): the project root (Data/, Tools/) and the OSM folder (places.json, admin*.json) of the sign stage; empty: no direction boards
 	struct RunOut { Input In; Result R; std::vector<std::string> Fails, Log; std::string Error; BoardsOut Boards; };
 	HTSWORLDGENCORE_API bool RunFiles(const RunArgs& A, RunOut& O);
+
+	// ---------------- tiles (HtsRoadsideTiles.cpp): the region button's 32,512 m tiles (road's REGION_BUTTON_DESIGN.md), frozen as <region>/t_<i>_<j> ----------------
+	// RunFiles with bTile places a tile with its 8 neighbours' roads (those that exist) joined to its own and keeps the pieces in its own square: a piece near a shared edge comes out
+	// the same from both tiles, and the half-open squares give it one owner. Chains come from the OSM refs then (corridor route legs are one tile's own numbering).
+
+	/** A tile's square in the grid (x east, y north): [X0, X0 + Size) x [Y0, Y0 + Size) from the south-west corner; half-open, so a point on a shared edge has one owner. */
+	struct TileSquare
+	{
+		double X0 = 0, Y0 = 0, Size = 0;
+		bool Owns(double X, double Y) const;
+		double Dist(double X, double Y) const;     // from outside (0 inside)
+		double Inside(double X, double Y) const;   // from the nearest edge (negative outside)
+	};
+	TileSquare SquareOf(const Ground16& T);
+	/** One tile as the stage reads it. */
+	struct TileIn { int I = 0, J = 0; Graph G; std::vector<Zone> Zones; TileSquare Sq; std::string Source; };   // Source: the graph file (the region index checks its cache against it)
+	struct StitchOut { Graph G; std::vector<Zone> Zones; int Joins = 0, Kept = 0, Dropped = 0, OpenEnds = 0; std::vector<std::string> Log; };
+	/** Joins the runs of every OSM way across the tiles (the end of a run near a tile edge to the start of the same way's run in another tile, the gap filled straight), keeps every
+	 *  joined way with a run in the own tile or a point within HaloM of it, sorted by way (one order in every tile), with a seed key of its first point. Junction arms and zones
+	 *  follow. False (Error) when the tiles are not in one grid: another projection, size or lattice, or two on one square. OpenEnds: way ends near an edge with no tile across. */
+	HTSWORLDGENCORE_API bool StitchTiles(const std::vector<TileIn>& Tiles, size_t Own, double HaloM, StitchOut& Out, std::string& Error);
+	/** Drops the pieces outside the square. */
+	HTSWORLDGENCORE_API void KeepOwned(std::vector<Placement>& P, const TileSquare& Sq);
+	/** The region index of a tile: its runs that end near its edge (a way that may go on in another tile) or carry a ref (the region's chains), samples thinned to one every 50 m
+	 *  (the two at each end kept, so the joins and the joined s are the full graph's), the end vertices only. Cached by RunFiles as <out>/../runs/t_<i>_<j>.json. */
+	HTSWORLDGENCORE_API TileIn LightTile(const TileIn& T);
+	HTSWORLDGENCORE_API std::string LightJson(const TileIn& Light);
+	HTSWORLDGENCORE_API bool LoadLight(const std::string& Json, TileIn& Out, std::string& Error);
+	/** The chains of the region: every tile's light runs joined, BuildChain from the OSM refs, each leg moved onto the road of G with the same way and first point (else Road -2:
+	 *  elsewhere in the region; KmStones counts its length and leaves its stones to that tile). A chain with no leg in G is left out (logged). */
+	HTSWORLDGENCORE_API bool RegionChains(const std::vector<TileIn>& Light, size_t Own, const std::vector<ChainageSpec>& Specs, const Graph& G, std::vector<Chain>& Out, std::vector<std::string>& Log, std::string& Error);
+	/** An instance file (game metres: x, -y) with only the rows the square owns. */
+	HTSWORLDGENCORE_API bool OwnedInstances(const std::string& Json, const TileSquare& Sq, std::string& Out, std::string& Error);
 
 	/** Table lookup with linear interpolation (pairs x0, y0, x1, y1 ...; clamped at the ends). */
 	double Interp(const std::vector<double>& Pairs, double X);

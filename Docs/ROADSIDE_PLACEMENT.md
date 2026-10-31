@@ -203,6 +203,7 @@ NH 109 (`chainage/NH109.json`):
 | Private copy HtsDevInfra: level, spawn, check | Tested: 59,845 / 59,845 in place, 6,670 components block; live editor traces 43 / 43 km stones at 66 / 108 cm (IRC:8 660 / 1075 mm) |
 | Frames next to the photos of the same stretches | Done in the private copy (`claude_temp/env_gap/place/ue/sheets`). The copy renders the ground as snow (no game module); the pieces render correctly |
 | Main map | Done 31 Oct, see "Main run (31 Oct)" |
+| Region tiles (tile mode, folders) | 31 Oct: tests 303/303; 4 x 4 real-data seam check 0 differ; editor folders, replace and offset proven in the private copy. Open: road's 4-tile test, the region's lettered km-stone set. See "Region tiles (31 Oct, the region button)" |
 
 ## Main run (31 Oct)
 
@@ -229,6 +230,56 @@ NH 109 (`chainage/NH109.json`):
 - **Frames again (11:16, `frames_main.sh ar_square_level17`):** the white gate (`white_gate.py`: a frame fails when more than 25 % of its lower 40 % reads above 0.8 in all channels;
   the white set failed 14 of 15 at 53-88 %, seven CC photos pass at 0.1-17 %) passes all 15 at 0-2.3 %. Boards 259 / 259 in 3D, stones 43 / 43 traced. Grey asphalt, earth verges.
   Seen, not the kit: the far slopes render a flat yellow-green (the photos: pine forest, brown grass).
+
+## Region tiles (31 Oct, the region button)
+
+Road's design (`claude_temp/r1to1/REGION_BUTTON_DESIGN.md`): a region at 1:1 is built as 32,512 m tiles of one grid, each frozen as `out/<region>/t_<i>_<j>`. Road's square mode
+cuts every way at the tile edge (each run keeps its OSM nodes inside the square). The roadside stage places a tile so that its pieces at a shared edge match the next tile's: none twice, none lost.
+
+- **Tile mode** (`-Tile` / `--tile 1`; the graph's folder must be `t_<i>_<j>`), in `HtsRoadsideTiles.cpp`:
+  - **Neighbours:** the own tile and its 8 neighbours that exist are read. Every way cut at an edge is one road again, joined end to start by OSM way id (the end within 3 km of its square's edge, the gap filled straight); `StitchTiles`.
+  - **Whole ways:** every tile that holds a run of a kept way is read too, so a long way starts where it starts in every tile. Its spacing, budgets (warnings per km, W-beam share) and seed are the same from both sides.
+  - **What is placed:** the neighbours' roads within 2 km of the own square (`-Halo=`, design value), sorted by way id (the rules give way to earlier pieces: one order in every tile). The seed key is the way's first point, not its index.
+  - **Ownership:** the pieces in the tile's half-open square `[x0, x0 + size) x [y0, y0 + size)` are written (`KeepOwned`, `OwnedInstances` for the sign stage's board rows). A point on a shared edge has exactly one owner.
+  - **Audit:** checks the own pieces against all placed ones (a wire's far pole, a plate's post across the edge).
+  - **Ground:** read from the tile that owns the point; a neighbour's terrain is loaded only when a rule asks.
+  - **Refused:** tiles of another grid (projection centre, size, off the lattice, two on one square); a missing or broken neighbour graph or terrain stops the run.
+- **Km stones across tiles:** the region index (every tile's runs near its edge or carrying a ref, thinned to 50 m, cached as `<out>/../runs/t_<i>_<j>.json`, rebuilt when the graph is newer)
+  gives the region's chains (`RegionChains`): the anchor can be many tiles away. Legs on other tiles' roads count their length (Road -2), their stones are those tiles'.
+  In tile mode the chains come from the OSM refs, walked from the anchor's own piece (NH 109 is two pieces on the corridor square). The corridor's route legs are one map's numbering, not the region's.
+  - Difference to the corridor map: Almora's town streets carry no `ref` in OSM, so they get no stones in tile mode until the chainage file lists those ways with a source.
+    On the corridor square, 39 of the route's 43 stones stand on the same spot (1 cm) in tile mode; km 69-72 (Almora town) differ.
+    Tile mode puts 81 stones on the square (km 36 near Khairna, km 35 in the ADB source, to km 129 beyond Ranikhet), so the region needs its own lettered stone set:
+    the instance file names a lettered mesh per km, and RoadsideLevel refuses a file with a mesh that is not imported (nothing changes). Open: build and import the region's set once per
+    region from its chain (Blender `build_km_set`, then `-Task=ImportAssets`) before its tiles' RoadsideLevel.
+- **Level:** `-Folder=T_<i>_<j>/Roadside_Corridor` (road's per-tile folders) and `-Offset=<x>,<y>` (game metres, if the region map's origin is not the grid's). A tile run replaces and checks only its own folder. The corridor run leaves `T_` folders alone.
+- **Script:** `MAP=<region map> NOLOCK=1 NOIMPORT=1 BOARDS=1 bash run_main_roadside.sh <region>/t_<i>_<j>` (tile mode from the folder name; `MAP` is required, a tile never goes into the corridor map; `TILE_OFFSET=x,y`).
+- **Order:** a tile's pieces near an edge depend on the neighbour's roads. Place a tile after its neighbours' frozen folders exist (road's pass 1 builds all of them), or re-run the roadside chain of each built neighbour after a tile is added.
+- **Tests:** RoadsideCore `tiles`, `ref_chain`, `region`, `tile_audit`:
+  - one NH road cut at an edge in a straight and at a bend, code and as-built density: the two tiles' pieces equal the uncut road's exactly, including the km stones;
+  - a 60 m gap filled alike from both sides; the halo; junction arms; open ends;
+  - every grid error refused; a ring way;
+  - a chain anchored two tiles away; the light index written and read back;
+  - the tile audit.
+- **Real data** (`claude_temp/env_gap/tiles`: `split_tiles.py` cuts the corridor square into 4 x 4 tiles of 8,128 m as road's square mode would; `run_tiles.sh`, `compare_tiles.py`, `analyse16.py`):
+  - **Seam check** (`compare_seams.py`, the check for road's 4-tile test). In tile mode each tile also writes `seam_pieces.json`: what it made within 300 m beyond its square. It must equal what the neighbour wrote there.
+    Result: 56 tile pairs, 48,429 pieces in the bands, 0 differ. Audit 0 failed in all 16 tiles.
+  - **Against the uncut square** (the square as one tile): 386,564 pieces against 386,550 from the 16 tiles; 240 / 226 differ (0.06 %), mostly hill-drain panels and delineators moved a few metres.
+    The cause is the fixture, not the seams: an edge-kind change that falls between the two samples of a cut is snapped to the middle of the gap.
+    Before lone samples were kept the difference was 4,733. Road's square mode drops a run of one node, so a way can start one segment later than in the uncut graph, which moves its phase.
+  - **Editor (private copy HtsDevInfra, its corridor map; `tiles/ue_tiles_test*.sh`):**
+    - t_1_1 and t_2_1 spawned into `T_1_1/` and `T_2_1/Roadside_Corridor`; each checks 27,567 / 27,567 and 26,939 / 26,939 in its own folder;
+    - t_1_1 spawned again replaces its own 309 actors only (t_2_1 still 26,939 / 26,939);
+    - the corridor's own file checks 50,470 / 50,470 in corridor mode with both tile folders in the map;
+    - `-Offset=1000,-500`: the check passes with the offset, fails without it; the wrong file in a folder fails;
+    - `-Offset=abc` and `-Folder=../x` are refused before anything changes;
+    - an empty file empties a folder (the test's clean-up);
+    - first try: t_2_1 was refused whole because the copy has no lettered stones K059 / K061 / K063 (see the stone set above).
+  - **Not covered:** the sign stage's boards (BOARDS=1) were not in the tile run; a board near an edge depends on the network the tile sees. Also, real tiles are 32.5 km, not 8 km.
+  - **Break tries:**
+    - stop with a message (exit 3): a folder that is not t_<i>_<j>, a neighbour off the lattice (3 m; also caught a broken fixture of 99-vertex tiles), a missing neighbour terrain, a broken neighbour graph;
+    - survived: a corrupt or read-only cache (rebuilt or used without writing), odd folder names (ignored), halo 0;
+    - fixed: a cache of another region under the same output folder is no longer taken (each cache names its source graph).
 
 ## Density: as built (default) or code
 

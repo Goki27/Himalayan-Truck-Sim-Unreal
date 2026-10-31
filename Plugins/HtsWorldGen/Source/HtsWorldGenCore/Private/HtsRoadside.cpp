@@ -584,7 +584,7 @@ namespace HtsRoadside
 			const auto InW = [&](double S) { for (const auto& W : WRuns) if (S >= W.first - 5.0 && S <= W.second + 5.0) return true; return false; };   // +-5 m: the terminals reach 4.3 m beyond the posts
 			const std::vector<std::pair<double, double>> Rn = Runs(G.Len, 1.0, 5.0, Pr.N("barrier.min_run_m"), [&](double S) { return !InW(S) && Warrant(C, O, Pr, Ri, S, bLeft); });
 			const std::vector<double>& Blocks = Pr.A("parapet.block_m"); const std::vector<double>& Gap = Pr.A("parapet.gap_m");
-			Lcg Rng(O.Seed ^ static_cast<uint32_t>(Rd.Way * 2654435761u) ^ (bLeft ? 0x9e3779b9u : 0x7f4a7c15u) ^ static_cast<uint32_t>(Ri * 40503u));
+			Lcg Rng(O.Seed ^ static_cast<uint32_t>(Rd.Way * 2654435761u) ^ (bLeft ? 0x9e3779b9u : 0x7f4a7c15u) ^ static_cast<uint32_t>((Rd.SeedKey >= 0 ? static_cast<uint32_t>(Rd.SeedKey) : static_cast<uint32_t>(Ri)) * 40503u));   // tile mode: a key every tile computes alike
 			for (const auto& [A, B] : Rn)
 			{
 				double S = A;
@@ -688,11 +688,14 @@ namespace HtsRoadside
 		// travel distance along the chain -> (leg, s)
 		struct LegAt { int RoadI; double S0, S1, D0; };
 		std::vector<LegAt> Legs; double D = 0;
+		std::vector<std::pair<double, double>> Elsewhere;   // tile mode: legs on roads of other tiles (Road -2) count their length, their stones are those tiles'
 		for (const ChainLeg& L : Ch.Legs)
 		{
+			if (L.Road == -2) { Elsewhere.push_back({ D, D + std::fabs(L.S1 - L.S0) }); D += std::fabs(L.S1 - L.S0); continue; }
 			if (L.Road < 0 || static_cast<size_t>(L.Road) >= In.Roads.size() || !C.Geos[static_cast<size_t>(L.Road)].R) { Out.Skips.push_back({ "K1", "chain " + Ch.Ref + ": leg to a missing road", L.Road, 0 }); continue; }
 			Legs.push_back({ L.Road, L.S0, L.S1, D }); D += std::fabs(L.S1 - L.S0);
 		}
+		auto Away = [&](double Dv) { bool bE = false; for (const auto& E : Elsewhere) bE |= Dv >= E.first - 1e-9 && Dv <= E.second + 1e-9; if (!bE) return false; for (const LegAt& L : Legs) if (Dv >= L.D0 - ShiftMax && Dv <= L.D0 + std::fabs(L.S1 - L.S0) + ShiftMax) return false; return true; };
 		const double Total = D;
 		auto Locate = [&](double Dv, int& Ri, double& S, bool& bFwd) -> bool
 		{
@@ -734,6 +737,7 @@ namespace HtsRoadside
 		for (double Chm = First; Chm - Ch.StartKm * 1000.0 <= Total + 1e-9; Chm += (bK2 ? Hm : Step))
 		{
 			const double Dv = Chm - Ch.StartKm * 1000.0;
+			if (Away(Dv)) continue;
 			const long long Km = std::llround(std::floor(Chm / Step + 1e-9));
 			const double Frac = Chm - Km * Step;
 			if (Frac < 1e-6 || Step - Frac < 1e-6)
@@ -1350,7 +1354,7 @@ namespace HtsRoadside
 		return true;
 	}
 
-	std::vector<std::string> Audit(const Input& InRaw, const Options& Opt, const std::vector<Placement>& P)
+	std::vector<std::string> Audit(const Input& InRaw, const Options& Opt, const std::vector<Placement>& P, const TileSquare* Only)
 	{
 		std::vector<std::string> F;
 		Input In = InRaw; ResolveShoulders(In, Opt);   // the shoulder bands as Place saw them
@@ -1372,6 +1376,7 @@ namespace HtsRoadside
 		for (size_t k = 0; k < P.size(); ++k)
 		{
 			const Placement& Q = P[k];
+			if (Only && !Only->Owns(Q.X, Q.Y)) continue;
 			auto It = In.Kit.find(Q.Mesh);
 			if (It == In.Kit.end()) { F.push_back("piece " + std::to_string(k) + ": not in the kit: " + Q.Mesh); continue; }
 			if (!std::isfinite(Q.X + Q.Y + Q.Z + Q.Yaw)) { F.push_back("piece " + std::to_string(k) + ": not finite"); continue; }

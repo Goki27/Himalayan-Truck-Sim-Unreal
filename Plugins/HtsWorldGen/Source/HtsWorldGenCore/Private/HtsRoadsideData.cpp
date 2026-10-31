@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
+#include <set>
 
 namespace HtsRoadside
 {
@@ -249,19 +251,31 @@ namespace HtsRoadside
 	bool BuildChain(const ChainageSpec& Spec, const Graph& G, const std::vector<ChainLeg>* RouteLegs, Chain& Out, std::string& Why)
 	{
 		Out = Chain(); Out.Ref = Spec.Ref; Out.Cls = Spec.Cls; Out.StoneRoute = Spec.StoneRoute;
+		int Anchor = -1;
+		for (size_t r = 0; r < G.Roads.size(); ++r) if (G.Roads[r].Way == Spec.AnchorWay && G.Roads[r].Smp.size() >= 2) Anchor = static_cast<int>(r);
+		if (Anchor < 0) { Why = "anchor way " + std::to_string(Spec.AnchorWay) + " is not in the graph"; return false; }
 		if (RouteLegs) Out.Legs = *RouteLegs;
 		else
 		{
-			// the roads that carry the ref, walked from an end through the OSM nodes they share
+			// the roads that carry the ref, walked through the OSM nodes their ends share. The ref can be several pieces (an OSM gap, another section of the same NH in the square:
+			// NH 109 is two on the corridor square, 31 Oct): the anchor's piece is the chain, walked from one of its free ends
 			std::vector<int> Mine;
 			for (size_t r = 0; r < G.Roads.size(); ++r) if (NoSpace(G.Roads[r].Ref) == NoSpace(Spec.Ref) && G.Roads[r].Smp.size() >= 2 && !G.Vertices[r].empty()) Mine.push_back(static_cast<int>(r));
 			if (Mine.empty()) { Why = "no road carries " + Spec.Ref; return false; }
+			if (std::find(Mine.begin(), Mine.end(), Anchor) == Mine.end()) { Why = "anchor way " + std::to_string(Spec.AnchorWay) + " does not carry " + Spec.Ref; return false; }
 			auto EndNode = [&](int r, bool bStart) { const auto& V = G.Vertices[static_cast<size_t>(r)]; return bStart ? V.front().first : V.back().first; };
 			std::map<int64_t, std::vector<int>> At;
 			for (int r : Mine) { At[EndNode(r, true)].push_back(r); At[EndNode(r, false)].push_back(r); }
-			int Start = Mine.front(); bool bFwd = true;
+			std::set<int> Piece{ Anchor };
+			for (std::vector<int> Stack{ Anchor }; !Stack.empty();)
+			{
+				const int r = Stack.back(); Stack.pop_back();
+				for (int End = 0; End < 2; ++End) for (int q : At[EndNode(r, End == 0)]) if (Piece.insert(q).second) Stack.push_back(q);
+			}
+			int Start = Anchor; bool bFwd = true;
 			for (int r : Mine)
 			{
+				if (!Piece.count(r)) continue;
 				if (At[EndNode(r, true)].size() == 1) { Start = r; bFwd = true; break; }
 				if (At[EndNode(r, false)].size() == 1) { Start = r; bFwd = false; break; }
 			}
@@ -277,53 +291,60 @@ namespace HtsRoadside
 				r = Next;
 			}
 		}
-		auto DistOf = [&](int Ri, double S, double& D) -> bool
+		auto Finish = [&]() -> bool
 		{
-			double D0 = 0;
-			for (const ChainLeg& L : Out.Legs)
+			auto DistOf = [&](int Ri, double S, double& D) -> bool
 			{
-				const double Lo = std::min(L.S0, L.S1), Hi = std::max(L.S0, L.S1);
-				if (L.Road == Ri && S >= Lo - 1e-6 && S <= Hi + 1e-6) { D = D0 + std::fabs(S - L.S0); return true; }
-				D0 += std::fabs(L.S1 - L.S0);
+				double D0 = 0;
+				for (const ChainLeg& L : Out.Legs)
+				{
+					const double Lo = std::min(L.S0, L.S1), Hi = std::max(L.S0, L.S1);
+					if (L.Road == Ri && S >= Lo - 1e-6 && S <= Hi + 1e-6) { D = D0 + std::fabs(S - L.S0); return true; }
+					D0 += std::fabs(L.S1 - L.S0);
+				}
+				return false;
+			};
+			const Road& Ar = G.Roads[static_cast<size_t>(Anchor)];
+			double Da = 0;
+			if (!DistOf(Anchor, 0.5 * (Ar.Smp.front().S + Ar.Smp.back().S), Da)) { Why = "anchor way " + std::to_string(Spec.AnchorWay) + " is not on the chain"; return false; }
+			Out.StartKm = Spec.AnchorKm - Da / 1000.0;
+			Out.Estimated = Spec.Status == "estimated";
+			char Buf[768];
+			std::snprintf(Buf, sizeof(Buf), "%s: anchor OSM way %lld (its middle) = km %.3f [%s]; chainage measured along the chain from it; accuracy +-%.1f km", Spec.Status.c_str(), static_cast<long long>(Spec.AnchorWay), Spec.AnchorKm, Spec.Source.c_str(), Spec.AccuracyKm);
+			Out.ChainageSource = Buf;
+			Out.Places.clear();
+			double Prev = -1e300;
+			for (const ChainageSpec::PlaceIn& P : Spec.Places)
+			{
+				if (P.bKm)   // a place off the chain with its sourced km (a town behind the start, ahead of the end)
+				{
+					if (P.Km < Prev) { Why = "place " + P.Name + " lies before the place listed ahead of it"; return false; }
+					Prev = P.Km; Out.Places.push_back({ P.Name + "|" + P.Hindi, P.Km });
+					continue;
+				}
+				double Px, Py; G.ToGrid(P.Lat, P.Lon, Px, Py);
+				double Best = 1e300, BestD = 0, D0 = 0;
+				for (const ChainLeg& L : Out.Legs)
+				{
+					const Road& Rd = G.Roads[static_cast<size_t>(L.Road)];
+					const double Lo = std::min(L.S0, L.S1), Hi = std::max(L.S0, L.S1);
+					for (const Sample& Sm : Rd.Smp) if (Sm.S >= Lo && Sm.S <= Hi) { const double D = std::hypot(Sm.X - Px, Sm.Y - Py); if (D < Best) { Best = D; BestD = D0 + std::fabs(Sm.S - L.S0); } }
+					D0 += std::fabs(L.S1 - L.S0);
+				}
+				if (Best > 3000.0) { Why = "place " + P.Name + " is " + std::to_string(static_cast<int>(Best)) + " m from the chain"; return false; }
+				const double Km = Out.StartKm + BestD / 1000.0;
+				if (Km < Prev) { Why = "place " + P.Name + " lies before the place listed ahead of it: the chain runs against the chainage"; return false; }
+				Prev = Km;
+				Out.Places.push_back({ P.Name + "|" + P.Hindi, Km });
 			}
-			return false;
+			return true;
 		};
-		int Anchor = -1;
-		for (size_t r = 0; r < G.Roads.size(); ++r) if (G.Roads[r].Way == Spec.AnchorWay && G.Roads[r].Smp.size() >= 2) Anchor = static_cast<int>(r);
-		if (Anchor < 0) { Why = "anchor way " + std::to_string(Spec.AnchorWay) + " is not in the graph"; return false; }
-		const Road& Ar = G.Roads[static_cast<size_t>(Anchor)];
-		double Da = 0;
-		if (!DistOf(Anchor, 0.5 * (Ar.Smp.front().S + Ar.Smp.back().S), Da)) { Why = "anchor way " + std::to_string(Spec.AnchorWay) + " is not on the chain"; return false; }
-		Out.StartKm = Spec.AnchorKm - Da / 1000.0;
-		Out.Estimated = Spec.Status == "estimated";
-		char Buf[768];
-		std::snprintf(Buf, sizeof(Buf), "%s: anchor OSM way %lld (its middle) = km %.3f [%s]; chainage measured along the chain from it; accuracy +-%.1f km", Spec.Status.c_str(), static_cast<long long>(Spec.AnchorWay), Spec.AnchorKm, Spec.Source.c_str(), Spec.AccuracyKm);
-		Out.ChainageSource = Buf;
-		double Prev = -1e300;
-		for (const ChainageSpec::PlaceIn& P : Spec.Places)
-		{
-			if (P.bKm)   // a place off the chain with its sourced km (a town behind the start, ahead of the end)
-			{
-				if (P.Km < Prev) { Why = "place " + P.Name + " lies before the place listed ahead of it"; return false; }
-				Prev = P.Km; Out.Places.push_back({ P.Name + "|" + P.Hindi, P.Km });
-				continue;
-			}
-			double Px, Py; G.ToGrid(P.Lat, P.Lon, Px, Py);
-			double Best = 1e300, BestD = 0, D0 = 0;
-			for (const ChainLeg& L : Out.Legs)
-			{
-				const Road& Rd = G.Roads[static_cast<size_t>(L.Road)];
-				const double Lo = std::min(L.S0, L.S1), Hi = std::max(L.S0, L.S1);
-				for (const Sample& Sm : Rd.Smp) if (Sm.S >= Lo && Sm.S <= Hi) { const double D = std::hypot(Sm.X - Px, Sm.Y - Py); if (D < Best) { Best = D; BestD = D0 + std::fabs(Sm.S - L.S0); } }
-				D0 += std::fabs(L.S1 - L.S0);
-			}
-			if (Best > 3000.0) { Why = "place " + P.Name + " is " + std::to_string(static_cast<int>(Best)) + " m from the chain"; return false; }
-			const double Km = Out.StartKm + BestD / 1000.0;
-			if (Km < Prev) { Why = "place " + P.Name + " lies before the place listed ahead of it: the chain runs against the chainage"; return false; }
-			Prev = Km;
-			Out.Places.push_back({ P.Name + "|" + P.Hindi, Km });
-		}
-		return true;
+		if (Finish()) return true;
+		if (RouteLegs || Why.find("runs against the chainage") == std::string::npos) return false;
+		// walked from the end where the chainage is highest: turned round (the places are listed in rising chainage)
+		std::reverse(Out.Legs.begin(), Out.Legs.end());
+		for (ChainLeg& L : Out.Legs) std::swap(L.S0, L.S1);
+		return Finish();
 	}
 
 	std::string InstancesJson(const std::vector<Placement>& P, const std::map<std::string, std::string>& MeshRename)

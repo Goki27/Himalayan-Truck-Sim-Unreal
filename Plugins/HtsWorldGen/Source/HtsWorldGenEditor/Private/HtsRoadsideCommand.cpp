@@ -32,6 +32,34 @@ namespace
 
 	std::string RsUtf8(const FString& S) { return std::string(TCHAR_TO_UTF8(*S)); }
 
+	/** The region button's tiles (road's REGION_BUTTON_DESIGN.md): -Folder=T_<i>_<j>/Roadside_Corridor puts a tile's pieces in its own folder and -Offset=x,y (game metres) moves them in the
+	 *  region map; a run replaces and checks only its own folder. The corridor run (no -Folder) leaves the tiles' T_ folders alone. */
+	struct FRsTarget
+	{
+		FString Folder = RoadsideFolder; FVector Off = FVector::ZeroVector;
+		bool bTile() const { return Folder != RoadsideFolder; }
+		bool Read(const FString& Params, FString& Error)
+		{
+			FParse::Value(*Params, TEXT("Folder="), Folder, false);
+			FString O;
+			if (FParse::Value(*Params, TEXT("Offset="), O, false))
+			{
+				FString X, Y;
+				if (!O.Split(TEXT(","), &X, &Y) || !X.IsNumeric() || !Y.IsNumeric()) { Error = TEXT("-Offset=<x>,<y> takes two numbers in game metres, got ") + O; return false; }
+				Off = FVector(FCString::Atod(*X), FCString::Atod(*Y), 0.0) * 100.0;
+			}
+			if (Folder.IsEmpty() || Folder.StartsWith(TEXT("/")) || Folder.Contains(TEXT(".."))) { Error = TEXT("-Folder= must be an outliner folder such as T_1_0/Roadside_Corridor, got ") + Folder; return false; }
+			return true;
+		}
+		/** An actor of this run: in its folder; a corridor run also takes kit actors outside every tile folder (an earlier run before the folders existed). */
+		bool Mine(AActor* A, bool bKitMesh) const
+		{
+			const FString P = A->GetFolderPath().ToString();
+			if (bTile()) return P == Folder;
+			return P.StartsWith(RoadsideFolder) || (bKitMesh && !P.StartsWith(TEXT("T_")));
+		}
+	};
+
 	/** -Task=Roadside -Graph=<graph_v2.json> -Terrain=<terrain.json> -Kit=<roadside_kit_manifest.json> -Standards=<folder> -Chainage=<folder> -Out=<folder> [-Corridor=<corridor.json>] [-Country=IN]
 	 *  [-Verge=2.2] [-Seed=1] : the placement and its audit. Exit 0 when the audit finds nothing. */
 	int32 RoadsideMain(const FString& Params)
@@ -40,7 +68,7 @@ namespace
 		if (!FParse::Value(*Params, TEXT("Graph="), GraphFile) || !FParse::Value(*Params, TEXT("Terrain="), TerrainFile) || !FParse::Value(*Params, TEXT("Kit="), KitFile)
 			|| !FParse::Value(*Params, TEXT("Standards="), StdDir) || !FParse::Value(*Params, TEXT("Chainage="), ChainDir) || !FParse::Value(*Params, TEXT("Out="), OutDir))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>] [-Pois=<pois.json>;<places.json>] [-SignsRoot=<project> -SignsOsm=<osm folder>]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>] [-Pois=<pois.json>;<places.json>] [-SignsRoot=<project> -SignsOsm=<osm folder>] [-Tile [-Halo=2000]]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Corridor="), CorridorFile);
@@ -64,6 +92,8 @@ namespace
 		}
 		// -Seat=<m>: the road surface = the carved ground under the centre line + the seat (road R5: the graph's z sits above the built surface)
 		FParse::Value(*Params, TEXT("Seat="), A.SeatM);
+		A.bTile = FParse::Param(*Params, TEXT("Tile"));   // the graph's folder is a region tile t_<i>_<j> (road's REGION_BUTTON_DESIGN.md): its neighbours' roads joined, its own square written
+		FParse::Value(*Params, TEXT("Halo="), A.HaloM);
 		// G1: the sign stage's direction / town boards and route shields too (HtsSigns on the corridor at 1:1, into <Out>/signs)
 		FString SignsRoot, SignsOsm;
 		if (FParse::Value(*Params, TEXT("SignsRoot="), SignsRoot)) { A.SignsRoot = Full(SignsRoot); if (FParse::Value(*Params, TEXT("SignsOsm="), SignsOsm)) A.SignsOsm = Full(SignsOsm); }
@@ -85,7 +115,7 @@ namespace
 	}
 
 	/** roadside_instances.json: mesh -> rows [x, y, z, yaw, sx, sy, sz, pitch] in game metres. */
-	bool ReadInstances(const FString& File, TMap<FString, TArray<FTransform>>& Out, int32& Rows, FString& Error)
+	bool ReadInstances(const FString& File, TMap<FString, TArray<FTransform>>& Out, int32& Rows, FString& Error, const FVector& Off = FVector::ZeroVector)
 	{
 		FString Text;
 		if (!FFileHelper::LoadFileToString(Text, *File)) { Error = TEXT("cannot read ") + File; return false; }
@@ -104,7 +134,7 @@ namespace
 				double N[8] = { 0, 0, 0, 0, 1, 1, 1, 0 };
 				for (int32 k = 0; k < FMath::Min(A->Num(), 8); ++k) N[k] = (*A)[k]->AsNumber();
 				for (double X : N) if (!FMath::IsFinite(X)) { Error = KV.Key + TEXT(": a number that is not finite"); return false; }
-				T.Add(FTransform(FRotator(N[7], N[3], 0.0), FVector(N[0], N[1], N[2]) * 100.0, FVector(N[4], N[5], N[6])));
+				T.Add(FTransform(FRotator(N[7], N[3], 0.0), FVector(N[0], N[1], N[2]) * 100.0 + Off, FVector(N[4], N[5], N[6])));
 				++Rows;
 			}
 		}
@@ -143,7 +173,7 @@ namespace
 	}
 
 	/** -Task=RoadsideLevel -Map=/Game/HimalayanTruckSim/Maps/Corridor/<Name> -Instances=<roadside_instances.json> [-MeshFolder=/Game/HimalayanTruckSim/Roads/Accessories]
-	 *  [-StoneFolder=<lettered km stones>] [-CellM=256] : one actor per cell (outliner folder Roadside_Corridor) holding one instanced-mesh component per piece, collision on (the barriers stop
+	 *  [-StoneFolder=<lettered km stones>] [-CellM=256] [-Folder=T_<i>_<j>/Roadside_Corridor -Offset=<x>,<y>] : one actor per cell (outliner folder Roadside_Corridor) holding one instanced-mesh component per piece, collision on (the barriers stop
 	 *  a truck), replacing what an earlier run put there; saves the map. Every mesh must exist before anything is changed. */
 	int32 RoadsideLevelMain(const FString& Params)
 	{
@@ -152,7 +182,8 @@ namespace
 		if (!FParse::Value(*Params, TEXT("Map="), Map) || !FParse::Value(*Params, TEXT("Instances="), File)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=RoadsideLevel -Map= -Instances= [-MeshFolder=] [-StoneFolder=] [-CellM=256]")); return 1; }
 		FParse::Value(*Params, TEXT("MeshFolder="), MeshFolder); FParse::Value(*Params, TEXT("StoneFolder="), StoneFolder); FParse::Value(*Params, TEXT("CellM="), CellM);
 		TMap<FString, TArray<FTransform>> ByMesh; int32 Rows = 0; FString Err;
-		if (!ReadInstances(FPaths::ConvertRelativePathToFull(File), ByMesh, Rows, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside level: %s"), *Err); return 3; }
+		FRsTarget Tg; if (!Tg.Read(Params, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside level: %s"), *Err); return 1; }
+		if (!ReadInstances(FPaths::ConvertRelativePathToFull(File), ByMesh, Rows, Err, Tg.Off)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside level: %s"), *Err); return 3; }
 		FWorldPartitionHelpers::FForEachActorWithLoadingResult Keep;
 		UWorld* World = RsOpen(Map, &Keep, Err);
 		if (!World) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside level: %s"), *Err); return 3; }
@@ -165,9 +196,9 @@ namespace
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			TArray<UHierarchicalInstancedStaticMeshComponent*> Hs; It->GetComponents(Hs);
-			bool bMine = It->GetFolderPath().ToString().StartsWith(RoadsideFolder);
-			for (UHierarchicalInstancedStaticMeshComponent* H : Hs) bMine |= H->GetStaticMesh() && H->GetStaticMesh()->GetName().StartsWith(TEXT("SM_HTS_Rd_"));
-			if (!bMine) continue;
+			bool bKit = false;
+			for (UHierarchicalInstancedStaticMeshComponent* H : Hs) bKit |= H->GetStaticMesh() && H->GetStaticMesh()->GetName().StartsWith(TEXT("SM_HTS_Rd_"));
+			if (!Tg.Mine(*It, bKit)) continue;
 			Old.Add(*It);
 			if (UPackage* Ext = It->GetExternalPackage()) OldFiles.Add(FPackageName::LongPackageNameToFilename(Ext->GetName(), FPackageName::GetAssetPackageExtension()));
 		}
@@ -203,8 +234,8 @@ namespace
 				H->SetStaticMesh(Meshes[M.Key]);
 				Spawned += H->AddInstances(M.Value, true, true).Num();
 			}
-			Actor->SetFolderPath(FName(RoadsideFolder));
-			Actor->SetActorLabel(FString::Printf(TEXT("Roadside_%d_%d"), Cell.Key.X, Cell.Key.Y));
+			Actor->SetFolderPath(FName(*Tg.Folder));
+			Actor->SetActorLabel(Tg.bTile() ? FString::Printf(TEXT("Roadside_%s_%d_%d"), *Tg.Folder.Replace(TEXT("/"), TEXT("_")), Cell.Key.X, Cell.Key.Y) : FString::Printf(TEXT("Roadside_%d_%d"), Cell.Key.X, Cell.Key.Y));
 			++Actors;
 		}
 		if (Spawned != Rows) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside level: %d of %d instances spawned; not saved"), Spawned, Rows); return 5; }
@@ -220,9 +251,10 @@ namespace
 	int32 CheckRoadsideLevelMain(const FString& Params)
 	{
 		FString Map, File;
-		if (!FParse::Value(*Params, TEXT("Map="), Map) || !FParse::Value(*Params, TEXT("Instances="), File)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CheckRoadsideLevel -Map= -Instances=")); return 1; }
+		if (!FParse::Value(*Params, TEXT("Map="), Map) || !FParse::Value(*Params, TEXT("Instances="), File)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CheckRoadsideLevel -Map= -Instances= [-Folder=T_<i>_<j>/Roadside_Corridor -Offset=<x>,<y>]")); return 1; }
 		TMap<FString, TArray<FTransform>> ByMesh; int32 Rows = 0; FString Err;
-		if (!ReadInstances(FPaths::ConvertRelativePathToFull(File), ByMesh, Rows, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside check: %s"), *Err); return 3; }
+		FRsTarget Tg; if (!Tg.Read(Params, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside check: %s"), *Err); return 1; }
+		if (!ReadInstances(FPaths::ConvertRelativePathToFull(File), ByMesh, Rows, Err, Tg.Off)) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside check: %s"), *Err); return 3; }
 		FWorldPartitionHelpers::FForEachActorWithLoadingResult Keep;
 		UWorld* World = RsOpen(Map, &Keep, Err);
 		if (!World) { UE_LOG(LogHtsWorldGen, Error, TEXT("roadside check: %s"), *Err); return 3; }
@@ -237,7 +269,7 @@ namespace
 			TArray<UHierarchicalInstancedStaticMeshComponent*> Hs; It->GetComponents(Hs);
 			bool bMine = false;
 			for (UHierarchicalInstancedStaticMeshComponent* H : Hs) if (H->GetStaticMesh() && H->GetStaticMesh()->GetName().StartsWith(TEXT("SM_HTS_Rd_"))) bMine = true;
-			if (!bMine) continue;
+			if (!bMine || !Tg.Mine(*It, true)) continue;   // a tile run: its own folder; the corridor run: not the tiles' folders
 			++Actors; Folders.Add(It->GetFolderPath().ToString());
 			for (UHierarchicalInstancedStaticMeshComponent* H : Hs)
 			{
@@ -285,6 +317,7 @@ namespace
 		int32 Comps = 0, CompsBad = 0; TSet<FString> NoGeom;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
+			if (!Tg.Mine(*It, true)) continue;
 			TArray<UHierarchicalInstancedStaticMeshComponent*> Hs; It->GetComponents(Hs);
 			for (UHierarchicalInstancedStaticMeshComponent* H : Hs)
 			{
