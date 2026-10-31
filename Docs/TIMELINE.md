@@ -4,11 +4,11 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 17:15
+Last update: Sat 31 Oct 17:25
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
-| 1 | look20/21 test runs + famous-spots tour | road | P0 | 90 % | Sat 31 Oct 17:30 | look21 tour posted as 17-25; flaws (own truck in frame, cam in grass, blocks not yet in) → redo in look22 |
+| 1 | look20-24 test runs + famous-spots tour | road | P0 | 90 % | Sat 31 Oct 20:00 (was 17:30) | look22 done (15 of 16 sheets, seams 6 of 143 > 2 cm); look23 (hairpin + VIL asphalt) ~18:40, look24 (bridges) ~20:00 |
 | 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 100 % | Sat 31 Oct 15:20 | DONE 15:02 (Result: Succeeded) |
 | 3 | Sky check: night headlights + wet ground not white | sky | P0 | 100 % | Sat 31 Oct 17:15 | DONE ~16:30: beam proven with the lamp check on every frame (road in beam 0.15 cd/m², a real 5 lux dipped beam gives ~0.13) |
 | 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 90 % | Sat 31 Oct 22:00 | orders given 14:0x |
@@ -20,7 +20,7 @@ Last update: Sat 31 Oct 17:15
 | 10 | Visual review desk (numbered pictures + feedback) | visual-review | P0 | ongoing | every look run | 11 images posted |
 | 11 | CORRIDOR ACCEPTED (roads + everything on and near the road) | all | P0 | 80 % | Sun 1 Nov 12:00 | after tasks 1-9 |
 | 12 | Region button: 4-tile test | road | P0 | 40 % | Sun 1 Nov 18:00 | R1-R2b in main |
-| 13 | Full map roads: Uttarakhand | road + env-gap | P0 | 5 % | Wed 4 Nov | after 12 |
+| 13 | Full map roads: Uttarakhand | road + env-gap | P0 | 5 % | Fri 6 Nov (was Wed 4 Nov) | after 12 + 27 |
 | 14 | Full map roads: Himachal, Ladakh, Nepal | road + env-gap | P1 | 0 % | Sun 8 Nov | sign data being collected |
 | 15 | Rivers 1:1 (water, beds, bridges over them) | road | P1 | 0 % | Wed 11 Nov | after full map |
 | 16 | Ground: forest, villages, fields | road + env-gap | P1 | 5 % | Sun 15 Nov | ground colour only so far |
@@ -31,6 +31,7 @@ Last update: Sat 31 Oct 17:15
 | 24 | Truss + Bailey bridges built level while the road climbs (Tandi +5 %: asphalt 3.6 m into the portals) | bridge-builder + road | P0 | 60 % | Sat 31 Oct 17:30 | kit fixed 248deb539 (5.0 m portal headroom); road mirrors it + look22 |
 | 25 | Traffic: reverse through a junction onto a side road (forced hairpin-0 scene) | traffic | P2 | 0 % | Mon 2 Nov 18:00 | after the in-game corridor check |
 | 26 | Far-terrain horizon ring (no blue map edge at the Kosi gorge; 30 m DEM, 40 km) | road | P1 | 0 % | Sun 1 Nov 18:00 | region button R2g |
+| 27 | Canopy-corrected DEM (SRTM reads tree tops: Majkhali box cuts, pale flat ridges); ETH canopy height 10 m CC BY 4.0 | road | P0 | 0 % | Tue 3 Nov 18:00 | starts Sun after #11; then R2i junction height smoothing |
 | 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P2 | 10 % | Mon 2 Nov | cause found 30 Oct |
 | 20 | Optimization picks (Nanite→LODs, AO half) | perf | P2 | 0 % | Mon 2 Nov | head decides (standing yes) |
 | 21 | People + animals (Mass AI) | traffic | P3 | 10 % | after the full map | research done |
