@@ -372,6 +372,7 @@ FHtsMesherOptions HtsCorridorRoads::MesherOptions()
 	O.bSkipPreparation = true;          // nothing moved, merged, widened, rounded or lengthened
 	O.bDeadEnds = false;                // no turning area that the data does not have
 	O.bFreeEnds = false;                // no tip (narrowing) or cap (bulb) at a free end
+	O.bStructures = false;              // G14i: no 19:1 generic bridge structures (95 cm rails along every deck edge, piers every 14 m): the kit builds the bridges; on a narrow deck the rails met the centreline (look18: a "road surface" 98 cm over the 12 m deck of way 636624370)
 	O.bDeckLineJoints = true;           // G14: a plain road meets a deck on the deck's own start line (the kit's abutment stands there), not on the bisector: no road mesh over a deck's footprint
 	O.DeckLineMaxBendDeg = 70.0;        // G14b: ... for bends up to 70 deg and while the road's end blend can turn that far without folding (DeckLineMaxTurnDeg); the square has 7 joints over 75 deg (the road turns onto the bridge at the abutment node): the bisector stays there, the overrun is named sharp
 	O.bPadPaths = false;                // a junction is the union of its roads plus the kerb returns, no paved turning paths
@@ -618,6 +619,11 @@ namespace
 	}
 }
 
+namespace
+{
+	int32 RdsBridgeStrips(const HtsCorridorRoads::FResult& R) { int32 N = 0; for (const FHtsStrip& St : R.Strips.Strips) N += St.bBridge && St.Stations() >= 2; return N; }      // G14i: the deck strips (the mesher counts bridges only when it builds its generic structures)
+}
+
 FString HtsCorridorRoads::Report(const FResult& R)
 {
 	const FHtsMesherStats& M = R.Mesh;
@@ -628,7 +634,7 @@ FString HtsCorridorRoads::Report(const FResult& R)
 		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,\"furniture\":\"%s\",\"furniture_triangles\":%d,\"furniture_on_road\":%d,\"furniture_in_keepout\":%d,\"culvert_ways\":%d,\"deck_joints\":%d,\"deck_pads\":%d,\"deck_overruns\":%d,\"deck_overruns_sharp\":%d,\"deck_overrun_worst_m\":%.2f,\"deck_overrun_names\":[%s],")
 		TEXT("\"ground_use\":{\"size\":%d,\"texel_m\":%.3f,\"road_texels\":%lld,\"bare_texels\":%lld},\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, drain / parapet band %.1f m at road level beyond the shoulder (1.5 / 1.0 / 0.75 / 0.5 m by class, IRC:52 Table 6.2), cut wedge 1:%.2f (faces 53-63 deg), fill 1:%.2f (SP:73 4.2.3.2), faces up to 50 m; barriers: fill >= 3 m (SP:73 9.7.1), curves R <= 450 m NH/SH + 20 m, R <= 150 m + 100 m, runs >= 50 m (IRC:119)\"}"),
 		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
-		R.BuriedWorstM, M.Pads, M.PadsBuilt, M.Bridges, M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
+		R.BuriedWorstM, M.Pads, M.PadsBuilt, RdsBridgeStrips(R), M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
 		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax,
 		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, *R.FurnitureStats.ToString().Replace(TEXT("\""), TEXT("'")), R.FurnitureTriangles, R.FurnitureOnRoad, R.FurnitureInKeepOut, R.NetStats.Culverts, R.NetStats.DeckJoints.Num(), R.NetStats.DeckPads, R.DeckOverruns, R.DeckOverrunsSharp, R.DeckOverrunWorstM, *RdsQuotedList(R.DeckOverrunNames), R.GroundUse.Size, R.GroundUse.TexelM, R.GroundUse.RoadTexels, R.GroundUse.BareTexels, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
 }

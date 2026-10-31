@@ -32,6 +32,9 @@ namespace HtsCorridor
 		double SquareM = 0.0;             // > 0: every drivable way in this square (the terrain's, centred on the route's extent) is a road, cut at its edge (producer 30 Oct: the whole network); 0 = the buffer of the route
 		double SquareMarginM = 100.0;     // ... less this each side (the terrain square is centred on the processed route: a little off; the meshes stay on the terrain)
 		FVector2d SquareCentre = FVector2d(NAN, NAN);   // R2a (region button): the square's centre (lat, lon) when given, a tile of a region at its grid position; else the route's extent
+		FIntPoint Tile = FIntPoint(0, 0);   // R2c: with SquareCentre = the region's anchor, the square is tile (i, j): the anchor + (i, j) x SquareM in the grid (x east, y north), on the quad grid
+		double GridHeightM = NAN;         // R2c: the ground grid's height (its scale 1 + h / R) when given: one frame for every tile of a region (regions.json grid_height_m); else the route's mean
+		double ZScale = NAN;              // R2c: the region's landscape z scale (regions.json z_scale) when given: every tile quantises its heights on one lattice, so a shared vertex reads the same height on both tiles (BuildTerrain); else per square from its DEM range
 		double PlanToleranceM = 6.0;      // corner fit: a node moves at most this far (OSM vs Ordnance Survey: 6 m mean offset, Haklay 2010, Env. Plan. B 37(4)); 0 = OSM polyline as mapped
 		// the grade-limited profile (GL1, 31 Oct 2026): after the Gaussian, a road's grade is capped by the exceptional gradient of its terrain class (IRC:52-2019 Table 6.12: mountainous terrain 7 %, steep
 		// terrain 8 %; cl. 2.1-2.2: steep = a cross slope over 60 %, mountainous 25-60 %; the table's "above 3,000 m" column takes the mountainous values), inside hairpin bends by cl. 6.10.1(e) (1 in 40 over
@@ -101,7 +104,7 @@ namespace HtsCorridor
 		bool bLevelDeck = false;          // G14c: a deck level by design (Spec.LevelDeckWays / bridge:structure=arch): LevelDeckHeight and the pinned approaches run after every profile
 		int32 Lanes = 1;                  // graph lanes (both directions)
 		TArray<FEdgeRun> EdgeL, EdgeR;    // EdgeKinds of the processed centreline
-		double LengthM() const;          // 3D length of the processed centreline
+		HTSWORLDGENCORE_API double LengthM() const;   // 3D length of the processed centreline (exported: the tests read it)
 	};
 
 	struct FRouteLeg { int32 Road = INDEX_NONE; int32 From = 0, To = 0; };     // a stretch of a road between two of its node indices (From > To = driven against the way)
@@ -121,6 +124,21 @@ namespace HtsCorridor
 	/** G14c: a deck levelled by design (a masonry arch): its chord ends, the height chosen (LevelDeckHeight) and why, the approaches pinned to it. */
 	struct FDeckLevel { int64 Way = 0; double Z0 = 0.0, Z1 = 0.0, HeightM = 0.0; FString Rule; TArray<FDeckApproach> Approaches; };
 
+	/** R2c (31 Oct 2026): a road end on the square's boundary (the tile's edge): a synthetic node (Node < 0) where a way's segment crosses it, or a mapped node on the line. Its height is
+	 *  pinned (HeightM: the way's DEM heights smoothed along the WHOLE way at that point, the same number on both tiles) and the road graded again from it (PinEndGrade, BlendM). */
+	struct FEdgeEnd
+	{
+		int64 Way = 0;
+		int64 Node = 0;
+		int32 Road = INDEX_NONE;
+		bool bAtStart = false;
+		FVector3d P = FVector3d::ZeroVector;   // grid metres, z = the pinned height
+		FVector2d Out = FVector2d(0, 0);       // the unit tangent out of the square
+		double WidthM = 0.0;
+		double HeightM = 0.0;
+		double BlendM = 0.0;
+	};
+
 	struct FCorridor
 	{
 		FSpec Spec;
@@ -139,6 +157,9 @@ namespace HtsCorridor
 		int32 DecksCapped = 0;             // GL1: bridge decks whose lower end was raised to DeckMaxGrade (the DEM averaged the gorge under it)
 		int32 DecksLevelled = 0;           // G14: bridge decks levelled by design (Spec.LevelDeckWays or bridge:structure=arch)
 		TArray<FDeckLevel> DeckLevels;     // G14c: ... each with its height, rule and pinned approaches (the Kosi report)
+		FVector2d SquareCentreXY = FVector2d(NAN, NAN);   // R2c: the square's centre in the grid (square mode), SquareHalfM its half side less the margin: the cut lines
+		double SquareHalfM = 0.0;
+		TArray<FEdgeEnd> EdgeEnds;         // R2c: every road end on the square's boundary, pinned (corridor.json edge_ends; HtsCorridorTiles::CheckSeams)
 	};
 
 	/**
@@ -308,6 +329,13 @@ namespace HtsCorridor
 	/** Writes the .r16 (little-endian uint16, row 0 = north) and a JSON with the numbers an import needs (verts, quad, actor z, z scale, the grid, the DEM) and the route start
 	 *  ("start": grid x, y, z of the first route point and the unit direction dx, dy toward the route 10 m on: the level's player start). */
 	HTSWORLDGENCORE_API bool SaveTerrain(const FTerrain& T, const FCorridor& C, const FString& R16File, const FString& JsonFile, FString& OutError);
+
+	/** R2c: reads a terrain.json (verts, quad_m, x0_m, y0_m, actor_z_m, z_scale) and the .r16 beside it back into an FTerrain. */
+	HTSWORLDGENCORE_API bool LoadTerrain(const FString& JsonFile, FTerrain& Out, FString& OutError);
+
+	/** R2c: the part of segment A-B inside the axis-aligned square (centre C, half side HalfM) as parameters OutT0 <= OutT1 of A + t (B - A); false when it misses (a touch at a
+	 *  single point counts as a miss). Liang-Barsky. */
+	HTSWORLDGENCORE_API bool ClipSegmentToSquare(const FVector2d& A, const FVector2d& B, const FVector2d& C, double HalfM, double& OutT0, double& OutT1);
 
 	/**
 	 * The corridor's lane-graph data, schema v2 (agreed with the traffic session on 30 Oct 2026): geometric facts only, no vehicle results (traffic decides per class from the

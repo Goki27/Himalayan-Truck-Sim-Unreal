@@ -533,7 +533,8 @@ void CorridorRoads(FChecks& C, const FString& Work)
 			C.Check(Sb.Pieces == 6 && Sb.Junctions == 1 && Nb.Junctions.Num() == 1 && Nb.Junctions[0].Arms.Num() == 4 && Sb.Joints == 2, FString::Printf(TEXT("G1 6 pieces, one 4-arm crossing, 2 joints at the deck ends (got %d pieces, %d junctions, %d joints, %d skipped, %d corridor roads)"), Sb.Pieces, Sb.Junctions, Sb.Joints, Sb.Skipped, Cb.Roads.Num()));
 			HtsCorridorRoads::FResult Rb;
 			const bool bB = HtsCorridorRoads::Build(Cb, Tb, Rb, E);
-			C.Check(bB && Rb.Mesh.Bridges >= 1 && Rb.WidthWorstM <= 1e-3 && Rb.NarrowedStations == 0, FString::Printf(TEXT("R7 the deck is built and every station keeps the record width (%d bridges, worst %.4f m) %s"), Rb.Mesh.Bridges, Rb.WidthWorstM, *E));
+			int32 NbDeck = 0; for (const FHtsStrip& Sd : Rb.Strips.Strips) NbDeck += Sd.bBridge && Sd.Stations() >= 2;      // G14i: the deck strips themselves (the mesher counts bridges only with its generic structures, off in the corridor)
+			C.Check(bB && NbDeck >= 1 && Rb.WidthWorstM <= 1e-3 && Rb.NarrowedStations == 0, FString::Printf(TEXT("R7 the deck is built and every station keeps the record width (%d deck strips, worst %.4f m) %s"), NbDeck, Rb.WidthWorstM, *E));
 			C.Check(bB && Rb.Mesh.PadsBuilt == 1 && Rb.BuriedWorstM < 0.0, FString::Printf(TEXT("R7 the crossing has its surface, no edge under the ground (pads %d, buried %.3f m)"), Rb.Mesh.PadsBuilt, Rb.BuriedWorstM));
 		}
 	}
@@ -781,10 +782,103 @@ void CorridorSquare(FChecks& C, const FString& Work)
 	if (bSq)
 	{
 		const FRoad* T30 = Sq.Roads.FindByPredicate([](const FRoad& R) { return R.Source && R.Source->Id == 30; });
-		C.Check(T30 && T30->NodeIds == TArray<int64>({ 6, 7 }) && T30->bClipped, TEXT("K22 a way that leaves the square is cut at its last node inside, flagged clipped"));
+		C.Check(T30 && T30->NodeIds.Num() == 3 && T30->NodeIds[0] == 6 && T30->NodeIds[1] == 7 && T30->NodeIds[2] < 0 && T30->bClipped && T30->Centre.Num() >= 2 && FMath::Abs(T30->Centre.Last().Y - (Sq.SquareCentreXY.Y + Sq.SquareHalfM)) < 1e-6,
+			FString::Printf(TEXT("K22 a way that leaves the square is cut AT THE EDGE (R2c): its last node is synthetic, on the north boundary line (got %d nodes, end y %.3f, boundary %.3f), flagged clipped"), T30 ? T30->NodeIds.Num() : -1, T30 && T30->Centre.Num() ? T30->Centre.Last().Y : 0.0, Sq.SquareCentreXY.Y + Sq.SquareHalfM));
 		TArray<TArray<int64>> Runs; for (const FRoad& R : Sq.Roads) if (R.Source && R.Source->Id == 40) Runs.Add(R.NodeIds);
-		C.Check(Runs.Num() == 2 && Runs.Contains(TArray<int64>({ 9, 10 })) && Runs.Contains(TArray<int64>({ 12, 13 })), TEXT("K22 out and back in: two roads, each its run of nodes inside"));
+		auto RunIs = [](const TArray<int64>& Rn, int64 A, int64 B, bool bCutAtEnd) { return Rn.Num() == 3 && (bCutAtEnd ? (Rn[0] == A && Rn[1] == B && Rn[2] < 0) : (Rn[0] < 0 && Rn[1] == A && Rn[2] == B)); };
+		C.Check(Runs.Num() == 2 && Runs.ContainsByPredicate([&](const TArray<int64>& Rn) { return RunIs(Rn, 9, 10, true); }) && Runs.ContainsByPredicate([&](const TArray<int64>& Rn) { return RunIs(Rn, 12, 13, false); }),
+			TEXT("K22 out and back in: two roads, each its run of nodes inside plus the synthetic cut on the east edge (R2c)"));
 		C.Check(Sq.ExcludedWays.Num() == 0, TEXT("K22 C11 coverage: no drivable way in the square dropped"));
+	}
+	// R2c (31 Oct 2026, the region button): a tile is cut at its EDGE, not at its last node inside. The crossing segment gets a synthetic node (id < 0) on the boundary (margin 0: the
+	// terrain's edge), the road's end there is pinned to the way's smoothed DEM height at that point (EdgeCutHeight: the Gaussian along the WHOLE way's polyline, so both tiles compute
+	// the same number from the same snapshot and DEM) and graded again from the pin (PinEndGrade). Two neighbouring tiles then meet: the same point, height, tangent and width on the
+	// shared edge (HtsCorridorTiles::CheckSeams). A segment that crosses a corner with no node inside is a road of two synthetic nodes. One frame per region: the grid is centred on
+	// the anchor (SquareCentre) at the region's GridHeightM, and tile (i, j) is the square at (i, j) x SquareM from it.
+	{
+		double T0 = 0, T1 = 0;
+		const bool bC1 = ClipSegmentToSquare(FVector2d(-600, 0), FVector2d(600, 0), FVector2d(0, 0), 400.0, T0, T1) && FMath::IsNearlyEqual(T0, 1.0 / 6.0, 1e-12) && FMath::IsNearlyEqual(T1, 5.0 / 6.0, 1e-12);
+		double U0 = 0, U1 = 0; const bool bC2 = !ClipSegmentToSquare(FVector2d(500, -600), FVector2d(500, 600), FVector2d(0, 0), 400.0, U0, U1);
+		double V0 = 0, V1 = 0; const bool bC3 = ClipSegmentToSquare(FVector2d(0, 0), FVector2d(0, 800), FVector2d(0, 0), 400.0, V0, V1) && V0 == 0.0 && FMath::IsNearlyEqual(V1, 0.5, 1e-12);
+		double W0 = 0, W1 = 0; const bool bC4 = ClipSegmentToSquare(FVector2d(1100, 450), FVector2d(1250, 300), FVector2d(800, 0), 400.0, W0, W1) && FMath::IsNearlyEqual(W0, 1.0 / 3.0, 1e-12) && FMath::IsNearlyEqual(W1, 2.0 / 3.0, 1e-12);
+		C.Check(bC1 && bC2 && bC3 && bC4, FString::Printf(TEXT("E0 ClipSegmentToSquare: through (%.4f..%.4f), beside (none), from inside (%.4f..%.4f), the corner clip (%.4f..%.4f)"), T0, T1, V0, V1, W0, W1));
+		FHtsCorridorOsm O2; O2.South = 29.5; O2.West = 79.5; O2.North = 29.7; O2.East = 79.7;
+		auto Node2 = [&](int64 Id, double La, double Lo) { FHtsOsmNodeRec& N = O2.Nodes.AddDefaulted_GetRef(); N.Id = Id; N.Lat = La; N.Lon = Lo; };
+		auto Way2 = [&](int64 Id, TArray<int64> Refs, const TCHAR* Hw) { FHtsOsmWayRec& W = O2.Ways.AddDefaulted_GetRef(); W.Id = Id; W.Refs = Refs; W.Tags.Keys.Add(TEXT("highway")); W.Tags.Values.Add(Hw); };
+		// the anchor (29.600, 79.600) is the region's grid origin; tiles of 800 m (201 x 4 m): tile 0,0 spans x, y in [-400, 400], tile 1,0 x in [400, 1200]
+		Node2(101, 29.5995, 79.5970); Node2(102, 29.6020, 79.6030); Node2(103, 29.6025, 79.6080); Node2(104, 29.6025, 79.6130);     // way 110 crosses x = 400 between 102 and 103, x = 1200 between 103 and 104
+		Node2(106, 29.604070, 79.611365); Node2(107, 29.602713, 79.612915);                                                            // way 120 clips the north-east corner of tile 1,0: no node inside
+		Node2(108, 29.5990, 79.5985); Node2(109, 29.5985, 79.5995);                                                                    // way 130 lies inside tile 0,0
+		Way2(110, { 101, 102, 103, 104 }, TEXT("tertiary"));
+		Way2(120, { 106, 107 }, TEXT("unclassified"));
+		Way2(130, { 108, 109 }, TEXT("track"));
+		FSpec Sp; Sp.Name = TEXT("tile"); Sp.Waypoints = { FVector2d(29.5995, 79.5970), FVector2d(29.6025, 79.6080) };
+		Sp.SquareM = 800.0; Sp.SquareMarginM = 0.0; Sp.SquareCentre = FVector2d(29.600, 79.600); Sp.GridHeightM = 1500.0; Sp.ZScale = 280.239132;      // the region's grid height and z scale (regions.json): one frame, one height lattice
+		FCorridor Ta, Tb; FString E2;
+		const bool bA = Build(O2, Dem, Sp, Ta, E2);
+		FSpec Spb = Sp; Spb.Tile = FIntPoint(1, 0);
+		const bool bBt = Build(O2, Dem, Spb, Tb, E2);
+		auto RoadOf2 = [](const FCorridor& Cr, int64 WayId) -> const FRoad* { for (const FRoad& R : Cr.Roads) if (R.Source && R.Source->Id == WayId) return &R; return nullptr; };
+		const FRoad* Ra = bA ? RoadOf2(Ta, 110) : nullptr; const FRoad* Rb = bBt ? RoadOf2(Tb, 110) : nullptr;
+		const bool bIdsA = Ra && Ra->NodeIds.Num() == 3 && Ra->NodeIds[0] == 101 && Ra->NodeIds[1] == 102 && Ra->NodeIds[2] < 0 && Ra->bClipped;
+		const bool bIdsB = Rb && Rb->NodeIds.Num() == 3 && Rb->NodeIds[0] < 0 && Rb->NodeIds[1] == 103 && Rb->NodeIds[2] < 0 && Rb->bClipped;
+		C.Check(bA && bBt && bIdsA && bIdsB, FString::Printf(TEXT("E1 tile 0,0 cuts way 110 at its east edge with a synthetic node (got %d nodes, %d roads) and tile 1,0 holds its middle between two cuts (%d nodes, %d roads) %s"), Ra ? Ra->NodeIds.Num() : -1, Ta.Roads.Num(), Rb ? Rb->NodeIds.Num() : -1, Tb.Roads.Num(), *E2));
+		C.Check(bA && bBt && FMath::IsNearlyEqual(Ta.Grid.Lat0Deg, 29.600, 1e-12) && FMath::IsNearlyEqual(Tb.Grid.Lon0Deg, 79.600, 1e-12) && Ta.Grid.K0 == Tb.Grid.K0 && Ta.SquareCentreXY == FVector2d(0, 0) && Tb.SquareCentreXY == FVector2d(800, 0) && Ta.SquareHalfM == 400.0,
+			FString::Printf(TEXT("E1 one frame for both tiles: the grid at the anchor with the region's height (k0 %.12f / %.12f), tile 1,0 centred at (%.1f, %.1f)"), Ta.Grid.K0, Tb.Grid.K0, Tb.SquareCentreXY.X, Tb.SquareCentreXY.Y));
+		if (bIdsA && bIdsB && Ra->Centre.Num() >= 2 && Rb->Centre.Num() >= 2)
+		{
+			const FVector3d Pa = Ra->Centre.Last(), Pb = Rb->Centre[0];
+			const FVector2d Tta = FVector2d(Pa.X - Ra->Centre[Ra->Centre.Num() - 2].X, Pa.Y - Ra->Centre[Ra->Centre.Num() - 2].Y).GetSafeNormal();
+			const FVector2d Ttb = FVector2d(Rb->Centre[1].X - Pb.X, Rb->Centre[1].Y - Pb.Y).GetSafeNormal();
+			C.Check(FMath::Abs(Pa.X - 400.0) < 1e-6 && FMath::Abs(Pb.X - 400.0) < 1e-6 && FMath::Abs(Pa.Y - Pb.Y) < 1e-6, FString::Printf(TEXT("E1 both roads end on the shared edge x = 400 at the same point (tile 0,0 %.6f / %.6f, tile 1,0 %.6f / %.6f)"), Pa.X, Pa.Y, Pb.X, Pb.Y));
+			C.Check(FMath::Abs(Pa.Z - Pb.Z) < 1e-6 && FVector2d::DotProduct(Tta, Ttb) > 1.0 - 1e-9 && FMath::IsNearlyEqual(Ra->Width.FinalM, Rb->Width.FinalM, 1e-9), FString::Printf(TEXT("E1 the same height (%.6f vs %.6f), tangent (dot %.9f) and width at the seam"), Pa.Z, Pb.Z, FVector2d::DotProduct(Tta, Ttb)));
+			// E2 the edge ends are recorded with the pinned height; E3 both ends are graded within the road's cap from the pin
+			const FEdgeEnd* Ea = Ta.EdgeEnds.FindByPredicate([](const FEdgeEnd& E) { return E.Way == 110; });
+			int32 Nb = 0; const FEdgeEnd* Eb = nullptr; for (const FEdgeEnd& E : Tb.EdgeEnds) if (E.Way == 110) { ++Nb; if (E.bAtStart) Eb = &E; }
+			C.Check(Ta.EdgeEnds.Num() == 1 && Ea && !Ea->bAtStart && FMath::Abs(Ea->HeightM - Pa.Z) < 1e-9 && Tb.EdgeEnds.Num() == 4 && Nb == 2 && Eb && FMath::Abs(Eb->HeightM - Pb.Z) < 1e-9 && FMath::Abs(Ea->P.X - Eb->P.X) < 1e-6 && Ea->Out.X > 0.9 && Eb->Out.X < -0.9,
+				FString::Printf(TEXT("E2 edge ends recorded: tile 0,0 one (way 110's end, out +x), tile 1,0 four (way 110 both ends, way 120 both) at the pinned heights (got %d and %d, way 110 %d in tile 1,0)"), Ta.EdgeEnds.Num(), Tb.EdgeEnds.Num(), Nb));
+			auto EndGrade = [](const FRoad* R, bool bAtStart) { const FVector3d& P0 = bAtStart ? R->Centre[0] : R->Centre.Last(); const FVector3d& P1 = bAtStart ? R->Centre[1] : R->Centre[R->Centre.Num() - 2]; const double L = FVector2d(P1.X - P0.X, P1.Y - P0.Y).Size(); return L > 1e-9 ? FMath::Abs(P1.Z - P0.Z) / L : 0.0; };
+			const double Ga = EndGrade(Ra, false), Gb = EndGrade(Rb, true), CapA = Ra->GradeCap > 0.0 ? Ra->GradeCap : 0.07, CapB = Rb->GradeCap > 0.0 ? Rb->GradeCap : 0.07;
+			C.Check(Ga <= CapA + 1e-6 && Gb <= CapB + 1e-6, FString::Printf(TEXT("E3 the grade at the seam stays within each road's cap (%.4f of %.4f, %.4f of %.4f)"), Ga, CapA, Gb, CapB));
+		}
+		// E4 the terrain squares abut exactly: tile 1,0's west column is tile 0,0's east column, the same DEM samples
+		FHtsDemMosaic M2; FHtsTerrainGen::LoadMosaic(Dem, 29, 30, 79, 80, M2, E2);
+		FTerrain Tta0, Ttb1;
+		const bool bT = bA && bBt && BuildTerrain(Ta, M2, 201, 4.0, Tta0, E2) && BuildTerrain(Tb, M2, 201, 4.0, Ttb1, E2);
+		HtsCorridorTiles::FSeamReport Sr;
+		C.Check(bT && Ttb1.X0 == Tta0.X0 + 800.0 && Ttb1.Y0 == Tta0.Y0 && Tta0.X0 == -400.0 && Tta0.Y0 == 400.0, FString::Printf(TEXT("E4 the squares abut exactly: tile 0,0 at (%.3f, %.3f), tile 1,0 at (%.3f, %.3f) (want -400 / 400 and 400 / 400) %s"), Tta0.X0, Tta0.Y0, Ttb1.X0, Ttb1.Y0, *E2));
+		if (bT)
+		{
+			HtsCorridorTiles::CompareTerrainEdge(Tta0, Ttb1, Sr);
+			C.Check(Sr.TerrainVerts == 201 && Sr.TerrainWorstM == 0.0, FString::Printf(TEXT("E4 the shared column reads the same height on both tiles (%d vertices, worst %.6f m)"), Sr.TerrainVerts, Sr.TerrainWorstM));
+		}
+		// E5 a segment through a corner with no node inside is a road of two synthetic nodes, 67.6 m long; a way inside the tile is untouched
+		const FRoad* R120 = bBt ? RoadOf2(Tb, 120) : nullptr;
+		C.Check(R120 && R120->NodeIds.Num() == 2 && R120->NodeIds[0] < 0 && R120->NodeIds[1] < 0 && R120->NodeIds[0] != R120->NodeIds[1] && FMath::Abs(R120->LengthM() - 67.6) < 1.0 && !RoadOf2(Ta, 120),      // 67.6 m measured in the grid (the nodes were placed with a flat-earth step: 70.7 m on paper)
+			FString::Printf(TEXT("E5 way 120 clips tile 1,0's corner: a road of two synthetic nodes (%d nodes, %.1f m; absent from tile 0,0)"), R120 ? R120->NodeIds.Num() : -1, R120 ? R120->LengthM() : 0.0));
+		const FRoad* R130 = bA ? RoadOf2(Ta, 130) : nullptr;
+		C.Check(R130 && R130->NodeIds == TArray<int64>({ 108, 109 }) && !R130->bClipped && !Ta.EdgeEnds.FindByPredicate([](const FEdgeEnd& E) { return E.Way == 130; }), TEXT("E5 a way inside the tile keeps its nodes, no cut, no edge end"));
+		// E6 CheckTileSeams on the saved files: the one shared end pairs up, nothing unmatched, the terrain column equal
+		const FString Da = Work / TEXT("tile_0_0"), Db = Work / TEXT("tile_1_0");
+		const bool bSaved = bT && SaveJson(Ta, Da / TEXT("corridor.json"), E2) && SaveTerrain(Tta0, Ta, Da / TEXT("terrain.r16"), Da / TEXT("terrain.json"), E2) && SaveJson(Tb, Db / TEXT("corridor.json"), E2) && SaveTerrain(Ttb1, Tb, Db / TEXT("terrain.r16"), Db / TEXT("terrain.json"), E2);
+		HtsCorridorTiles::FSeamReport S6;
+		const bool bS6 = bSaved && HtsCorridorTiles::CheckSeams(Da, Db, S6, E2);
+		C.Check(bS6 && S6.Pairs == 1 && S6.Unmatched == 0 && S6.WorstDzM < 1e-6 && S6.WorstPlanM < 1e-6 && S6.WorstBendDeg < 1e-6 && S6.TerrainWorstM == 0.0 && S6.bPass, FString::Printf(TEXT("E6 CheckTileSeams on the files: 1 pair, 0 unmatched, dz %.6f m, plan %.6f m, bend %.6f deg, terrain %.6f m, pass %d (%s %s)"), S6.WorstDzM, S6.WorstPlanM, S6.WorstBendDeg, S6.TerrainWorstM, S6.bPass ? 1 : 0, *S6.Text(), *E2));
+		// E7 break: tile 1,0 built from a snapshot that lacks way 110 (a neighbour cut from other data): the end on tile 0,0 has no partner, reported by way and position, not a pass
+		FHtsCorridorOsm O3 = O2; O3.Ways.RemoveAll([](const FHtsOsmWayRec& W) { return W.Id == 110; });
+		FSpec Sp3 = Spb; Sp3.Waypoints = { FVector2d(29.604070, 79.611365), FVector2d(29.602713, 79.612915) };
+		FCorridor Tc; FTerrain Ttc; const FString Dc = Work / TEXT("tile_1_0_cut");
+		const bool bC = Build(O3, Dem, Sp3, Tc, E2) && BuildTerrain(Tc, M2, 201, 4.0, Ttc, E2) && SaveJson(Tc, Dc / TEXT("corridor.json"), E2) && SaveTerrain(Ttc, Tc, Dc / TEXT("terrain.r16"), Dc / TEXT("terrain.json"), E2);
+		HtsCorridorTiles::FSeamReport S7;
+		const bool bS7 = bSaved && bC && HtsCorridorTiles::CheckSeams(Da, Dc, S7, E2);
+		C.Check(bS7 && S7.Pairs == 0 && S7.Unmatched == 1 && !S7.bPass && S7.Names.Num() == 1 && S7.Names[0].Contains(TEXT("110")), FString::Printf(TEXT("E7 break: a missing neighbour road is an unmatched end, named, no pass (%d pairs, %d unmatched, pass %d: %s %s)"), S7.Pairs, S7.Unmatched, S7.bPass ? 1 : 0, S7.Names.Num() ? *S7.Names[0] : TEXT("-"), *E2));
+		// E8 break: tiles that do not abut are refused
+		HtsCorridorTiles::FSeamReport S8;
+		C.Check(bSaved && !HtsCorridorTiles::CheckSeams(Da, Da, S8, E2) && !E2.IsEmpty(), FString::Printf(TEXT("E8 break: a tile against itself does not abut: refused (%s)"), *E2));
+		// E9 a tile with no road at all (tile 5,5: 4 km off every way) still builds, with its terrain (a region's empty tiles are landscape only)
+		FSpec Sp9 = Sp; Sp9.Tile = FIntPoint(5, 5); FCorridor T9; FTerrain Tt9;
+		const bool b9 = Build(O2, Dem, Sp9, T9, E2) && T9.Roads.Num() == 0 && T9.EdgeEnds.Num() == 0 && BuildTerrain(T9, M2, 201, 4.0, Tt9, E2) && Tt9.X0 == 3600.0 && Tt9.Y0 == 4400.0;
+		C.Check(b9, FString::Printf(TEXT("E9 an empty tile builds: %d roads, terrain at (%.1f, %.1f) (want 3600 / 4400) %s"), T9.Roads.Num(), Tt9.X0, Tt9.Y0, *E2));
 	}
 	Spec.SquareM = -5.0;
 	FCorridor Bad;
@@ -860,7 +954,8 @@ void CorridorBridges(FChecks& C, const FString& Work)
 	const bool bBuilt = HtsCorridorRoads::Build(Cor, T, Res, Err);
 	C.Check(bBuilt && Res.Cells.IsValid() && Res.Cells->TriangleCount() > 0, FString::Printf(TEXT("B3 roads built (%s)"), *Err));
 	if (!bBuilt) return;
-	C.Check(Res.Mesh.Bridges == 2, FString::Printf(TEXT("B3 two bridge strips in the mesh (the decks 20 and 70); the culvert way is a road (got %d)"), Res.Mesh.Bridges));
+	int32 Nbridge = 0; for (const FHtsStrip& Sb : Res.Strips.Strips) Nbridge += Sb.bBridge && Sb.Stations() >= 2;
+	C.Check(Nbridge == 2 && Res.Mesh.StructTris == 0, FString::Printf(TEXT("B3 two bridge strips in the mesh (the decks 20 and 70), no 19:1 generic structure on them (G14i: the kit builds the bridges); the culvert way is a road (got %d strips, %d structure triangles)"), Nbridge, Res.Mesh.StructTris));
 	C.Check(Res.Mesh.PadsBuilt == 2 && Res.Pads.Num() == 2 && Res.Pads[0].bDeckArm && Res.Pads[1].bDeckArm, FString::Printf(TEXT("B3 two junction surfaces, both deck arms: the junction at the deck 20's end (node 3) and the deck pad at the 110 deg joint (node 8; G14e) (got %d built, %d hulls)"), Res.Mesh.PadsBuilt, Res.Pads.Num()));
 	{
 		const HtsCorridorRoads::FDeckJoint* J2 = nullptr; const HtsCorridorRoads::FDeckJoint* J8 = nullptr;
@@ -907,8 +1002,8 @@ void CorridorBridges(FChecks& C, const FString& Work)
 		FSpec Spec2 = Spec; Spec2.SquareCentre = FVector2d(WantLL.X, WantLL.Y);
 		FCorridor Cor2; FTerrain T2;
 		const bool bB2 = Build(O, Dem, Spec2, Cor2, Err) && BuildTerrain(Cor2, M, 257, 4.0, T2, Err);
-		const double Dx = bB2 ? T2.X0 - T.X0 : 0.0, Dy = bB2 ? T2.Y0 - T.Y0 : 0.0;
-		C.Check(bB2 && FMath::Abs(Dx - 200.0) <= 4.0 && FMath::Abs(Dy) <= 4.0, FString::Printf(TEXT("B6 -SquareCentre 200 m east: the terrain square moved %.1f / %.1f m (want 200 / 0 on the 4 m grid; %s)"), Dx, Dy, *Err));
-		C.Check(bB2 && Cor2.Roads.Num() == Cor.Roads.Num() && FMath::IsNearlyEqual(Cor2.Grid.Lat0Deg, Cor.Grid.Lat0Deg, 1e-12) && FMath::IsNearlyEqual(Cor2.Grid.Lon0Deg, Cor.Grid.Lon0Deg, 1e-12), FString::Printf(TEXT("B6 the roads (%d vs %d) and the grid origin are the same"), Cor2.Roads.Num(), Cor.Roads.Num()));
+		C.Check(bB2 && FMath::IsNearlyEqual(Cor2.Grid.Lat0Deg, WantLL.X, 1e-12) && FMath::IsNearlyEqual(Cor2.Grid.Lon0Deg, WantLL.Y, 1e-12) && Cor2.SquareCentreXY == FVector2d(0, 0) && T2.X0 == -512.0 && T2.Y0 == 512.0,
+			FString::Printf(TEXT("B6 -SquareCentre 200 m east: the grid origin moves to the given centre (R2c: one frame per region) and the terrain square is centred on it (origin %.9f / %.9f, square (%.1f, %.1f), terrain at %.1f / %.1f; %s)"), Cor2.Grid.Lat0Deg, Cor2.Grid.Lon0Deg, Cor2.SquareCentreXY.X, Cor2.SquareCentreXY.Y, T2.X0, T2.Y0, *Err));
+		C.Check(bB2 && Cor2.Roads.Num() == Cor.Roads.Num(), FString::Printf(TEXT("B6 the roads stay (%d vs %d): every way still inside the moved square"), Cor2.Roads.Num(), Cor.Roads.Num()));
 	}
 }

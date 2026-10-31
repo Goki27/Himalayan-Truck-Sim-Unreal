@@ -563,55 +563,109 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		for (int32 k = 1; k < RouteXY.Num(); ++k) if (CorSegDist(P, RouteXY[k - 1], RouteXY[k]) <= Spec.BufferM) return true;
 		return RouteXY.Num() == 1 && (P - RouteXY[0]).Size() <= Spec.BufferM;
 	};
-	// square mode (SquareM > 0): every drivable way in the square the terrain will cover (centred on the route's extent, less SquareMarginM), cut at its edge; else the buffer
-	double SqCx = 0.0, SqCy = 0.0, SqHalf = 0.0;
-	if (Spec.SquareM > 0.0)
-	{
-		double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
-		for (const FVector2d& P : RouteXY) { X0 = FMath::Min(X0, P.X); X1 = FMath::Max(X1, P.X); Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
-		SqCx = 0.5 * (X0 + X1); SqCy = 0.5 * (Y0 + Y1); SqHalf = 0.5 * Spec.SquareM - Spec.SquareMarginM;
-		const bool bCentreGiven = FMath::IsFinite(Spec.SquareCentre.X) && FMath::IsFinite(Spec.SquareCentre.Y);
-		if (bCentreGiven) { const FVector2d Cc = G0.Forward(Spec.SquareCentre.X, Spec.SquareCentre.Y); SqCx = Cc.X; SqCy = Cc.Y; }      // R2a: a tile of a region at its grid position; the route only sets the snapshot's extent
-		else if (X1 - X0 > 2.0 * SqHalf || Y1 - Y0 > 2.0 * SqHalf) { OutError = FString::Printf(TEXT("the route (%.0f x %.0f m) does not fit in the square of %.0f m less %.0f m each side"), X1 - X0, Y1 - Y0, Spec.SquareM, Spec.SquareMarginM); return false; }
-	}
-	auto Inside = [&](const FVector2d& P) { return Spec.SquareM > 0.0 ? FMath::Abs(P.X - SqCx) <= SqHalf && FMath::Abs(P.Y - SqCy) <= SqHalf : NearRoute(P); };
-	TSet<int64> PathSet(Path);
-	// the runs of each way: square mode = its consecutive nodes inside the square (a way that leaves and comes back is two roads); buffer mode = the whole way (its nodes in the snapshot)
-	struct FRun { int32 D = 0; TArray<int64> Refs; bool bClipped = false; };
-	TArray<FRun> Runs;
-	TArray<int32> Taken;
-	for (int32 d = 0; d < Drivable.Num(); ++d)
-	{
-		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
-		bool bNear = false;
-		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && Inside(Pos(R))) { bNear = true; break; } }
-		if (!bNear) continue;
-		Taken.Add(d);
-		if (Spec.SquareM > 0.0)
-		{
-			FRun* Cur = nullptr;
-			for (int64 R : W.Refs)
-			{
-				if (Osm.FindNode(R) == INDEX_NONE || !Inside(Pos(R))) { Cur = nullptr; continue; }
-				if (!Cur) { Cur = &Runs.AddDefaulted_GetRef(); Cur->D = d; }
-				Cur->Refs.Add(R);
-			}
-		}
-		else { FRun& Rn = Runs.AddDefaulted_GetRef(); Rn.D = d; Rn.Refs = W.Refs; }
-	}
-	for (FRun& Rn : Runs) Rn.bClipped = Rn.Refs.Num() != Osm.Ways[Drivable[Rn.D]].Refs.Num();
-	if (Spec.SquareM > 0.0) Runs.RemoveAll([](const FRun& Rn) { return Rn.Refs.Num() < 2; });       // a single node inside makes no road
 	// ---- heights for the mean: the route's nodes
 	double ZSum = 0.0; int32 ZN = 0;
 	for (int64 Id : Path) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; const double Z = DemHeight(Dem, Nd.Lat, Nd.Lon); if (FMath::IsFinite(Z)) { ZSum += Z; ++ZN; } }
 	Out.MeanHeightM = ZN ? ZSum / ZN : 0.0;
-	// ---- the ground grid at the centre of the route's extent
-	double LaMin = 90, LaMax = -90, LoMin = 180, LoMax = -180;
-	for (int64 Id : Path) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; LaMin = FMath::Min(LaMin, Nd.Lat); LaMax = FMath::Max(LaMax, Nd.Lat); LoMin = FMath::Min(LoMin, Nd.Lon); LoMax = FMath::Max(LoMax, Nd.Lon); }
-	Out.Grid = HtsGeodesy::GroundGrid(0.5 * (LaMin + LaMax), 0.5 * (LoMin + LoMax), Out.MeanHeightM);
+	// ---- the ground grid: R2c (the region button): the region's anchor (SquareCentre) at the region's height (GridHeightM) when given, ONE frame for every tile of the region;
+	// else the centre of the route's extent at the route's mean height
+	const bool bCentreGiven = FMath::IsFinite(Spec.SquareCentre.X) && FMath::IsFinite(Spec.SquareCentre.Y);
+	const double GridH = FMath::IsFinite(Spec.GridHeightM) ? Spec.GridHeightM : Out.MeanHeightM;
+	if (bCentreGiven) Out.Grid = HtsGeodesy::GroundGrid(Spec.SquareCentre.X, Spec.SquareCentre.Y, GridH);
+	else
+	{
+		double LaMin = 90, LaMax = -90, LoMin = 180, LoMax = -180;
+		for (int64 Id : Path) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; LaMin = FMath::Min(LaMin, Nd.Lat); LaMax = FMath::Max(LaMax, Nd.Lat); LoMin = FMath::Min(LoMin, Nd.Lon); LoMax = FMath::Max(LoMax, Nd.Lon); }
+		Out.Grid = HtsGeodesy::GroundGrid(0.5 * (LaMin + LaMax), 0.5 * (LoMin + LoMax), GridH);
+	}
+	auto PosG = [&](int64 Id) { const FHtsOsmNodeRec& Nd = Osm.Nodes[Osm.FindNode(Id)]; return Out.Grid.Forward(Nd.Lat, Nd.Lon); };
+	// R2c: the height of a road end on the square's boundary: the way's DEM heights along its WHOLE polyline (every node of it in the snapshot, the cut point as a vertex), smoothed as
+	// a road's are (SigmaZM) and read at the cut: a function of the snapshot, the DEM and the cut point only, so the neighbour tile computes the same number for the same cut
+	auto EdgeCutHeight = [&](const FHtsOsmWayRec& Wy, const FVector2d& CutLL) -> double
+	{
+		TArray<FVector2d> Poly;
+		for (int64 Id : Wy.Refs) { const int32 Ni = Osm.FindNode(Id); if (Ni != INDEX_NONE) Poly.Add(Out.Grid.Forward(Osm.Nodes[Ni].Lat, Osm.Nodes[Ni].Lon)); }
+		const FVector2d Cut = Out.Grid.Forward(CutLL.X, CutLL.Y);
+		int32 Best = INDEX_NONE; double BestD = TNumericLimits<double>::Max();
+		for (int32 k = 1; k < Poly.Num(); ++k) { const double Dd = CorSegDist(Cut, Poly[k - 1], Poly[k]); if (Dd < BestD) { BestD = Dd; Best = k; } }
+		if (Best == INDEX_NONE) return DemHeight(Dem, CutLL.X, CutLL.Y);
+		Poly.Insert(Cut, Best);
+		TArray<FVector2d> Dense; TArray<int32> VAt;
+		Densify(Poly, Spec.StepM, Dense, &VAt);
+		TArray<FVector3d> Pts; Pts.Reserve(Dense.Num());
+		for (const FVector2d& P : Dense) { const FVector2d LL = Out.Grid.Inverse(P.X, P.Y); Pts.Add(FVector3d(P.X, P.Y, DemHeight(Dem, LL.X, LL.Y))); }
+		SmoothHeights(Pts, Spec.SigmaZM);
+		return VAt.IsValidIndex(Best) && Pts.IsValidIndex(VAt[Best]) ? Pts[VAt[Best]].Z : DemHeight(Dem, CutLL.X, CutLL.Y);
+	};
+	// square mode (SquareM > 0): every drivable way in the square the terrain will cover, cut AT ITS EDGE (R2c: a synthetic node where a segment crosses the boundary, so the
+	// neighbour tile cuts the same way at the same point); else the buffer. The square: tile (i, j) = the anchor + (i, j) x SquareM when the centre is given (the squares of a
+	// region abut exactly on the quad grid), else the route's extent, less the margin
+	FVector2d SqC(0, 0); double SqHalf = 0.0;
+	if (Spec.SquareM > 0.0)
+	{
+		SqHalf = 0.5 * Spec.SquareM - Spec.SquareMarginM;
+		if (bCentreGiven) SqC = Out.Grid.Forward(Spec.SquareCentre.X, Spec.SquareCentre.Y) + FVector2d(Spec.Tile.X * Spec.SquareM, Spec.Tile.Y * Spec.SquareM);
+		else
+		{
+			double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
+			for (int64 Id : Path) { const FVector2d P = PosG(Id); X0 = FMath::Min(X0, P.X); X1 = FMath::Max(X1, P.X); Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
+			SqC = FVector2d(0.5 * (X0 + X1), 0.5 * (Y0 + Y1));
+			if (X1 - X0 > 2.0 * SqHalf || Y1 - Y0 > 2.0 * SqHalf) { OutError = FString::Printf(TEXT("the route (%.0f x %.0f m) does not fit in the square of %.0f m less %.0f m each side"), X1 - X0, Y1 - Y0, Spec.SquareM, Spec.SquareMarginM); return false; }
+		}
+		Out.SquareCentreXY = SqC; Out.SquareHalfM = SqHalf;
+	}
+	auto InSquare = [&](const FVector2d& P) { return FMath::Abs(P.X - SqC.X) <= SqHalf && FMath::Abs(P.Y - SqC.Y) <= SqHalf; };
+	TSet<int64> PathSet(Path);
+	// the runs of each way: square mode = its consecutive nodes inside the square plus the synthetic node where it crosses the boundary (a way that leaves and comes back is two
+	// roads; a segment through a corner with no node inside is a road of two synthetic nodes); buffer mode = the whole way (its nodes in the snapshot)
+	struct FRun { int32 D = 0; TArray<int64> Refs; bool bClipped = false; };
+	TArray<FRun> Runs;
+	TArray<int32> Taken;
+	TMap<int64, FVector2d> Synth;      // synthetic node id (< 0, unique in this build) -> (lat, lon) on the boundary
+	int64 NextSynth = -1;
+	auto AddSynth = [&](const FVector2d& Pxy) { Synth.Add(NextSynth, Out.Grid.Inverse(Pxy.X, Pxy.Y)); return NextSynth--; };
+	for (int32 d = 0; d < Drivable.Num(); ++d)
+	{
+		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
+		if (Spec.SquareM > 0.0)
+		{
+			const int32 NBefore = Runs.Num();
+			int32 Cur = INDEX_NONE; FVector2d Pp(0, 0); bool bPrevIn = false, bHavePrev = false;
+			for (int64 R : W.Refs)
+			{
+				if (Osm.FindNode(R) == INDEX_NONE) { Cur = INDEX_NONE; bHavePrev = false; continue; }      // a gap in the snapshot ends the run, as before
+				const FVector2d P = PosG(R); const bool bIn = InSquare(P);
+				double T0 = 0.0, T1 = 1.0;
+				if (bHavePrev && bIn != bPrevIn && ClipSegmentToSquare(Pp, P, SqC, SqHalf, T0, T1))
+				{
+					if (bIn) { if (T0 > 1e-9) { Cur = Runs.AddDefaulted(); Runs[Cur].D = d; Runs[Cur].Refs.Add(AddSynth(Pp + (P - Pp) * T0)); } }      // entering: the run opens on the boundary
+					else if (Cur != INDEX_NONE && T1 < 1.0 - 1e-9) Runs[Cur].Refs.Add(AddSynth(Pp + (P - Pp) * T1));                          // leaving: the run closes on the boundary
+				}
+				else if (bHavePrev && !bIn && !bPrevIn && ClipSegmentToSquare(Pp, P, SqC, SqHalf, T0, T1) && T0 > 1e-9 && T1 < 1.0 - 1e-9)
+				{
+					const int32 Rn = Runs.AddDefaulted(); Runs[Rn].D = d;                                                                      // through a corner: two synthetic nodes
+					Runs[Rn].Refs.Add(AddSynth(Pp + (P - Pp) * T0)); Runs[Rn].Refs.Add(AddSynth(Pp + (P - Pp) * T1));
+				}
+				if (bIn) { if (Cur == INDEX_NONE) { Cur = Runs.AddDefaulted(); Runs[Cur].D = d; } Runs[Cur].Refs.Add(R); }
+				else Cur = INDEX_NONE;
+				Pp = P; bPrevIn = bIn; bHavePrev = true;
+			}
+			if (Runs.Num() > NBefore) Taken.Add(d);
+		}
+		else
+		{
+			bool bNear = false;
+			for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && NearRoute(Pos(R))) { bNear = true; break; } }
+			if (!bNear) continue;
+			Taken.Add(d);
+			FRun& Rn = Runs.AddDefaulted_GetRef(); Rn.D = d; Rn.Refs = W.Refs;
+		}
+	}
+	for (FRun& Rn : Runs) Rn.bClipped = Rn.Refs.Num() != Osm.Ways[Drivable[Rn.D]].Refs.Num() || Rn.Refs.ContainsByPredicate([](int64 Id) { return Id < 0; });
+	if (Spec.SquareM > 0.0) Runs.RemoveAll([](const FRun& Rn) { return Rn.Refs.Num() < 2; });       // a single node inside makes no road
 	// ---- how often each node is used by the roads (a junction, or a way that passes its own node again): those nodes are not rounded
 	TMap<int64, int32> NodeUses;
-	for (const FRun& Rn : Runs) for (int64 Id : Rn.Refs) if (Osm.FindNode(Id) != INDEX_NONE) NodeUses.FindOrAdd(Id)++;
+	for (const FRun& Rn : Runs) for (int64 Id : Rn.Refs) if (Id < 0 || Osm.FindNode(Id) != INDEX_NONE) NodeUses.FindOrAdd(Id)++;
 	// ---- the roads
 	TMap<int32, int32> RoadOfDrivable;
 	for (const FRun& Rn : Runs)
@@ -624,9 +678,10 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		R.bClipped = Rn.bClipped;
 		for (int64 Id : Rn.Refs)
 		{
-			const int32 Ni = Osm.FindNode(Id);
-			if (Ni == INDEX_NONE) { R.bClipped = true; continue; }
-			R.NodeIds.Add(Id); R.LatLon.Add(FVector2d(Osm.Nodes[Ni].Lat, Osm.Nodes[Ni].Lon));
+			const FVector2d* Sy = Synth.Find(Id);      // R2c: a synthetic node on the square's boundary
+			const int32 Ni = Sy ? INDEX_NONE : Osm.FindNode(Id);
+			if (!Sy && Ni == INDEX_NONE) { R.bClipped = true; continue; }
+			R.NodeIds.Add(Id); R.LatLon.Add(Sy ? *Sy : FVector2d(Osm.Nodes[Ni].Lat, Osm.Nodes[Ni].Lon));
 		}
 		R.Highway = *W.Tags.Find(TEXT("highway"));
 		R.Width = HtsRoadWidth::Resolve(W.Tags.ToMap(), W.Timestamp > 0 ? FDateTime::FromUnixTimestamp(W.Timestamp) : FDateTime());
@@ -666,6 +721,23 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		if (!R.bBridge && !R.bTunnel) { SmoothHeights(R.Centre, Spec.SigmaZM); GradeProfile(R, Spec); }
 		else if (bLevelDeck) { DeckProfile(R.Centre, Spec.DeckMaxGrade); R.bLevelDeck = true; }      // G14c: the chord and its cap give the ends; the level pass below sets the height
 		else if (DeckProfile(R.Centre, R.bBridge ? Spec.DeckMaxGrade : 0.0)) ++Out.DecksCapped;
+		// R2c: an end on the square's boundary (a synthetic node) is pinned to the way's DEM heights smoothed along the WHOLE way at that point (EdgeCutHeight: the same number on
+		// the neighbour tile, which cuts the same way at the same point from the same snapshot and DEM) and the road graded again from the pin (PinEndGrade): the two tiles meet
+		for (int32 e = 0; e < 2 && R.Centre.Num() >= 2 && R.NodeIds.Num() >= 2; ++e)
+		{
+			const int64 Node = e == 0 ? R.NodeIds[0] : R.NodeIds.Last();
+			const FVector2d* CutLL = Node < 0 ? Synth.Find(Node) : nullptr;
+			if (!CutLL) continue;
+			FEdgeEnd E; E.Way = W.Id; E.Node = Node; E.Road = Out.Roads.Num() - 1; E.bAtStart = e == 0;
+			E.HeightM = EdgeCutHeight(W, *CutLL);
+			const double Cap = R.bBridge || R.bTunnel ? Spec.DeckMaxGrade : (R.GradeCap > 0.0 ? R.GradeCap : GradeMaxOf(R.Highway, Spec, 0.3, Out.MeanHeightM));
+			E.BlendM = PinEndGrade(R.Centre, E.bAtStart, E.HeightM, Cap);
+			E.P = e == 0 ? R.Centre[0] : R.Centre.Last();
+			const FVector3d& Q = e == 0 ? R.Centre[1] : R.Centre[R.Centre.Num() - 2];
+			E.Out = FVector2d(E.P.X - Q.X, E.P.Y - Q.Y).GetSafeNormal();
+			E.WidthM = R.Width.FinalM;
+			Out.EdgeEnds.Add(E);
+		}
 		EdgeKinds(R.Centre, 0.5 * R.Width.FinalM, R.bBridge || R.bTunnel, [&](double X, double Y) { const FVector2d LL = Out.Grid.Inverse(X, Y); return DemHeight(Dem, LL.X, LL.Y); }, R.EdgeL, R.EdgeR);
 	}
 	// ---- G14c: the decks that are level by design: the height by the rule (the mean of the chord ends unless an approach cannot take its pin within IRC:52-2019's limits: LevelDeckHeight), every
@@ -707,7 +779,7 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 	{
 		if (RoadOfDrivable.Contains(d)) continue;
 		const FHtsOsmWayRec& W = Osm.Ways[Drivable[d]];
-		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && Inside(Pos(R))) { Out.ExcludedWays.Add(W.Id); Out.ExcludedWhy.Add(TEXT("not taken")); break; } }
+		for (int64 R : W.Refs) { if (Osm.FindNode(R) != INDEX_NONE && (Spec.SquareM > 0.0 ? InSquare(PosG(R)) : NearRoute(Pos(R)))) { Out.ExcludedWays.Add(W.Id); Out.ExcludedWhy.Add(TEXT("not taken")); break; } }
 	}
 	// ---- route legs: consecutive path nodes on one road
 	for (int32 k = 1; k < Path.Num(); ++k)
@@ -722,12 +794,18 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 				if (Ia.Key != Ib.Key || FMath::Abs(Ia.Value - Ib.Value) != 1) continue;
 				const int32* Ri = RoadOfDrivable.Find(Ia.Key);
 				if (!Ri) continue;
-				FRoad& R = Out.Roads[*Ri];
+				// R2c: the way's run that holds both nodes (a way cut at the square's edge is several roads, consecutive; a leg between a node inside and one outside is no leg of this tile)
+				int32 Road = INDEX_NONE, Fa = INDEX_NONE, Fb = INDEX_NONE;
+				for (int32 r = *Ri; r < Out.Roads.Num() && Out.Roads[r].Source == Out.Roads[*Ri].Source; ++r)
+				{
+					const int32 Ja = Out.Roads[r].NodeIds.IndexOfByKey(Path[k - 1]), Jb = Out.Roads[r].NodeIds.IndexOfByKey(Path[k]);
+					if (Ja != INDEX_NONE && Jb != INDEX_NONE) { Road = r; Fa = Ja; Fb = Jb; break; }
+				}
+				if (Road == INDEX_NONE) continue;
+				FRoad& R = Out.Roads[Road];
 				R.bOnRoute = true;
-				// node positions inside the road's kept nodes
-				const int32 Fa = R.NodeIds.IndexOfByKey(Path[k - 1]), Fb = R.NodeIds.IndexOfByKey(Path[k]);
-				if (Out.Route.Num() && Out.Route.Last().Road == *Ri && Out.Route.Last().To == Fa) Out.Route.Last().To = Fb;
-				else Out.Route.Add({ *Ri, Fa, Fb });
+				if (Out.Route.Num() && Out.Route.Last().Road == Road && Out.Route.Last().To == Fa) Out.Route.Last().To = Fb;
+				else Out.Route.Add({ Road, Fa, Fb });
 				bDone = true; break;
 			}
 			if (bDone) break;
@@ -757,7 +835,8 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		FFeature& F = Out.Features.AddDefaulted_GetRef();
 		F.NodeId = Nd.Id; F.Kind = Kind; F.LatLon = FVector2d(Nd.Lat, Nd.Lon); F.Grid = FVector3d(P.X, P.Y, DemHeight(Dem, Nd.Lat, Nd.Lon)); F.Source = &Nd;
 	}
-	if (Out.Roads.Num() == 0 || Out.Route.Num() == 0 || Out.RouteLine.Num() < 2) { OutError = FString::Printf(TEXT("empty corridor: %d roads, %d route legs"), Out.Roads.Num(), Out.Route.Num()); return false; }
+	// R2c: a tile of a region may hold no part of the route, or no road at all
+	if (!bCentreGiven && (Out.Roads.Num() == 0 || Out.Route.Num() == 0 || Out.RouteLine.Num() < 2)) { OutError = FString::Printf(TEXT("empty corridor: %d roads, %d route legs"), Out.Roads.Num(), Out.Route.Num()); return false; }
 	return true;
 }
 
@@ -1245,6 +1324,16 @@ bool HtsCorridor::SaveJson(const FCorridor& C, const FString& File, FString& Out
 		for (int32 i = 0; i < R.Centre.Num(); ++i) O += FString::Printf(TEXT("%s[%.3f,%.3f,%.3f,%s]"), i ? TEXT(",") : TEXT(""), R.Centre[i].X, R.Centre[i].Y, R.Centre[i].Z, *CorNum(R.DemZ[i]));
 		O += TEXT("]}}");
 	}
+	O += TEXT("],\n\"square\":");
+	O += FMath::IsFinite(C.SquareCentreXY.X) ? FString::Printf(TEXT("{\"centre_xy\":[%.3f,%.3f],\"half_m\":%.3f,\"tile\":[%d,%d]}"), C.SquareCentreXY.X, C.SquareCentreXY.Y, C.SquareHalfM, C.Spec.Tile.X, C.Spec.Tile.Y) : FString(TEXT("null"));
+	// R2c: every road end on the square's boundary, pinned (HtsCorridorTiles::CheckSeams pairs them across tiles); nanometre figures so two tiles' files agree to the digit
+	O += TEXT(",\n\"edge_ends\":[");
+	for (int32 i = 0; i < C.EdgeEnds.Num(); ++i)
+	{
+		const FEdgeEnd& E = C.EdgeEnds[i];
+		O += FString::Printf(TEXT("%s\n{\"way\":%lld,\"node\":%lld,\"road\":%d,\"at\":\"%s\",\"x\":%.9f,\"y\":%.9f,\"z\":%.9f,\"out\":[%.12f,%.12f],\"width_m\":%.3f,\"height_m\":%.9f,\"blend_m\":%.2f}"),
+			i ? TEXT(",") : TEXT(""), E.Way, E.Node, E.Road, E.bAtStart ? TEXT("start") : TEXT("end"), E.P.X, E.P.Y, E.P.Z, E.Out.X, E.Out.Y, E.WidthM, E.HeightM, E.BlendM);
+	}
 	O += TEXT("],\n\"features\":[");
 	for (int32 i = 0; i < C.Features.Num(); ++i)
 	{
@@ -1286,11 +1375,12 @@ bool HtsCorridor::BuildTerrain(const FCorridor& C, const FHtsDemMosaic& Dem, int
 	Out = FTerrain();
 	if (Verts < 2 || Verts > 46340) { OutError = FString::Printf(TEXT("%d vertices a side: 2 .. 46,340 (an int32 array holds 46,340^2)"), Verts); return false; }
 	if (!(QuadM > 0.0) || !FMath::IsFinite(QuadM)) { OutError = TEXT("the quad size must be > 0"); return false; }
-	if (C.RouteLine.Num() < 2) { OutError = TEXT("the corridor has no route"); return false; }
+	const bool bCentre = FMath::IsFinite(C.Spec.SquareCentre.X) && FMath::IsFinite(C.SquareCentreXY.X);      // R2c: a tile of a region: centred as Build placed it, with or without a route
+	if (!bCentre && C.RouteLine.Num() < 2) { OutError = TEXT("the corridor has no route"); return false; }
 	double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
 	for (const FVector3d& P : C.RouteLine) { X0 = FMath::Min(X0, P.X); X1 = FMath::Max(X1, P.X); Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
 	FVector2d Cc(0.5 * (X0 + X1), 0.5 * (Y0 + Y1));
-	if (FMath::IsFinite(C.Spec.SquareCentre.X) && FMath::IsFinite(C.Spec.SquareCentre.Y)) Cc = C.Grid.Forward(C.Spec.SquareCentre.X, C.Spec.SquareCentre.Y);      // R2a: the tile's centre
+	if (bCentre) Cc = C.SquareCentreXY;      // R2a / R2c: the tile's centre: the anchor + (i, j) x SquareM
 	const double Half = 0.5 * (Verts - 1) * QuadM;
 	Out.Verts = Verts; Out.QuadM = QuadM;
 	Out.X0 = FMath::RoundToDouble(Cc.X / QuadM) * QuadM - Half;           // on the quad grid
@@ -1311,8 +1401,21 @@ bool HtsCorridor::BuildTerrain(const FCorridor& C, const FHtsDemMosaic& Dem, int
 	Out.ZMin = TNumericLimits<double>::Max(); Out.ZMax = -Out.ZMin;
 	for (double H : Z) { Out.ZMin = FMath::Min(Out.ZMin, H); Out.ZMax = FMath::Max(Out.ZMax, H); }
 	// the 16 bits cover 65535 steps of ZScale / 128 cm: range + 10 m either side, centred
-	Out.ActorZM = 0.5 * (Out.ZMin + Out.ZMax);
-	Out.ZScale = FMath::Max(1.0, (Out.ZMax - Out.ZMin + 20.0) * 100.0 * 128.0 / 65534.0);
+	if (FMath::IsFinite(C.Spec.ZScale) && C.Spec.ZScale > 0.0)
+	{
+		// R2c: the region's z scale: every tile quantises its heights on ONE lattice (the step ZScale / 12800 m, the actor z a multiple of it), so a vertex two tiles share reads the same
+		// height on both; the 16 bits reach +-32767 steps about the actor z
+		const double StepM = C.Spec.ZScale / 12800.0;
+		Out.ZScale = C.Spec.ZScale;
+		Out.ActorZM = FMath::RoundToDouble(0.5 * (Out.ZMin + Out.ZMax) / StepM) * StepM;
+		const double ReachM = 32767.0 * StepM;
+		if (Out.ZMax > Out.ActorZM + ReachM || Out.ZMin < Out.ActorZM - ReachM) { OutError = FString::Printf(TEXT("the square's heights %.1f .. %.1f m exceed the region's z scale %.3f (+-%.1f m about %.1f m): raise z_scale in regions.json"), Out.ZMin, Out.ZMax, Out.ZScale, ReachM, Out.ActorZM); return false; }
+	}
+	else
+	{
+		Out.ActorZM = 0.5 * (Out.ZMin + Out.ZMax);
+		Out.ZScale = FMath::Max(1.0, (Out.ZMax - Out.ZMin + 20.0) * 100.0 * 128.0 / 65534.0);
+	}
 	Out.R16.SetNumUninitialized(Z.Num());
 	for (int64 i = 0; i < Z.Num(); ++i)
 	{
@@ -1613,4 +1716,44 @@ double HtsCorridor::PinEndGrade(TArray<FVector3d>& Pts, bool bAtStart, double He
 	}
 	GradeLimit(Pts, Cap);
 	return FMath::Abs(Dz) / Cap;
+}
+
+bool HtsCorridor::LoadTerrain(const FString& JsonFile, FTerrain& Out, FString& OutError)
+{
+	Out = FTerrain();
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *JsonFile)) { OutError = FString::Printf(TEXT("cannot read %s"), *JsonFile); return false; }
+	Bytes.Add(0);
+	rapidjson::Document D;
+	D.ParseInsitu<rapidjson::kParseFullPrecisionFlag>(reinterpret_cast<char*>(Bytes.GetData()));
+	if (D.HasParseError() || !D.IsObject()) { OutError = FString::Printf(TEXT("%s is not a JSON object"), *JsonFile); return false; }
+	auto Num = [&](const char* Key, double& V) { if (!D.HasMember(Key) || !D[Key].IsNumber()) return false; V = D[Key].GetDouble(); return true; };
+	double Verts = 0.0;
+	if (!Num("verts", Verts) || !Num("quad_m", Out.QuadM) || !Num("x0_m", Out.X0) || !Num("y0_m", Out.Y0) || !Num("actor_z_m", Out.ActorZM) || !Num("z_scale", Out.ZScale)) { OutError = FString::Printf(TEXT("%s lacks verts / quad_m / x0_m / y0_m / actor_z_m / z_scale"), *JsonFile); return false; }
+	Num("dem_min_m", Out.ZMin); Num("dem_max_m", Out.ZMax);
+	Out.Verts = int32(Verts);
+	if (Out.Verts < 2 || Out.Verts > 46340 || !(Out.QuadM > 0.0)) { OutError = FString::Printf(TEXT("%s: %d vertices a side at %.3f m"), *JsonFile, Out.Verts, Out.QuadM); return false; }
+	const FString R16 = FPaths::ChangeExtension(JsonFile, TEXT("r16"));
+	TArray<uint8> B;
+	const int32 N = Out.Verts * Out.Verts;
+	if (!FFileHelper::LoadFileToArray(B, *R16) || B.Num() != int64(N) * 2) { OutError = FString::Printf(TEXT("cannot read %s as %d x %d uint16"), *R16, Out.Verts, Out.Verts); return false; }
+	Out.R16.SetNumUninitialized(N);
+	for (int32 i = 0; i < N; ++i) Out.R16[i] = uint16(B[2 * i]) | uint16(uint16(B[2 * i + 1]) << 8);
+	return true;
+}
+
+bool HtsCorridor::ClipSegmentToSquare(const FVector2d& A, const FVector2d& B, const FVector2d& C, double HalfM, double& OutT0, double& OutT1)
+{
+	double T0 = 0.0, T1 = 1.0;
+	const double D[2] = { B.X - A.X, B.Y - A.Y }, P0[2] = { A.X - C.X, A.Y - C.Y };
+	for (int32 k = 0; k < 2; ++k)
+	{
+		const double Lo = -HalfM - P0[k], Hi = HalfM - P0[k];      // -HalfM <= P0 + t D <= HalfM
+		if (FMath::Abs(D[k]) < 1e-12) { if (Lo > 0.0 || Hi < 0.0) { OutT0 = OutT1 = 0.0; return false; } continue; }
+		double Ta = Lo / D[k], Tb = Hi / D[k];
+		if (Ta > Tb) Swap(Ta, Tb);
+		T0 = FMath::Max(T0, Ta); T1 = FMath::Min(T1, Tb);
+	}
+	OutT0 = T0; OutT1 = T1;
+	return T1 > T0 + 1e-12;      // a touch at one point is a miss
 }

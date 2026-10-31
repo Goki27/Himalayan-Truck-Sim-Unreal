@@ -5,6 +5,7 @@
 #include "HtsCorridorMaterial.h"
 #include "HtsCorridorOsm.h"
 #include "HtsCorridorRoads.h"
+#include "HtsCorridorTiles.h"
 #include "HtsCorridorWater.h"
 #include "HtsBridgeParams.h"
 #include "HtsBridgeAssembler.h"

@@ -1,4 +1,5 @@
 #include "HtsCorridor.h"
+#include "HtsCorridorTiles.h"
 #include "HtsCorridorLevel.h"
 #include "HtsCorridorMaterial.h"
 #include "HtsCellImport.h"
@@ -81,6 +82,10 @@ namespace
 				if (!Sc.Split(TEXT(","), &A, &B) || !FMath::IsFinite(FCString::Atod(*A)) || !FMath::IsFinite(FCString::Atod(*B))) { UE_LOG(LogHtsWorldGen, Error, TEXT("-SquareCentre=lat,lon expected (got %s)"), *Sc); return 3; }
 				Spec.SquareCentre = FVector2d(FCString::Atod(*A), FCString::Atod(*B));
 				if (!(Spec.SquareM > 0.0)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-SquareCentre needs -SquareM (the square mode)")); return 3; }
+				FString Ti;      // R2c: -Tile=i,j (the square at the anchor + (i, j) x SquareM), -GridHeight= (the region's grid height), -ZScale= (the region's landscape z scale)
+				if (FParse::Value(*Params, TEXT("Tile="), Ti)) { FString I, J; if (!Ti.Split(TEXT(","), &I, &J)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-Tile=i,j expected (got %s)"), *Ti); return 3; } Spec.Tile = FIntPoint(FCString::Atoi(*I), FCString::Atoi(*J)); }
+				FParse::Value(*Params, TEXT("GridHeight="), Spec.GridHeightM);
+				FParse::Value(*Params, TEXT("ZScale="), Spec.ZScale);
 			}
 		}
 		TArray<FString> Pts; Wp.ParseIntoArray(Pts, TEXT(";"));
@@ -99,6 +104,10 @@ namespace
 		if (!HtsCorridor::Build(Osm, Dem, Spec, C, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor build: %s"), *Err); return 3; }
 		{
 			FString Lv; for (int64 Wd : Spec.LevelDeckWays) Lv += FString::Printf(TEXT("%s%lld"), Lv.IsEmpty() ? TEXT("") : TEXT(", "), Wd);
+			{
+				double BlendMax = 0.0; for (const HtsCorridor::FEdgeEnd& E : C.EdgeEnds) BlendMax = FMath::Max(BlendMax, E.BlendM);
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s edge ends: %d road ends on the square's boundary pinned (R2c; the longest blend %.1f m); tile %d,%d, square centre %.1f / %.1f, half %.1f m, grid %.9f / %.9f k0 %.12f"), *Name, C.EdgeEnds.Num(), BlendMax, Spec.Tile.X, Spec.Tile.Y, C.SquareCentreXY.X, C.SquareCentreXY.Y, C.SquareHalfM, C.Grid.Lat0Deg, C.Grid.Lon0Deg, C.Grid.K0);
+			}
 			UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s decks: %d level by design (register arches: %s), %d capped at %.0f %% (GL1), %d join pins (largest %.2f m)"), *Name, C.DecksLevelled, Lv.IsEmpty() ? TEXT("none") : *Lv, C.DecksCapped, 100.0 * Spec.DeckMaxGrade, C.JoinPins, C.JoinMaxM);
 			for (const HtsCorridor::FDeckLevel& Dl : C.DeckLevels)
 			{
@@ -413,6 +422,21 @@ namespace
 		return 0;
 	}
 	FHtsCommandRegistrar GAddCorridorTile(TEXT("AddCorridorTile"), &AddCorridorTileMain);
+	/** -Task=CheckTileSeams -A=<frozen tile folder> -B=<its neighbour> (R2c, the region button): the seam the two tiles share (HtsCorridorTiles::CheckSeams): the shared terrain column /
+	 *  row and the road ends on the line paired and compared; the report as one line and as JSON; exit 5 when it fails. */
+	int32 CheckTileSeamsMain(const FString& Params)
+	{
+		FString A, B;
+		if (!FParse::Value(*Params, TEXT("A="), A) || !FParse::Value(*Params, TEXT("B="), B)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CheckTileSeams -A=<frozen tile folder> -B=<its neighbour> (corridor.json + terrain.json + terrain.r16 in each)")); return 1; }
+		HtsCorridorTiles::FSeamReport R; FString Err;
+		if (!HtsCorridorTiles::CheckSeams(FPaths::ConvertRelativePathToFull(A), FPaths::ConvertRelativePathToFull(B), R, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("tile seams: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("tile seams: %s"), *R.Text());
+		UE_LOG(LogHtsWorldGen, Log, TEXT("tile seams: %s"), *R.Json());
+		for (const FString& N : R.Names) UE_LOG(LogHtsWorldGen, Warning, TEXT("tile seam: %s"), *N);
+		if (!R.bPass) { UE_LOG(LogHtsWorldGen, Error, TEXT("tile seams: FAIL (%d unmatched, worst dz %.3f m, terrain %.3f m)"), R.Unmatched, R.WorstDzM, R.TerrainWorstM); return 5; }
+		return 0;
+	}
+	FHtsCommandRegistrar GCheckTileSeams(TEXT("CheckTileSeams"), &CheckTileSeamsMain);
 	/** -Task=CorridorMaterial : the 1:1 landscape material instance MI_HTS_Landscape_Corridor (HtsCorridorMaterial.h); the parent's two data samples become texture parameters once. */
 	int32 CorridorMaterialMain(const FString& Params)
 	{

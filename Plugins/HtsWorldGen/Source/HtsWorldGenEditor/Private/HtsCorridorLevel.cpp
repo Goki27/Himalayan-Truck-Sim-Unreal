@@ -1039,6 +1039,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		if (!RoadsDir.IsEmpty() && FPaths::FileExists(JFile) && FFileHelper::LoadFileToString(Jt, *JFile) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Jt), Jj) && Jj.IsValid() && Jj->TryGetArrayField(TEXT("joints"), Ja))
 		{
 			FCollisionQueryParams Qs(SCENE_QUERY_STAT(HtsDeckSeam), false);
+			const HtsCorridorRoads::FFrame Fs = FrameOf(P);      // G14i: the joints are in the network's game frame; the level stands at that plus the frame offset (look18 probed 4 m beside every node)
 			int32 Logged = 0;
 			for (const TSharedPtr<FJsonValue>& V : *Ja)
 			{
@@ -1052,7 +1053,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 				auto HitZ = [&](const FVector2d& P, double& OutZcm, FString& OutWhat) -> bool
 				{
 					FHitResult H;
-					const FVector Top(P.X * 100.0, P.Y * 100.0, 500000.0), Bot(P.X * 100.0, P.Y * 100.0, -500000.0);
+					const FVector Top((P.X + Fs.OffX) * 100.0, (P.Y + Fs.OffY) * 100.0, 500000.0), Bot((P.X + Fs.OffX) * 100.0, (P.Y + Fs.OffY) * 100.0, -500000.0);
 					if (!World->LineTraceSingleByChannel(H, Top, Bot, ECC_Visibility, Qs)) return false;
 					OutZcm = H.ImpactPoint.Z; OutWhat = H.GetActor() ? H.GetActor()->GetActorNameOrLabel() : TEXT("?"); return true;
 				};
