@@ -595,9 +595,9 @@ HTS_TEST(Corridor_TheRealGraphLoadsWhole)
 	std::printf("    %d ways -> %d roads, %d junctions, %d joints, %d dead ends, %d connectors, %d components in %.2f s; %d of %d ways under 5.4 m; %d steep roads\n%s\n",
 		C.St.Ways, static_cast<int>(C.G.Roads.size()), C.St.Junctions, C.St.Joints, C.St.FreeEnds, static_cast<int>(C.G.Connectors.size()), static_cast<int>(C.G.Components.size()), C.LoadSeconds,
 		C.St.NarrowWays, C.St.Ways, C.St.SteepRoads, C.F.ToText(12).c_str());
-	// road's corridor A (graph_v2.json of ar_square_level17): 641 ways, 567 of them narrower than 5.4 m (head's brief)
-	HTS_CHECK(C.St.Ways == 641);
-	HTS_CHECK_MSG(C.St.NarrowWays == 567, Show(C.St.NarrowWays));
+	// road's corridor A (graph_v2.json of ar_square_level21, the look21 level; level17 had 641 ways and 567 narrow, the head's brief): 645 ways, 570 narrower than 5.4 m
+	HTS_CHECK_MSG(C.St.Ways == 645, Show(C.St.Ways));
+	HTS_CHECK_MSG(C.St.NarrowWays == 570, Show(C.St.NarrowWays));
 	HTS_CHECK(C.F.ErrorCount == 0);
 	HTS_CHECK_MSG(!C.F.Has("connector_start_off_lane") && !C.F.Has("connector_end_off_lane") && !C.F.Has("arm_missing"), C.F.ToText());
 	Network Net;
@@ -1082,4 +1082,118 @@ HTS_TEST(Corridor_TheEntryRuleHoldsAgainstThePlayerOnTheHairpin0Road)
 	HTS_CHECK_MSG(!bEntered, "the bus drove onto the player's no-passing stretch");
 	HTS_CHECK_MSG(bHeld, "the bus was never held at the junction");
 	HTS_CHECK(W.Stats().Contacts == 0);
+}
+
+/** How far two graph v2 files' roads lie apart near a point: --filter Debug_GraphV2Diff --set a=old.json --set b=new.json --set x=7207 --set y=226 (grid metres,
+ *  y north) [--set r=300]. For each station of A within r: the distance to the nearest station of B. Only when asked for. */
+HTS_TEST(Debug_GraphV2Diff)
+{
+	if (HtsTest::Setting("a").empty() || HtsTest::Setting("b").empty()) return;
+	std::string Ta, Tb;
+	GV_REQUIRE_MSG(ReadText(HtsTest::Setting("a"), Ta) && ReadText(HtsTest::Setting("b"), Tb), "cannot read a or b");
+	RoadGraph Ga, Gb;
+	FaultList Fa, Fb;
+	GV_REQUIRE_MSG(LoadGraphV2(Ta, GraphV2Frame(), Ga, Fa) && LoadGraphV2(Tb, GraphV2Frame(), Gb, Fb), Fa.ToText() + Fb.ToText());
+	const Vec2 At(std::atof(HtsTest::Setting("x", "0").c_str()), -std::atof(HtsTest::Setting("y", "0").c_str()));
+	const double Rr = std::atof(HtsTest::Setting("r", "300").c_str());
+	std::vector<Vec2> Pb;
+	for (const GraphRoad& R : Gb.Roads)
+		for (int I = 0; I < R.N(); ++I)
+			if ((Vec2(R.X[static_cast<size_t>(I)], R.Y[static_cast<size_t>(I)]) - At).Length() < Rr + 100.0) Pb.push_back(Vec2(R.X[static_cast<size_t>(I)], R.Y[static_cast<size_t>(I)]));
+	std::vector<double> D;
+	for (const GraphRoad& R : Ga.Roads)
+		for (int I = 0; I < R.N(); ++I)
+		{
+			const Vec2 P(R.X[static_cast<size_t>(I)], R.Y[static_cast<size_t>(I)]);
+			if ((P - At).Length() > Rr) continue;
+			double Best = 1e18;
+			for (const Vec2& Q : Pb) Best = Min(Best, (Q - P).Length());
+			D.push_back(Best);
+		}
+	std::sort(D.begin(), D.end());
+	if (D.empty()) { std::printf("    no station of a within %.0f m\n", Rr); return; }
+	std::printf("    %d stations of a within %.0f m of (%.0f, %.0f): nearest b station median %.2f m, 90th %.2f, worst %.2f\n", static_cast<int>(D.size()), Rr, At.X, -At.Y, D[D.size() / 2],
+		D[D.size() * 9 / 10], D.back());
+}
+
+/** Where the corridor's traffic leaves the carriageway: --filter Debug_CorridorOffRoad --set x=7207 --set y=226 (grid, y north) [--set seconds=120]. The
+ *  game's spawner around the point; every 0.5 s each vehicle's body beyond the lanes' edge (|d| + half width - hw), by driver state. Only when asked for. */
+HTS_TEST(Debug_CorridorOffRoad)
+{
+	if (HtsTest::Setting("x").empty()) return;
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	Network Net;
+	FaultList NF;
+	NetworkOptions NO;
+	NO.Places.VergeUsableMax = 0.0;
+	Net.Build(C.G, NO, NF);
+	TrafficWorld W;
+	W.Init(Net, WorldParams());
+	SpawnPlanner P;
+	SpawnParams Sp;
+	Sp.Profile = ProfileFor(QualityLevel::High);
+	Sp.Profile.DensityScale = 1.5;
+	P.Init(Net, Sp);
+	const Vec2 At(std::atof(HtsTest::Setting("x").c_str()) - C.Frame.OffX, -std::atof(HtsTest::Setting("y", "0").c_str()) - C.Frame.OffY);
+	const std::vector<SpawnObserver> Obs{ SpawnObserver{ At, Vec2(0.0, 0.0) } };
+	P.Prefill(W, Obs);
+	const double Seconds = std::atof(HtsTest::Setting("seconds", "120").c_str());
+	std::map<std::string, std::vector<double>> ByState;
+	int Samples = 0;
+	for (double T = 0.0; T < Seconds; T += 0.05)
+	{
+		P.Update(W, Obs, 0.05);
+		W.Step(0.05);
+		if (std::fmod(T, 0.5) > 0.05) continue;
+		for (int V = 0; V < W.VehicleCount(); ++V)
+		{
+			const Driver& D = W.VehicleAt(V).Brain;
+			if (Net.IsConnectorRoad(D.RoadId)) continue;
+			const Road& R = Net.RoadOf(D.RoadId);
+			if ((R.Pos(D.S, 0.0).XY() - At).Length() > 1500.0) continue;
+			++Samples;
+			const double Over = std::fabs(D.D) + D.HalfWidth() - R.HalfWidth(D.S);
+			ByState[std::string(ToString(D.State)) + (R.SingleLane(D.S) ? " (single lane)" : " (two lanes)")].push_back(Over);
+		}
+	}
+	std::printf("    %d samples within 1.5 km\n", Samples);
+	for (auto& [K, V] : ByState)
+	{
+		std::sort(V.begin(), V.end());
+		int Off = 0;
+		for (double X : V) Off += X > 0.10 ? 1 : 0;
+		std::printf("    %-34s %6d samples: beyond the edge > 0.1 m in %5.1f %%, median %+.2f m, 95th %+.2f m, worst %+.2f m\n", K.c_str(), static_cast<int>(V.size()),
+			100.0 * Off / Max(1, static_cast<int>(V.size())), V[V.size() / 2], V[V.size() * 95 / 100], V.back());
+	}
+}
+
+/** The corridor roads near a point: --filter Debug_CorridorNear --set x=7207 --set y=226 (grid, y north) [--set r=120]. Only when asked for. */
+HTS_TEST(Debug_CorridorNear)
+{
+	if (HtsTest::Setting("x").empty()) return;
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	const Vec2 At(std::atof(HtsTest::Setting("x").c_str()) - C.Frame.OffX, -std::atof(HtsTest::Setting("y", "0").c_str()) - C.Frame.OffY);
+	const double Rr = std::atof(HtsTest::Setting("r", "120").c_str());
+	static const char* const Cls[] = { "NH", "SH", "MDR", "ODR", "VIL", "TRK" };
+	for (size_t Ri = 0; Ri < C.G.Roads.size(); ++Ri)
+	{
+		const GraphRoad& R = C.G.Roads[Ri];
+		double Best = 1e18;
+		for (int I = 0; I < R.N(); ++I) Best = Min(Best, (Vec2(R.X[static_cast<size_t>(I)], R.Y[static_cast<size_t>(I)]) - At).Length());
+		if (Best <= Rr)
+			std::printf("    road %4d key %-22s %s width %.2f length %7.1f nearest %.1f m\n", static_cast<int>(Ri), R.Key.c_str(), Cls[ClampInt(R.Cls, 0, 5)], R.Width, R.Length(), Best);
+	}
+	for (size_t J = 0; J < C.G.Junctions.size(); ++J)
+	{
+		const GraphJunction& Jn = C.G.Junctions[J];
+		if ((Vec2(Jn.X, Jn.Y) - At).Length() > Rr) continue;
+		double Bulge = 0.0; // how far its connectors stray from the node
+		for (const GraphConnector& Cn : C.G.Connectors)
+			if (Cn.J == static_cast<int>(J))
+				for (int T = 0; T <= 16; ++T) Bulge = Max(Bulge, (Cn.BezierPoint(T / 16.0).XY() - Vec2(Jn.X, Jn.Y)).Length());
+		std::printf("    junction %4d at (%.0f, %.0f) %s, %d arms, step back %.1f m, connectors reach %.1f m from the node\n", static_cast<int>(J), Jn.X, Jn.Y, ToString(Jn.Kind),
+			static_cast<int>(Jn.Arms.size()), Jn.R, Bulge);
+	}
 }
