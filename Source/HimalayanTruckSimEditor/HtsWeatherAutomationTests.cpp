@@ -153,7 +153,8 @@ bool FHtsWeatherSkyDrivesComponents::RunTest(const FString& Parameters)
 			const double Widen = Sky->ExposureWindowEV / 1.5;   // the core window (1.5 EV by day, 10 EV down at night with the lights on) scaled by the actor property
 			const double ExpectedMin = FMath::Clamp(L.SuggestedEV100 - (L.SuggestedEV100 - L.ExposureMinEV) * (L.bHeadlights ? 1.0 : Widen), -10.0, 20.0);   // the night window below the lit road is not stretched
 			TestTrue(*(Tag + FString::Printf(TEXT(": exposure window min %.2f, expected %.2f"), Sky->PostProcess->Settings.AutoExposureMinBrightness, ExpectedMin)), Near(Sky->PostProcess->Settings.AutoExposureMinBrightness, ExpectedMin, 0.01) && Sky->PostProcess->Settings.AutoExposureMaxBrightness > Sky->PostProcess->Settings.AutoExposureMinBrightness);
-			if (L.bHeadlights && L.SuggestedEV100 < 1.01) TestTrue(*(Tag + TEXT(": a dark night with the lights on: the window reaches 5 EV below the lit road and no further")), Sky->PostProcess->Settings.AutoExposureMinBrightness <= -3.5f && Sky->PostProcess->Settings.AutoExposureMinBrightness >= -4.5f);
+			// 3 EV since 30 Oct (db25a217e, NightWindowBelowEV in HtsEnvState.cpp): at 5 every lit surface clipped, at 1 the cab and the road were black; the floor is EV -2
+			if (L.bHeadlights && L.SuggestedEV100 < 1.01) TestTrue(*(Tag + FString::Printf(TEXT(": a dark night with the lights on: the window reaches 3 EV below the lit road (EV -2) and no further, min %.2f"), Sky->PostProcess->Settings.AutoExposureMinBrightness)), Sky->PostProcess->Settings.AutoExposureMinBrightness <= -1.5f && Sky->PostProcess->Settings.AutoExposureMinBrightness >= -2.5f);
 			TestTrue(*(Tag + TEXT(": the sky's post process outranks the level's own PostProcessVolume (priority 0), which clamped the exposure to EV 10..16")), Sky->PostProcess->Priority >= 10.f);
 		}
 
