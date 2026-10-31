@@ -1,13 +1,19 @@
 {
-  "_note": "One entry per region of the world. A region is one game map: 8129 x 8129 landscape vertices of 2 m (16.256 km game = 309 km real at 1:19) centred on 'center'. New regions (Himachal, Ladakh, Nepal, ...) are added here and need only their OSM + DEM tiles (Tools/osm/fetch_osm_tiles.py --region NAME). 'download_bbox' = [south, west, north, east] in degrees; tiles are 0.5 degree squares on a global grid.",
-  "h_scale": 19.0,
-  "v_scale": 10.0,
+  "_note": "One entry per region of the world, the MASTER of the region squares (world_map.json follows it: Tests/WorldCore WorldData_RegionsAreTheSquaresOfRegionsJson and WorldData_OneToOne; Debug_PrintRegions prints the map's lines). Since 31 Oct 2026 the world is 1:1 (h_scale 1, v_scale 1: game metres are real metres). A region is a square of 2 x half_extent_m = 308.9 km a side centred on 'center' (the 1:19 squares' real extent, so nothing moved), built as tiles of tile_m = 32,512 m (8129 landscape vertices at 4 m: the corridor square) that are offsets of 'tile_anchor' (the centre of tile 0, 0; Uttarakhand: the Almora-Ranikhet corridor's grid origin) in the region's transverse Mercator. New regions need only their OSM + DEM tiles (Tools/osm/fetch_osm_tiles.py --region NAME). 'download_bbox' = [south, west, north, east] in degrees; tiles are 0.5 degree squares on a global grid.",
+  "h_scale": 1.0,
+  "v_scale": 1.0,
+  "half_extent_m": 154432.0,
+  "tile_m": 32512.0,
   "regions": {
     "uttarakhand": {
       "status": "active",
       "center": [
         29.95,
         79.3
+      ],
+      "tile_anchor": [
+        29.63982865,
+        79.5479687
       ],
       "download_bbox": [
         28.4,
@@ -49,6 +55,10 @@
         31.85,
         77.35
       ],
+      "tile_anchor": [
+        31.85,
+        77.35
+      ],
       "download_bbox": [
         30.3,
         75.5,
@@ -66,6 +76,10 @@
         34.2,
         76.95
       ],
+      "tile_anchor": [
+        34.2,
+        76.95
+      ],
       "download_bbox": [
         32.6,
         75.1,
@@ -80,6 +94,10 @@
     "nepal_west": {
       "status": "planned",
       "center": [
+        28.6,
+        82.5
+      ],
+      "tile_anchor": [
         28.6,
         82.5
       ],

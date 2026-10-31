@@ -34,6 +34,27 @@ namespace
 	std::vector<Vec2> LShape() { return { Vec2(0, 0), Vec2(10, 0), Vec2(10, 4), Vec2(4, 4), Vec2(4, 10), Vec2(0, 10) }; }
 }
 
+/** R1 (31 Oct 2026): the region square's half extent is a real distance of the frame (world_map.json half_extent_m), the same at 1:1 and 1:19: 154,432 m north of 29.95 N is
+ *  31.346639 N (110,574 m per degree), east of 79.3 E at that latitude 80.901087 E; Contains answers in game metres (real metres over HScale). */
+HTS_TEST(Geo_RegionFrameHalfExtent)
+{
+	const RegionFrame One{ 29.95, 79.3, 1.0, 1.0, 154432.0 };
+	const std::array<LatLon, 4> C = One.Corners();
+	HTS_CHECK_NEAR(C[1].Lat, 31.346639, 2e-6);
+	HTS_CHECK_NEAR(C[1].Lon, 80.901087, 2e-6);
+	HTS_CHECK_NEAR(C[2].Lat, 28.553361, 2e-6);
+	HTS_CHECK_NEAR(C[0].Lon, 77.698913, 2e-6);
+	HTS_CHECK(One.Contains(154432.0, -154432.0));
+	HTS_CHECK(!One.Contains(154433.0, 0.0));
+	const RegionFrame Old{ 29.95, 79.3, 19.0, 10.0, 154432.0 };
+	const std::array<LatLon, 4> D = Old.Corners();
+	for (size_t K = 0; K < 4; ++K) { HTS_CHECK_NEAR(D[K].Lat, C[K].Lat, 1e-9); HTS_CHECK_NEAR(D[K].Lon, C[K].Lon, 1e-9); }
+	HTS_CHECK(Old.Contains(8128.0, 8128.0));
+	HTS_CHECK(!Old.Contains(8129.0, 0.0));
+	const RegionFrame Small{ 29.95, 79.3, 1.0, 1.0, 16256.0 };      // a region of one tile
+	HTS_CHECK_NEAR(Small.Corners()[1].Lat, 29.95 + 16256.0 / 110574.0, 1e-9);
+}
+
 HTS_TEST(Geo_LccOriginIsZeroAndNorthIsUp)
 {
 	const Lcc P;

@@ -54,11 +54,11 @@ namespace HtsWorld
 	/** The game frame of one region: its centre, and the horizontal and vertical compression of the game (Data/Regions/regions.json: h_scale, v_scale). */
 	struct RegionFrame
 	{
-		/** The landscape is 8129 x 8129 vertices of 2 m: it reaches 8128 game metres from its centre to every side. */
-		static constexpr double HalfExtentGameM = 8128.0;
+		/** The region square reaches HalfExtentM real metres from its centre to every side (world_map.json half_extent_m; 154,432 m = the 1:19 maps' 8128 game metres x 19, so the
+		 *  squares stay where they are at 1:1), which is HalfExtentM / HScale game metres. R1 (31 Oct 2026): at 1:1 the game metres are the real metres. */
 		static constexpr double MetresPerDegLat = 110574.0;
 
-		double Lat0 = 0.0, Lon0 = 0.0, HScale = 19.0, VScale = 10.0;
+		double Lat0 = 0.0, Lon0 = 0.0, HScale = 19.0, VScale = 10.0, HalfExtentM = 154432.0;
 
 		double MetresPerDegLon() const { return 111320.0 * std::cos(ToRad(Lat0)); }
 		/** Game metres (x east, y south) of a latitude / longitude. */
@@ -68,7 +68,9 @@ namespace HtsWorld
 		double AltitudeM(double Z) const { return Z * VScale; }
 		/** The four corners of the landscape square: north-west, north-east, south-east, south-west. */
 		std::array<LatLon, 4> Corners() const;
-		bool Contains(double X, double Y) const { return std::fabs(X) <= HalfExtentGameM && std::fabs(Y) <= HalfExtentGameM; }
+		/** The half extent in game metres (real metres over the compression; 8128 on the 1:19 maps, 154,432 at 1:1). */
+		double HalfExtentGameM() const { return HalfExtentM / HScale; }
+		bool Contains(double X, double Y) const { return std::fabs(X) <= HalfExtentGameM() && std::fabs(Y) <= HalfExtentGameM(); }
 	};
 
 	/** Compass bearing (degrees clockwise from north, 0..360) of a heading given as a yaw in degrees (0 = game +x = east, positive turns towards +y = south). */

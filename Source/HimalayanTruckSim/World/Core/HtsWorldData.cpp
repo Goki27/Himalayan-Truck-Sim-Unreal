@@ -101,6 +101,15 @@ namespace HtsWorld
 		return -1;
 	}
 
+	RegionFrame WorldMap::FrameOf(const StartArea& A) const
+	{
+		const int RI = FindRegion(A.Region);
+		RegionFrame F = RI >= 0 ? Regions[static_cast<size_t>(RI)].Frame : RegionFrame{};
+		if (A.HScale > 0.0) F.HScale = A.HScale;
+		if (A.VScale > 0.0) F.VScale = A.VScale;
+		return F;
+	}
+
 	int WorldMap::FindArea(std::string_view Id) const
 	{
 		for (size_t I = 0; I < Areas.size(); ++I)
@@ -124,6 +133,7 @@ namespace HtsWorld
 
 		const double HScale = Root.NumberOr("h_scale", 19.0);
 		const double VScale = Root.NumberOr("v_scale", 10.0);
+		const double HalfExtentM = Root.NumberOr("half_extent_m", 8128.0 * HScale);      // R1: the region square's real half extent; the 1:19 files have none (8128 game m x 19)
 		if (const Json* P = Root.Find("projection"))
 			Out.Projection = Lcc(P->NumberOr("lat0", 24.0), P->NumberOr("lon0", 80.0), P->NumberOr("lat1", 12.472955), P->NumberOr("lat2", 35.172805));
 
@@ -171,7 +181,7 @@ namespace HtsWorld
 				Item.bPlayable = R.BoolOr("playable", false);
 				LatLon Centre;
 				if (!DataReadLatLon(R.Find("center"), Centre)) Problems.push_back("region " + Item.Id + ": center missing");
-				Item.Frame = RegionFrame{ Centre.Lat, Centre.Lon, HScale, VScale };
+				Item.Frame = RegionFrame{ Centre.Lat, Centre.Lon, HScale, VScale, HalfExtentM };
 				const Json* Corners = R.Find("corners");
 				if (!Corners || Corners->Items.size() != 4) Problems.push_back("region " + Item.Id + ": corners must hold four points");
 				else
@@ -200,6 +210,8 @@ namespace HtsWorld
 				Item.RoadRef = A.StringOr("road_ref");
 				Item.Network = A.StringOr("network");
 				Item.Spot = A.StringOr("spot", "flat");
+				Item.HScale = A.NumberOr("h_scale", 0.0);
+				Item.VScale = A.NumberOr("v_scale", 0.0);
 				Out.Areas.push_back(std::move(Item));
 			}
 
@@ -333,7 +345,7 @@ namespace HtsWorld
 				P.push_back("start area " + A.Id + ": unknown region " + A.Region);
 				continue;
 			}
-			const RegionFrame& F = W.Regions[static_cast<size_t>(RI)].Frame;
+			const RegionFrame F = W.FrameOf(A);
 			if (!F.Contains(A.X, A.Y)) P.push_back("start area " + A.Id + ": the spot lies outside the square of region " + A.Region);
 			const Vec2 Pin = F.ToGame(A.Pos);
 			if (!F.Contains(Pin.X, Pin.Y)) P.push_back("start area " + A.Id + ": the town lies outside the square of region " + A.Region);

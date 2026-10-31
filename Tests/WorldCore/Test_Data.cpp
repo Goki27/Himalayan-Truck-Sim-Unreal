@@ -104,7 +104,7 @@ HTS_TEST(WorldData_RegionsAreTheSquaresOfRegionsJson)
 	Json Master;
 	std::string Error;
 	HTS_REQUIRE(ParseJson(MustReadProjectFile("Data/Regions/regions.json"), Master, Error));
-	HTS_CHECK_NEAR(Master.NumberOr("h_scale", 0), 19.0, 0.0);
+	HTS_CHECK_NEAR(Master.NumberOr("h_scale", 0), 1.0, 0.0);      // R1 (31 Oct 2026): the world is 1:1
 	const Json* Regions = Master.Find("regions");
 	HTS_REQUIRE(Regions != nullptr);
 	HTS_CHECK_EQ(Regions->Keys.size(), L.World.Regions.size());
@@ -122,7 +122,7 @@ HTS_TEST(WorldData_RegionsAreTheSquaresOfRegionsJson)
 			"region " + Id + ": regions.json says " + HtsTest::Show(Centre->NumberAt(0)) + ", " + HtsTest::Show(Centre->NumberAt(1)) + " but world_map.json has " + HtsTest::Show(R.Frame.Lat0) + ", " + HtsTest::Show(R.Frame.Lon0));
 		// "active" regions have a map to play, "planned" ones have not
 		HTS_CHECK_MSG(R.bPlayable == (Entry.StringOr("status") == "active"), "region " + Id + ": playable does not follow the status of regions.json");
-		const std::array<LatLon, 4> C = RegionFrame{ Centre->NumberAt(0), Centre->NumberAt(1), Master.NumberOr("h_scale", 19.0), Master.NumberOr("v_scale", 10.0) }.Corners();
+		const std::array<LatLon, 4> C = RegionFrame{ Centre->NumberAt(0), Centre->NumberAt(1), Master.NumberOr("h_scale", 19.0), Master.NumberOr("v_scale", 10.0), Master.NumberOr("half_extent_m", 8128.0 * Master.NumberOr("h_scale", 19.0)) }.Corners();
 		for (size_t K = 0; K < 4; ++K)
 		{
 			HTS_CHECK_NEAR(R.Corners[K].Lat, C[K].Lat, 2e-6);
@@ -132,6 +132,54 @@ HTS_TEST(WorldData_RegionsAreTheSquaresOfRegionsJson)
 }
 
 /** Prints the centre and corners of every region of regions.json for world_map.json: --filter Debug_PrintRegions --set print=regions. */
+/** R1 (31 Oct 2026, the real-scale directive): the world is 1:1 and both files say so from ONE source: regions.json is the master (h_scale 1, v_scale 1, the region square's
+ *  half extent 154,432 m, the tile 32,512 m = the corridor square, a tile anchor per region), world_map.json carries the same scales and half extent, and the squares test above
+ *  keeps every centre and corner equal. */
+HTS_TEST(WorldData_OneToOne)
+{
+	Json Master, Map;
+	std::string Error;
+	HTS_REQUIRE(ParseJson(MustReadProjectFile("Data/Regions/regions.json"), Master, Error));
+	HTS_REQUIRE(ParseJson(MustReadProjectFile("Data/World/world_map.json"), Map, Error));
+	HTS_CHECK_NEAR(Master.NumberOr("h_scale", 0), 1.0, 0.0);
+	HTS_CHECK_NEAR(Master.NumberOr("v_scale", 0), 1.0, 0.0);
+	HTS_CHECK_NEAR(Master.NumberOr("half_extent_m", 0), 154432.0, 1e-6);
+	HTS_CHECK_NEAR(Master.NumberOr("tile_m", 0), 32512.0, 1e-6);
+	HTS_CHECK_NEAR(Map.NumberOr("h_scale", 0), 1.0, 0.0);
+	HTS_CHECK_NEAR(Map.NumberOr("v_scale", 0), 1.0, 0.0);
+	HTS_CHECK_NEAR(Map.NumberOr("half_extent_m", 0), 154432.0, 1e-6);
+	const Json* Regions = Master.Find("regions");
+	HTS_REQUIRE(Regions != nullptr);
+	for (size_t I = 0; I < Regions->Keys.size(); ++I)
+	{
+		const Json* Anchor = Regions->Items[I].Find("tile_anchor");
+		HTS_CHECK_MSG(Anchor != nullptr && Anchor->Size() == 2, "region " + Regions->Keys[I] + ": tile_anchor [lat, lon] missing (the centre of tile 0, 0)");
+		if (!Anchor || Anchor->Items.size() != 2) continue;
+		// the anchor lies inside the region square (the tiles are offsets from it in the region's frame)
+		const Json* Centre = Regions->Items[I].Find("center");
+		HTS_REQUIRE(Centre != nullptr);
+		const RegionFrame F{ Centre->NumberAt(0), Centre->NumberAt(1), 1.0, 1.0, Master.NumberOr("half_extent_m", 0) };
+		const Vec2 A = F.ToGame(LatLon{ Anchor->NumberAt(0), Anchor->NumberAt(1) });
+		HTS_CHECK_MSG(F.Contains(A.X, A.Y), "region " + Regions->Keys[I] + ": the tile anchor lies outside the region square");
+	}
+	// the world the game loads carries the same frame
+	const LoadedWorld L = MustLoadWorld(false);
+	for (const Region& R : L.World.Regions)
+	{
+		HTS_CHECK_NEAR(R.Frame.HScale, 1.0, 0.0);
+		HTS_CHECK_NEAR(R.Frame.HalfExtentM, 154432.0, 1e-6);
+	}
+	// the start areas are spots of the Kumaon 1:19 network (uk71) until the corridor has its own: each carries that map's compression, and the world reads its spot with it
+	for (const StartArea& A : L.World.Areas)
+	{
+		HTS_CHECK_MSG(A.HScale == 19.0 && A.VScale == 10.0, "start area " + A.Id + ": a Kumaon spot carries its map's 1:19 compression (h_scale 19, v_scale 10)");
+		const RegionFrame F = L.World.FrameOf(A);
+		HTS_CHECK_NEAR(F.HScale, 19.0, 0.0);
+		HTS_CHECK_NEAR(F.HalfExtentM, 154432.0, 1e-6);
+		HTS_CHECK(DistanceKm(A.Pos, F.ToLatLon(A.X, A.Y)) <= 6.0);
+	}
+}
+
 HTS_TEST(Debug_PrintRegions)
 {
 	if (HtsTest::Setting("print").empty()) return;
@@ -143,7 +191,7 @@ HTS_TEST(Debug_PrintRegions)
 	for (size_t I = 0; I < Regions->Keys.size(); ++I)
 	{
 		const Json& E = Regions->Items[I];
-		const RegionFrame F{ E.Find("center")->NumberAt(0), E.Find("center")->NumberAt(1), Master.NumberOr("h_scale", 19.0), Master.NumberOr("v_scale", 10.0) };
+		const RegionFrame F{ E.Find("center")->NumberAt(0), E.Find("center")->NumberAt(1), Master.NumberOr("h_scale", 19.0), Master.NumberOr("v_scale", 10.0), Master.NumberOr("half_extent_m", 8128.0 * Master.NumberOr("h_scale", 19.0)) };
 		const std::array<LatLon, 4> C = F.Corners();
 		std::printf("     {\"id\": \"%s\", ...\n     \"center\": {\"lat\": %s, \"lon\": %s},\n     \"corners\": [", Regions->Keys[I].c_str(), HtsTest::Show(F.Lat0).c_str(), HtsTest::Show(F.Lon0).c_str());
 		for (size_t K = 0; K < 4; ++K) std::printf("{\"lat\": %.6f, \"lon\": %.6f}%s", C[K].Lat, C[K].Lon, K < 3 ? ", " : "],\n");
@@ -166,9 +214,8 @@ HTS_TEST(WorldData_CitiesAndStartAreasLieInIndia)
 	// the towns and their spots are well inside, not on a border
 	for (const StartArea& A : L.World.Areas)
 	{
-		const Region& R = L.World.Regions[static_cast<size_t>(L.World.FindRegion(A.Region))];
 		HTS_CHECK_MSG(India.Inside(L.World.Projection.Forward(A.Pos)), "the town of " + A.Name + " is not inside the outline of India");
-		HTS_CHECK_MSG(India.Inside(L.World.Projection.Forward(R.Frame.ToLatLon(A.X, A.Y))), "the spot of " + A.Name + " is not inside the outline of India");
+		HTS_CHECK_MSG(India.Inside(L.World.Projection.Forward(L.World.FrameOf(A).ToLatLon(A.X, A.Y))), "the spot of " + A.Name + " is not inside the outline of India");
 	}
 	// a lat / lon that was typed the wrong way round is far outside
 	HTS_CHECK(!India.InsideOrNear(L.World.Projection.Forward(LatLon{ 77.2090, 28.6139 }), 15.0));

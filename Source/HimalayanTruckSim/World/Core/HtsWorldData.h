@@ -51,6 +51,7 @@ namespace HtsWorld
 		int64_t RoadUid = -1;           // the road of the network (net_prepared.json of the run in Network) the spot lies on
 		std::string RoadClass, RoadRef, Network;
 		std::string Spot;               // "flat", "town" or "hill": how level and straight the tests expect the stretch of road around the spot to be
+		double HScale = 0.0, VScale = 0.0;   // R1 (31 Oct 2026): the compression of the MAP the spot lies on (the Kumaon 1:19 network: 19 / 10), 0 = the world's; FrameOf reads the spot with it
 	};
 
 	/** The land of a country around India, drawn faint for orientation (its lines are the ones of the Natural Earth India point-of-view file). */
@@ -87,6 +88,8 @@ namespace HtsWorld
 		std::vector<StartArea> Areas;
 
 		/** Index of the region / area with this id, or -1. */
+	/** The frame a start area's spot is read with: its region's centre and half extent, the area's own scales when it names them (a Kumaon 1:19 spot in a 1:1 world). */
+	RegionFrame FrameOf(const StartArea& A) const;
 		int FindRegion(std::string_view Id) const;
 		int FindArea(std::string_view Id) const;
 	};

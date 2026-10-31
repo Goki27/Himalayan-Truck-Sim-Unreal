@@ -70,7 +70,7 @@ namespace HtsWorld
 
 	std::array<LatLon, 4> RegionFrame::Corners() const
 	{
-		const double H = HalfExtentGameM;
+		const double H = HalfExtentGameM();
 		return { ToLatLon(-H, -H), ToLatLon(H, -H), ToLatLon(H, H), ToLatLon(-H, H) };
 	}
 
