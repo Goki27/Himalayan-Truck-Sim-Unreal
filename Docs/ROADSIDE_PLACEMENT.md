@@ -334,6 +334,15 @@ The producer noticed that the real overhead gantry at Kakrighat was missing. The
   - Needs main binaries with G2: the head's editor rebuild after this commit. Older binaries ignore `-Gantries=`.
   - The proof frame is the shot `g2_kakrighat` of `frames_main.sh`: the camera at the photo's spot, 1 m left of the centre line, eye 1.6 m, 66 degrees, beside the photo.
 
+## White-black parapets (31 Oct, visual review)
+
+The producer (visual review images 6-8) saw too many concrete walls by the road. His rule: walls and parapets only on the valley (drop) side where the real road has them, as white-black blocks with gaps, none on the hill side, never a continuous wall. Road is to drop its own walls, which makes P2 the single owner.
+- `Options.ParapetPaint` (`-ParapetPaint=BW` / `--parapet-paint BW`) lays P2 as the kit's white-black 3 m block `SM_HTS_Rd_Parapet_L3_BW` (IRC:35-2015 cl.14.3.5 object marking), the only length the kit paints. The gaps stay SP:48's 0.6-1.0 m. An unknown paint places no parapet and says so.
+- `run_main_roadside.sh`: `PARAPETS=1` passes `-Skip=P3 -ParapetPaint=BW` (P2 and its P1 warrant on, W-beam off). It is turned on only after road drops its walls, and needs main binaries with this commit.
+- On level19: 74,059 blocks, 222 km on the valley drops of 1,450 km of road (about 18 % of one side with the gaps, as the as-built rate from the photos); audit 0 failed.
+- Test `parapet_paint` (5 checks: plain by default, BW blocks valley side only, gaps, nothing on the hill side, unknown paint refused); mutation (the BW name dropped) caught.
+- The W2 hill-side drain stays (visual review: drains as in real life).
+
 ## Density: as built (default) or code
 
 `Options.Density`: `-Density=as_built|code` / `--density`.

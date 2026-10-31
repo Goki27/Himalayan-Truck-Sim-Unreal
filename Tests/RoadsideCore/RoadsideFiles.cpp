@@ -95,7 +95,8 @@ int RunRoadsideFiles(int Argc, char** Argv)
 	if (A.count("--density")) Ra.Opt.Density = A["--density"];   // as_built (default) or code
 	if (A.count("--tile")) Ra.bTile = A["--tile"] == "1";                 // the graph's folder is a region tile t_<i>_<j>: its neighbours' roads joined, its own square written
 	if (A.count("--halo")) Ra.HaloM = std::atof(A["--halo"].c_str());
-	if (A.count("--gantries")) Ra.Gantries = A["--gantries"];          // G2: the folder of real gantry files (Data/Furniture/RoadsideKit/gantries)
+	if (A.count("--gantries")) Ra.Gantries = A["--gantries"];
+	if (A.count("--parapet-paint")) Ra.Opt.ParapetPaint = A["--parapet-paint"];   // BW: white-black parapet blocks          // G2: the folder of real gantry files (Data/Furniture/RoadsideKit/gantries)
 	RunOut Ro;
 	if (!RunFiles(Ra, Ro)) { std::printf("roadside: %s\n", Ro.Error.c_str()); return 3; }
 	for (const std::string& L : Ro.Log) std::printf("%s\n", L.c_str());

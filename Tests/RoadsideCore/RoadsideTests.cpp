@@ -1284,6 +1284,33 @@ namespace
 		T.Check(ShortC < 0.02, "seat: on a superelevated section the code height counts from the road edge beside the piece (short " + std::to_string(ShortC).substr(0, 5) + ")");
 	}
 
+	// visual review 31 Oct (producer, images 6-8): valley-side parapets only, white-black blocks with gaps (IRC:35-2015 cl.14.3.5 object marking), never a continuous wall
+	void TestParapetPaint(FT& T)
+	{
+		Road N = MakeRoad(Straight(600)); N.Highway = "secondary";
+		Input In = MakeInput(N, GroundOf(N, { 0, 0, 0 }, { 0, 1000, 2.0 }));   // a drop on the right (valley) side for the whole road
+		Options O; O.Density = "code"; O.SkipRules = { "P3" };
+		auto RuleOf = [](const Result& R, const std::string& Rule) { std::vector<Placement> V; for (const Placement& P : R.P) if (P.Rule == Rule) V.push_back(P); return V; };
+		Result Plain; Place(In, O, Plain);
+		O.ParapetPaint = "BW";
+		Result Bw; Place(In, O, Bw);
+		std::vector<Placement> P0 = RuleOf(Plain, "P2"), P1 = RuleOf(Bw, "P2");
+		bool bBw = !P1.empty(), bPlain = !P0.empty(), bValley = true, bGaps = true;
+		for (const Placement& P : P1) { bBw &= P.Mesh == "SM_HTS_Rd_Parapet_L3_BW"; bValley &= P.Y < 0; }
+		for (const Placement& P : P0) bPlain &= P.Mesh.find("_BW") == std::string::npos;
+		std::vector<double> Ss; for (const Placement& P : P1) Ss.push_back(P.S);
+		std::sort(Ss.begin(), Ss.end());
+		for (size_t i = 1; i < Ss.size(); ++i) bGaps &= Ss[i] - Ss[i - 1] >= 3.0 + 0.6 - 1e-6;   // 3 m blocks, at least the 0.6 m gap (SP:48)
+		T.Check(bPlain, "parapet paint: by default the plain blocks of every length");
+		T.Check(bBw && bValley, "parapet paint BW: white-black 3 m blocks, on the valley side only (" + std::to_string(P1.size()) + ")");
+		T.Check(bGaps && P1.size() >= 2, "parapet paint BW: blocks with gaps, never a continuous wall");
+		bool bHill = true; for (const Placement& P : Bw.P) bHill &= !(P.Rule == "P2" && P.Y > 0);
+		T.Check(bHill, "parapet paint BW: nothing on the hill side");
+		O.ParapetPaint = "XX"; Result Bad; Place(In, O, Bad);
+		bool bSaid = false; for (const Skip& S : Bad.Skips) bSaid |= S.Rule == "P2" && S.Why.find("XX") != std::string::npos;
+		T.Check(RuleOf(Bad, "P2").empty() && bSaid, "parapet paint: an unknown paint places no parapet and says so");
+	}
+
 	// road R5 (31 Oct): parapets, W-beam and guard stones are built by the road generator; the stage can leave their rules out
 	void TestSkipRules(FT& T)
 	{
@@ -1707,7 +1734,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry }, { "parapet_paint", TestParapetPaint } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

@@ -134,6 +134,7 @@ namespace HtsRoadside
 		uint32_t Seed = 1;
 		double VergeM = 2.2;                 // flat verge beyond the lane limit (the carve's; read from its report)
 		std::set<std::string> SkipRules;     // rules left out (road R5: P1-P3, the parapets, W-beam and guard stones, are built by the road generator)
+		std::string ParapetPaint;            // P2 blocks: empty = plain stone blocks of the profile's lengths; "BW" = white-black 3 m blocks (IRC:35-2015 cl.14.3.5 object marking; producer, visual review 31 Oct)
 		std::string Density = "as_built";   // "as_built": the code's warrants thinned to the photo-observed rates (the profile's asbuilt.* values, strongest warrants first); "code": the code alone
 	};
 

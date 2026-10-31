@@ -598,7 +598,10 @@ namespace HtsRoadside
 			const Road& Rd = C.In.Roads[static_cast<size_t>(Ri)];
 			const auto InW = [&](double S) { for (const auto& W : WRuns) if (S >= W.first - 5.0 && S <= W.second + 5.0) return true; return false; };   // +-5 m: the terminals reach 4.3 m beyond the posts
 			const std::vector<std::pair<double, double>> Rn = Runs(G.Len, 1.0, 5.0, Pr.N("barrier.min_run_m"), [&](double S) { return !InW(S) && Warrant(C, O, Pr, Ri, S, bLeft); });
-			const std::vector<double>& Blocks = Pr.A("parapet.block_m"); const std::vector<double>& Gap = Pr.A("parapet.gap_m");
+			// the blocks: the profile's lengths in plain stone, or (ParapetPaint BW) the white-black painted 3 m block, the only length the kit paints
+			if (!O.ParapetPaint.empty() && O.ParapetPaint != "BW") { C.Out.Skips.push_back({ "P2", "unknown parapet paint " + O.ParapetPaint + " (BW or none)", Ri, 0.0 }); return; }
+			const std::vector<double> BwBlock{ 3.0 };
+			const std::vector<double>& Blocks = O.ParapetPaint == "BW" ? BwBlock : Pr.A("parapet.block_m"); const std::vector<double>& Gap = Pr.A("parapet.gap_m");
 			Lcg Rng(O.Seed ^ static_cast<uint32_t>(Rd.Way * 2654435761u) ^ (bLeft ? 0x9e3779b9u : 0x7f4a7c15u) ^ static_cast<uint32_t>((Rd.SeedKey >= 0 ? static_cast<uint32_t>(Rd.SeedKey) : static_cast<uint32_t>(Ri)) * 40503u));   // tile mode: a key every tile computes alike
 			for (const auto& [A, B] : Rn)
 			{
@@ -608,7 +611,7 @@ namespace HtsRoadside
 					const double L = Blocks[std::min(Blocks.size() - 1, static_cast<size_t>(Rng.Next() * Blocks.size()))];
 					if (S + L > B + 1e-9) break;
 					const double Sc = S + 0.5 * L;
-					char Name[64]; std::snprintf(Name, sizeof(Name), "SM_HTS_Rd_Parapet_L%d", static_cast<int>(std::lround(L)));
+					char Name[64]; std::snprintf(Name, sizeof(Name), "SM_HTS_Rd_Parapet_L%d%s", static_cast<int>(std::lround(L)), O.ParapetPaint == "BW" ? "_BW" : "");
 					// on the inner edge of a bend a straight block's ends would reach into the lane: move it out by the sagitta
 					const double K = G.Curv(Sc), Inner = (bLeft ? K : -K);
 					double Sag = 0.0;
