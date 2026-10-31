@@ -29,6 +29,9 @@ namespace HtsWorldTest
 	}
 
 	/** The text of a file of the project; the test stops when it is missing. */
+	/** R1d: the start areas drawn as pins (a 1:1 variant of a pinned town's start is listed, not pinned). */
+	inline size_t PinnedAreas(const HtsWorld::WorldMap& W) { size_t N = 0; for (const HtsWorld::StartArea& A : W.Areas) N += A.bPin ? 1 : 0; return N; }
+
 	inline std::string MustReadProjectFile(const std::string& Relative)
 	{
 		std::string Text;

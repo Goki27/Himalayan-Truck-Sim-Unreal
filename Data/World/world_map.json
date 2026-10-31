@@ -134,6 +134,11 @@
      "lat": 29.597, "lon": 79.659, "x": 1796.38, "y": 2088.98, "z": 149.64, "yaw": -133.24,
      "h_scale": 19.0, "v_scale": 10.0, "road_uid": 266916, "road_class": "SH", "road_ref": "SH 37", "network": "uk71",
      "drive": "Narrow ridge roads, long climbs and tight bends.",
-     "blurb": "A hill town on its ridge. You start on the state highway at the town, with ridge roads, long climbs and tight bends all around."}
+     "blurb": "A hill town on its ridge. You start on the state highway at the town, with ridge roads, long climbs and tight bends all around."},
+    {"id": "almora_corridor", "name": "Almora (NH 109, the 1:1 corridor)", "region": "uttarakhand", "unlock": "open", "spot": "town",
+     "lat": 29.601699, "lon": 79.6632635, "x": 10724.245, "y": 4605.336, "z": 1596.321, "yaw": -44.34,
+     "pin": false, "h_scale": 1.0, "v_scale": 1.0, "frame_lat": 29.6398648, "frame_lon": 79.5479687, "road_uid": 120106737, "road_class": "NH", "road_ref": "NH109", "network": "ar_square",
+     "drive": "The Almora-Ranikhet corridor at 1:1: the NH 109 out of Almora past the Kosi bridge at Kakrighat.",
+     "blurb": "The 1:1 corridor map (Maps/Corridor/AlmoraRanikhet): the spot is the route's road through Almora, OSM way 120106737 (highway=secondary, asphalt), 3 m from the Jeep Stop (OSM node 5580558727); the pin is the city node 245768522."}
   ]
 }

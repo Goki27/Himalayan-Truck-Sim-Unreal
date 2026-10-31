@@ -107,6 +107,7 @@ namespace HtsWorld
 		RegionFrame F = RI >= 0 ? Regions[static_cast<size_t>(RI)].Frame : RegionFrame{};
 		if (A.HScale > 0.0) F.HScale = A.HScale;
 		if (A.VScale > 0.0) F.VScale = A.VScale;
+		if (A.FrameLat != 0.0 || A.FrameLon != 0.0) { F.Lat0 = A.FrameLat; F.Lon0 = A.FrameLon; }
 		return F;
 	}
 
@@ -212,6 +213,9 @@ namespace HtsWorld
 				Item.Spot = A.StringOr("spot", "flat");
 				Item.HScale = A.NumberOr("h_scale", 0.0);
 				Item.VScale = A.NumberOr("v_scale", 0.0);
+				Item.bPin = A.BoolOr("pin", true);
+				Item.FrameLat = A.NumberOr("frame_lat", 0.0);
+				Item.FrameLon = A.NumberOr("frame_lon", 0.0);
 				Out.Areas.push_back(std::move(Item));
 			}
 

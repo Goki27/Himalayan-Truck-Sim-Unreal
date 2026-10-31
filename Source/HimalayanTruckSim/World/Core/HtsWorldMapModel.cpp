@@ -295,6 +295,7 @@ namespace HtsWorld
 			std::vector<Item> Group;
 			for (size_t I = 0; I < AreaPoints.size(); ++I)
 			{
+				if (!WorldPtr->Areas[I].bPin) continue;      // R1d: a variant of a pinned town's start has no pin of its own
 				if (WorldPtr->FindRegion(WorldPtr->Areas[I].Region) != static_cast<int>(RI)) continue;
 				const Vec2 Dot = Current.ToScreen(AreaPoints[I]);
 				if (Dot.X <= BoxMin.X || Dot.X >= BoxMax.X || Dot.Y <= BoxMin.Y || Dot.Y >= BoxMax.Y) continue;
@@ -330,6 +331,7 @@ namespace HtsWorld
 		}
 		for (size_t I = 0; I < AreaPoints.size(); ++I)
 		{
+			if (WorldPtr && !WorldPtr->Areas[I].bPin) continue;      // R1d
 			if (Placed[I]) continue;
 			const Vec2 Dot = Current.ToScreen(AreaPoints[I]);
 			if (Dot.X < RectMin.X - 2.0 || Dot.X > RectMax.X + 2.0 || Dot.Y < RectMin.Y - 2.0 || Dot.Y > RectMax.Y + 2.0) continue;   // a pin whose town is off the map is not shown

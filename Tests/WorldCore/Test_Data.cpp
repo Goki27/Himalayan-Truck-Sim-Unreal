@@ -73,7 +73,7 @@ HTS_TEST(WorldData_FileLoadsAndHasWhatTheScreenNeeds)
 	HTS_CHECK(W.Regions[static_cast<size_t>(W.FindRegion("uttarakhand"))].bPlayable);
 	for (const char* Id : { "himachal", "ladakh", "nepal_west" }) HTS_CHECK(!W.Regions[static_cast<size_t>(W.FindRegion(Id))].bPlayable);
 	// exactly the three towns of the producer, all open from the beginning, each with the line the pin shows
-	HTS_REQUIRE(W.Areas.size() == 3);
+	HTS_REQUIRE(PinnedAreas(W) == 3);      // R1d: the corridor's Almora is a variant, not a fourth pin
 	for (const char* Id : { "almora", "nainital", "haldwani" })
 	{
 		const int I = W.FindArea(Id);
@@ -172,9 +172,10 @@ HTS_TEST(WorldData_OneToOne)
 	// the start areas are spots of the Kumaon 1:19 network (uk71) until the corridor has its own: each carries that map's compression, and the world reads its spot with it
 	for (const StartArea& A : L.World.Areas)
 	{
-		HTS_CHECK_MSG(A.HScale == 19.0 && A.VScale == 10.0, "start area " + A.Id + ": a Kumaon spot carries its map's 1:19 compression (h_scale 19, v_scale 10)");
+		const bool bCorridor = A.Network == "ar_square";      // R1d: the 1:1 corridor map has its own frame origin; the Kumaon spots keep 19 / 10
+		HTS_CHECK_MSG(bCorridor ? (A.HScale == 1.0 && A.VScale == 1.0 && A.FrameLat != 0.0) : (A.HScale == 19.0 && A.VScale == 10.0), "start area " + A.Id + ": a Kumaon spot carries its map's 1:19 compression (h_scale 19, v_scale 10); a corridor spot 1 / 1 with its frame origin");
 		const RegionFrame F = L.World.FrameOf(A);
-		HTS_CHECK_NEAR(F.HScale, 19.0, 0.0);
+		HTS_CHECK_NEAR(F.HScale, bCorridor ? 1.0 : 19.0, 0.0);
 		HTS_CHECK_NEAR(F.HalfExtentM, 154432.0, 1e-6);
 		HTS_CHECK(DistanceKm(A.Pos, F.ToLatLon(A.X, A.Y)) <= 6.0);
 	}

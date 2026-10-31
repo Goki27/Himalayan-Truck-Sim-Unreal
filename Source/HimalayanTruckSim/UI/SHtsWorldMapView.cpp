@@ -508,7 +508,7 @@ FString SHtsWorldMapView::PanelDetails() const
 	if (SelectedArea >= 0)
 	{
 		const HtsWorld::StartArea& A = W.Areas[static_cast<size_t>(SelectedArea)];
-		const HtsWorld::RegionFrame& F = W.Regions[static_cast<size_t>(W.FindRegion(A.Region))].Frame;
+		const HtsWorld::RegionFrame F = W.FrameOf(A);      // R1: the frame the spot was found in (a Kumaon 1:19 spot in the 1:1 world keeps its map scale)
 		const FString Road = A.RoadRef.empty() ? FString(MapRoadClassWords(A.RoadClass)) : FString::Printf(TEXT("%s, %s"), *MapUtf8(A.RoadRef), MapRoadClassWords(A.RoadClass));
 		// the spot is on a road in or at the town: the panel says how far from the town it lies
 		const HtsWorld::LatLon Spot = F.ToLatLon(A.X, A.Y);
@@ -551,7 +551,7 @@ void SHtsWorldMapView::CardLines(int32 AreaIndex, FString& OutName, FString& Out
 	bOutOpen = St.bAvailable;
 	if (St.bAvailable)
 	{
-		const HtsWorld::RegionFrame& F = W.Regions[static_cast<size_t>(W.FindRegion(A.Region))].Frame;
+		const HtsWorld::RegionFrame F = W.FrameOf(A);      // R1: the frame the spot was found in (a Kumaon 1:19 spot in the 1:1 world keeps its map scale)
 		OutInfo = FString::Printf(TEXT("Start at %s m  -  %s"), *FText::AsNumber(FMath::RoundToInt(F.AltitudeM(A.Z))).ToString(), *MapUtf8(A.Drive));
 	}
 	else OutInfo = MapUtf8(St.Why);

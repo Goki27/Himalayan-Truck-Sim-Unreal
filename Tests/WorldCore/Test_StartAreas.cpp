@@ -211,3 +211,44 @@ HTS_TEST(StartAreas_TheMainNetworkIsOneBigNetwork)
 	HTS_CHECK(F.Road >= 0 && F.Dist < 1e-6);
 	HTS_CHECK(Net.Nearest(1.0e7, 1.0e7, 50.0).Road < 0);
 }
+
+/** R1d (31 Oct 2026): the corridor start area's spot lies on a drivable road of the 1:1 corridor: corridor.json (the corridor build's record, --set corridor=<file>, default
+ *  D:/HimalayanTruckSim_UE/scratch/corridor/ar_square/corridor.json) holds every road's processed centre line in grid metres (x east, y north); the map's game frame is grid x, 4 - grid y
+ *  (terrain.json: the square's centre at grid 0, 4). The spot must be within half the road's width of a centre point of a road that is not a bridge, and within 6 km of its pin. */
+HTS_TEST(StartAreas_CorridorSpotLiesOnACorridorRoad)
+{
+	const LoadedWorld L = MustLoadWorld(false);
+	std::string Path = HtsTest::Setting("corridor");
+	if (Path.empty()) Path = "D:/HimalayanTruckSim_UE/scratch/corridor/ar_square/corridor.json";
+	std::string Text, Error;
+	if (!HtsWorldTest::ReadWholeFile(Path, Text)) { std::printf("    (no corridor record at %s: the corridor spot is not checked)\n", Path.c_str()); return; }
+	Json C;
+	HTS_REQUIRE(ParseJson(Text, C, Error));
+	const Json* Roads = C.Find("roads");
+	HTS_REQUIRE(Roads != nullptr && Roads->IsArray());
+	int Checked = 0;
+	for (const StartArea& A : L.World.Areas)
+	{
+		if (A.Network != "ar_square") continue;
+		++Checked;
+		const double Gx = A.X, Gy = 4.0 - A.Y;
+		double Best = 1e300, BestHalf = 0.0; int64_t BestWay = 0; bool BestBridge = false;
+		for (const Json& R : Roads->Items)
+		{
+			const Json* D = R.Find("derived"); const Json* S = R.Find("source");
+			if (!D || !S) continue;
+			const Json* Ctr = D->Find("centre"); const Json* Wd = D->Find("width");
+			if (!Ctr || !Ctr->IsArray()) continue;
+			const double Half = 0.5 * (Wd ? Wd->NumberOr("final_m", 3.0) : 3.0);
+			for (const Json& P : Ctr->Items)
+			{
+				const double Dx = P.NumberAt(0) - Gx, Dy = P.NumberAt(1) - Gy, Dd = std::sqrt(Dx * Dx + Dy * Dy);
+				if (Dd < Best) { Best = Dd; BestHalf = Half; BestWay = static_cast<int64_t>(S->NumberOr("way", 0)); BestBridge = D->BoolOr("bridge", false); }
+			}
+		}
+		HTS_CHECK_MSG(Best <= BestHalf + 0.5 && !BestBridge, "start area " + A.Id + ": the spot is " + HtsTest::Show(Best) + " m from the nearest corridor road centre line (way " + std::to_string(BestWay) + ", half width " + HtsTest::Show(BestHalf) + ")");
+		HTS_CHECK_MSG(BestWay == A.RoadUid, "start area " + A.Id + ": the nearest corridor road is way " + std::to_string(BestWay) + ", the record says " + std::to_string(A.RoadUid));
+		HTS_CHECK(DistanceKm(A.Pos, L.World.FrameOf(A).ToLatLon(A.X, A.Y)) <= 6.0);
+	}
+	HTS_CHECK_MSG(Checked == 1, "one corridor start area expected (got " + std::to_string(Checked) + ")");
+}

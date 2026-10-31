@@ -52,6 +52,8 @@ namespace HtsWorld
 		std::string RoadClass, RoadRef, Network;
 		std::string Spot;               // "flat", "town" or "hill": how level and straight the tests expect the stretch of road around the spot to be
 		double HScale = 0.0, VScale = 0.0;   // R1 (31 Oct 2026): the compression of the MAP the spot lies on (the Kumaon 1:19 network: 19 / 10), 0 = the world's; FrameOf reads the spot with it
+		bool bPin = true;               // R1d: drawn as a pin on the world map; false = a variant of a pinned town's start (the 1:1 corridor's Almora beside the Kumaon one): listed, not pinned
+		double FrameLat = 0.0, FrameLon = 0.0;   // R1d: the map's game origin when it is not the region's centre (the 1:1 corridor map: its grid origin), 0 = the region's
 	};
 
 	/** The land of a country around India, drawn faint for orientation (its lines are the ones of the Natural Earth India point-of-view file). */

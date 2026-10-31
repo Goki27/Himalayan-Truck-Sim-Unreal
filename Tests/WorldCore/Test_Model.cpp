@@ -72,7 +72,7 @@ HTS_TEST(Model_TheMapOpensAtHomeWithTheThreePinsInView)
 	HTS_CHECK(M.Zoom() > 4.0);                                       // the map opens on the home region, not on the whole of India
 	HTS_CHECK(!M.IsGliding());
 	const MapView V = M.View();
-	HTS_REQUIRE(L.World.Areas.size() == 3);
+	HTS_REQUIRE(PinnedAreas(L.World) == 3);
 	const Vec2 Middle = RectMin + RectSize * 0.5;
 	for (size_t I = 0; I < 3; ++I)
 	{
@@ -471,7 +471,7 @@ HTS_TEST(Model_TheThreeRealTownsAreWellSeparatedAtHome)
 	const LoadedWorld L = MustLoadWorld();
 	MapModel M;
 	Prepare(M, L.World);
-	HTS_REQUIRE(L.World.Areas.size() == 3);
+	HTS_REQUIRE(PinnedAreas(L.World) == 3);
 	const MapView V = M.View();
 	for (size_t I = 0; I < 3; ++I)
 		for (size_t J = I + 1; J < 3; ++J)
