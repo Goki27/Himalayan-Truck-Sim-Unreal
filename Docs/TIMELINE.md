@@ -4,7 +4,7 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 16:20
+Last update: Sat 31 Oct 16:45
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
@@ -16,7 +16,7 @@ Last update: Sat 31 Oct 16:20
 | 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 90 % | Sat 31 Oct 20:00 | e763889df (328/328); the only gantry on the route; in game after #53 + proof frame after sky's hold; km 46.2 vs 44.8 open |
 | 7 | Traffic: 20 of 76 hairpin stand-offs → 0 | traffic | P1 | 100 % | Sat 31 Oct 21:00 | DONE aad243c60: 74/76 through, 0 contacts; hairpin 0 covered by the entry rule (head decision) |
 | 8 | Packaged 3-bridge drive | bridge-builder | P1 | 60 % | Sat 31 Oct 21:00 (was 19:00) | waits for the truss gradient fix (#24) + road mirror + look22 |
-| 9 | Kumaon trial (old map restored) | road | P1 | 50 % | Sat 31 Oct 21:00 | after look20 |
+| 9 | Kumaon trial (old map restored) | road | P1 | 100 % | Sat 31 Oct 21:00 | DONE 16:25: 126/126 repaired, -4.3 % memory, committed; full FurnCells repair (1353) after look22 |
 | 10 | Visual review desk (numbered pictures + feedback) | visual-review | P0 | ongoing | every look run | 11 images posted |
 | 11 | CORRIDOR ACCEPTED (roads + everything on and near the road) | all | P0 | 80 % | Sun 1 Nov 12:00 | after tasks 1-9 |
 | 12 | Region button: 4-tile test | road | P0 | 40 % | Sun 1 Nov 18:00 | R1-R2b in main |
@@ -30,6 +30,7 @@ Last update: Sat 31 Oct 16:20
 | 23 | Light balance: overcast ground too bright vs the sky (0.37 vs ~0.06 linear), night ground lighter than the photo | sky | P1 | 80 % | Sun 1 Nov 18:00 | LIGHTING.md item 9 |
 | 24 | Truss + Bailey bridges built level while the road climbs (Tandi +5 %: asphalt 3.6 m into the portals) | bridge-builder + road | P0 | 0 % | Sat 31 Oct 17:30 | kit fix tests-first, then road mirrors it in HtsBridgeAssembler + look22 |
 | 25 | Traffic: reverse through a junction onto a side road (forced hairpin-0 scene) | traffic | P2 | 0 % | Mon 2 Nov 18:00 | after the in-game corridor check |
+| 26 | Far-terrain horizon ring (no blue map edge at the Kosi gorge; 30 m DEM, 40 km) | road | P1 | 0 % | Sun 1 Nov 18:00 | region button R2g |
 | 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P2 | 10 % | Mon 2 Nov | cause found 30 Oct |
 | 20 | Optimization picks (Nanite→LODs, AO half) | perf | P2 | 0 % | Mon 2 Nov | head decides (standing yes) |
 | 21 | People + animals (Mass AI) | traffic | P3 | 10 % | after the full map | research done |
