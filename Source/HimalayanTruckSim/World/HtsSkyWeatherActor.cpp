@@ -372,15 +372,16 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 	}
 
 	// sky light: the real-time capture sees the atmosphere and the clouds; a flash of lightning lifts it
-	// under thick cloud by day the diffuse light of the sky (SkyLux) is far more than the capture of an atmosphere lit by the cut sun gives: SkyDiffuseBoost scales the SkyLight and the sky luminance up to it (Test_EnvState)
+	// under thick cloud by day the diffuse light of the sky (SkyLux) is far more than the capture of an atmosphere lit by the cut sun gives: SkyDiffuseBoost (and the overcast tint) scale the sky dome's luminance up to it,
+	// ONCE: the real-time SkyLight capture sees that brighter dome and lights the world with it. 31 Oct A/B (claude_temp/sky_p5/sheets/boost_ab_grid.png): with the boost on the SkyLight intensity as well the
+	// ground read 0.43-0.55 of the sky under OvercastWet (boost squared); with the dome only 0.12-0.16, about the albedo of the verge, as a flat ground under a uniform overcast must (Lansdowne photo: forest 0.07 of the sky)
 	const float SkyBoost = static_cast<float>(L.SkyDiffuseBoost);
-	const float SkyScale = SkyLightScale * SkyBoost * (1.f + 8.f * static_cast<float>(L.Lightning01));
+	const float SkyScale = SkyLightScale * (1.f + 8.f * static_cast<float>(L.Lightning01));
 	if (bForce || Moved(SkyScale, SkyLight->Intensity, 0.01)) SkyLight->SetIntensity(SkyScale);
 	const FLinearColor SkyTint(static_cast<float>(L.SkyDiffuseTint[0]), static_cast<float>(L.SkyDiffuseTint[1]), static_cast<float>(L.SkyDiffuseTint[2]));   // overcast light is near neutral (6,750 K), the engine's sky is the clear blue: Test_EnvState
 	if (bForce || Moved(L.SkyDiffuseBoost, Applied.SkyDiffuseBoost, 0.02) || Moved(L.SkyDiffuseTint[2], Applied.SkyDiffuseTint[2], 0.01))
 	{
 		SkyAtmosphere->SetSkyLuminanceFactor(SkyTint * SkyBoost);
-		SkyLight->SetLightColor(SkyTint);
 	}
 
 	// aerial perspective: the haze of the month in 1:19 game distances
