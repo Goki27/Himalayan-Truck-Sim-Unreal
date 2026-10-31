@@ -1,0 +1,32 @@
+{
+ "id": "nh109_kakrighat",
+ "note": "The NH 109 overhead direction sign at Kakrighat (Khairna - Almora), built as photographed. The roadside stage (rule G2) places it; the board mesh carries the photo's text (Tools/blender/roadside/parts_batch5.py). OSM has no sign, gantry or destination data on the corridor (Overpass, 31 Oct 2026: 0 man_made=gantry, 0 traffic_sign, 0 destination on roads in 29.49-29.80 N, 79.38-79.73 E); this photo is the only corridor gantry on file.",
+ "source": {
+  "photo": "File:NH_109_at_Kakrighat.jpg",
+  "url": "https://commons.wikimedia.org/wiki/File:NH_109_at_Kakrighat.jpg",
+  "author": "ArmouredCyborg",
+  "licence": "CC BY-SA 4.0",
+  "date": "2024-10-06",
+  "copy": "claude_temp/env_gap/refs/wm_nh_109_at_kakrighat.jpg (reference only, never in the project)"
+ },
+ "camera": {"lat": 29.545968, "lon": 79.532049, "source": "EXIF GPSLatitude / GPSLongitude of the photo (Commons API extmetadata, read 31 Oct 2026); 12 m from NH 109 way 61909883 on ar_square_level19"},
+ "osm_way": 61909883,
+ "ref": "NH109",
+ "travel": "forward",
+ "travel_note": "the photo looks toward Almora (Almora 23 straight ahead); way 61909883 runs from the Khairna side (south-west) to the Almora side in its node order",
+ "ahead_m": {"v": 30, "design": "the gantry stands 20-40 m ahead of the camera by the photo (pole spacing 423 px of 1280 against a 2-lane carriageway, the board 70 px high; the phone's field of view is not in the EXIF: focal 4.73 mm, no 35 mm equivalent); 30 m the middle, a risk of +-10 m like the phone's GPS"},
+ "board": {
+  "mesh": "SM_HTS_Rd_Gantry_NH109_Kakrighat",
+  "header_hi": "राष्ट्रीय राजमार्ग आपकी सेवा में सदैव तत्पर",
+  "header_note": "yellow header strip, black Devanagari, a small NH plaque at each end (read from the photo; the plaques' lettering is too small to read: built as NH 109 shields, a judgment)",
+  "lines": [
+   {"hi": "अल्मोड़ा", "en": "Almora", "km": 23, "arrow": "U"},
+   {"hi": "कौसानी", "en": "Kausani", "km": 74, "arrow": "U"},
+   {"hi": "बागेश्वर", "en": "Bageshwar", "km": 101, "arrow": "U"}
+  ],
+  "lines_source": "the photo: white on green, Hindi over English, the km, an up arrow; three blocks side by side, white dashes between them",
+  "size_note": "12.6 x 1.91 m, header 0.68 m: ratios from the photo (board 461 x 70 px, header 25 px, posts 423 px apart) scaled to the posts' span on the 7 m NH (post centres 3.5 + 1.5 + 0.6 (cl.4.2) + 0.18 m base plate = 5.78 m each side: 11.56 m, board 11.56 x 461 / 423 = 12.6 m); the photo's own check: the post under the board is 2.97 board heights = 5.7 m, the code's 5.5 m (cl.4.7) is used",
+  "chainage_check": "Almora 23 on the board puts the gantry at NH 109 km 46.2 (Almora km 69.19 on the chain); the roadside chain gives km 44.8 here (tile-mode stone km 45 208 m ahead): 1.4 km apart, more than the chainage file's +-1.0 km; the board's numbers are printed as photographed"
+ },
+ "post": {"mesh": "SM_HTS_Rd_GantryPost_R300", "note": "round steel column, light grey (photo); diameter 0.30 m from the photo (10 px of 461 px over a 12.6 m board: 0.27 m) [photo estimate]; base plate 0.36 m [design]"}
+}

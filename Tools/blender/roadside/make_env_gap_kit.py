@@ -682,10 +682,10 @@ def build_all(out_dir, export=True):
     A(wbeam(), 'barrier', 'origin = foot of the first post; next piece at x + 4'); A(wbeam_end(), 'barrier', 'approach end, runs to -X')
     A(drain(), 'drain', 'below road level; hill side')
     A(culvert_head(), 'drain', 'outlet headwall; origin = pipe invert at the outlet')
-    import parts_batch2 as B2, parts_batch3 as B3, parts_batch4 as B4
-    B2.add_all(A, sys.modules[__name__]); B3.add_all(A, sys.modules[__name__]); B4.add_all(A, sys.modules[__name__])
+    import parts_batch2 as B2, parts_batch3 as B3, parts_batch4 as B4, parts_batch5 as B5
+    B2.add_all(A, sys.modules[__name__]); B3.add_all(A, sys.modules[__name__]); B4.add_all(A, sys.modules[__name__]); B5.add_all(A, sys.modules[__name__])
     if export: export_grouped(kit)
-    return kit.manifest(dict(layout=dict(LAYOUT, **B2.LAYOUT, **B3.LAYOUT, **B4.LAYOUT), folders=FOLDERS))
+    return kit.manifest(dict(layout=dict(LAYOUT, **B2.LAYOUT, **B3.LAYOUT, **B4.LAYOUT, **B5.LAYOUT), folders=FOLDERS))
 
 
 if __name__ == '__main__':

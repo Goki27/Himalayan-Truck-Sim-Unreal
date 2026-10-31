@@ -233,7 +233,7 @@ namespace HtsRoadside
 				return Ri >= 0;
 			}
 			/** The pieces that belong in the band: the hill drain and its catch pits, the culvert headwalls (their parapet in line with the valley parapets), the barriers, a delineator on a parapet. */
-			static bool BandPiece(const Placement& P) { return P.Rule == "W2" || P.Rule == "P1" || P.Rule == "P2" || P.Rule == "P3" || P.Mesh == "SM_HTS_Rd_CatchPit" || P.Mesh.rfind("SM_HTS_Rd_Culvert_Head", 0) == 0 || P.Mesh == "SM_HTS_Rd_Delineator_Parapet"; }
+			static bool BandPiece(const Placement& P) { return P.Rule == "W2" || P.Rule == "G2" || P.Rule == "P1" || P.Rule == "P2" || P.Rule == "P3" || P.Mesh == "SM_HTS_Rd_CatchPit" || P.Mesh.rfind("SM_HTS_Rd_Culvert_Head", 0) == 0 || P.Mesh == "SM_HTS_Rd_Delineator_Parapet"; }
 			/** Free footprint: no corner forbidden or (unless it belongs there) in a shoulder band, no overlap with a piece already placed (Ignore: rules whose pieces may touch it). */
 			bool Free(const Placement& P, std::string* Why = nullptr, const std::string& IgnoreRule = std::string())
 			{
@@ -253,7 +253,7 @@ namespace HtsRoadside
 						const Placement& Q = Out.P[static_cast<size_t>(k)];
 						if (!IgnoreRule.empty() && Q.Rule == IgnoreRule) continue;
 						if (Q.Mesh.rfind("SM_HTS_Rd_Wire", 0) == 0) continue;   // a wire hangs over everything
-						auto Kq = In.Kit.find(Q.Mesh); if (Kq == In.Kit.end()) continue;
+						auto Kq = In.Kit.find(Q.Mesh); if (Kq == In.Kit.end() || Kq->second.Overhead) continue;   // an overhead board takes no room on the ground
 						if (Overlap(Rc, RectOf(Q, Kq->second), FreeM)) { if (Why) *Why = "overlaps " + Q.Mesh; return false; }
 					}
 				}
@@ -264,6 +264,21 @@ namespace HtsRoadside
 			{
 				double X, Y, Z; Geos[static_cast<size_t>(Ri)].Pos(S, X, Y, Z);
 				if (In.SurfaceSeatM >= 0.0 && In.Ground) { const double G = In.Ground(X, Y); if (std::isfinite(G)) return G + In.SurfaceSeatM; }
+				return Z;
+			}
+			/** The road surface across the pavement and shoulders at s: the highest of the centre and both shoulder edges (a gantry's clearance counts over the whole width, IRC:67-2012 cl.4.7). */
+			double SurfaceMax(int Ri, double S) const
+			{
+				double Z = SurfaceZ(Ri, S);
+				const Geo& G = Geos[static_cast<size_t>(Ri)]; const Road& Rd = In.Roads[static_cast<size_t>(Ri)];
+				if (In.SurfaceSeatM < 0.0 || !In.Ground) return Z;
+				for (int Sd = 0; Sd < 2; ++Sd)
+				{
+					const bool bLeft = Sd == 0; const double L = G.Lane(S, bLeft) + Rd.Shoulder(bLeft);
+					double Ex, Ey, Ez; G.At(S, bLeft ? L : -L, Ex, Ey, Ez);
+					const double Gz = In.Ground(Ex, Ey);
+					if (std::isfinite(Gz)) Z = std::max(Z, Gz + In.SurfaceSeatM);
+				}
 				return Z;
 			}
 			/** Lowest ground under the footprint (NaN when any sample is outside the ground). */
@@ -674,6 +689,73 @@ namespace HtsRoadside
 			std::vector<std::pair<double, double>> W;
 			if (bP3) { W = WBeamRuns(C, Opt, RoadIdx, Pr, bLeft); C.Note = AsBuilt(Opt, Pr, "asbuilt.wbeam_share") ? AsBuiltNote : ""; if (bRails) for (const auto& R : W) PlaceWBeam(C, RoadIdx, Pr, bLeft, R.first, R.second); C.Note.clear(); }
 			if (bP2 && bParapets) PlaceParapets(C, Opt, RoadIdx, Pr, bLeft, W);
+		}
+	}
+
+	void Gantries(const Input& In, const Options& Opt, Result& Out)
+	{
+		if (In.Gantries.empty() || Off(Opt, "G2", Out, -1)) return;
+		std::unique_ptr<Ctx> CtxHold; Ctx& C = CtxOf(In, Out, CtxHold);
+		const double MaxCamM = 50.0;   // design: a phone's GPS (5-10 m) and a photographer on the verge; farther, the photo shows another road
+		for (const GantrySpec& Gs : In.Gantries)
+		{
+			auto Skip = [&](int Ri, double S, const std::string& Why) { Out.Skips.push_back({ "G2", "gantry " + Gs.Id + ": " + Why, Ri, S }); };
+			// where the photographer stood on the way: the nearest point of its roads
+			int Ri = -1; double Best = 1e300, Sc = 0;
+			for (size_t r = 0; r < In.Roads.size(); ++r)
+			{
+				const Road& Rd = In.Roads[r];
+				if (Rd.Way != Gs.Way || !C.Geos[r].R) continue;
+				for (size_t i = 0; i + 1 < Rd.Smp.size(); ++i)
+				{
+					const Sample& A = Rd.Smp[i]; const Sample& B = Rd.Smp[i + 1];
+					const double Dx = B.X - A.X, Dy = B.Y - A.Y, L2 = Dx * Dx + Dy * Dy;
+					if (L2 <= 0) continue;
+					const double T = std::clamp(((Gs.X - A.X) * Dx + (Gs.Y - A.Y) * Dy) / L2, 0.0, 1.0);
+					const double D = std::hypot(Gs.X - (A.X + T * Dx), Gs.Y - (A.Y + T * Dy));
+					if (D < Best) { Best = D; Ri = static_cast<int>(r); Sc = A.S + T * (B.S - A.S); }
+				}
+			}
+			if (Ri < 0) { Skip(-1, 0.0, "way " + std::to_string(Gs.Way) + " is not in the graph"); continue; }
+			if (Best > MaxCamM) { Skip(Ri, Sc, "the photographer stood " + std::to_string(static_cast<int>(Best)) + " m from way " + std::to_string(Gs.Way)); continue; }
+			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
+			const Road& Rd = In.Roads[static_cast<size_t>(Ri)];
+			const double S = Sc + (Gs.bForward ? Gs.AheadM : -Gs.AheadM);
+			if (S < 0.0 || S > G.Len) { Skip(Ri, S, "it would stand beyond the road's end"); continue; }
+			double Cx, Cy, Cz; G.Pos(S, Cx, Cy, Cz);
+			std::string Cty = In.Country ? In.Country(Cx, Cy) : Opt.DefaultCountry; if (Cty.empty()) Cty = Opt.DefaultCountry;
+			auto Pit = In.Profiles.find(Cty);
+			if (Pit == In.Profiles.end()) { Skip(Ri, S, "no standards profile for country " + Cty); continue; }
+			const Profile& Pr = Pit->second;
+			if (Skipped(Pr, "G2", { "gantry.clearance_m", "sign.lateral_m" }, Out, Ri)) continue;
+			if (!In.Kit.count(Gs.BoardMesh) || !In.Kit.count(Gs.PostMesh)) { Skip(Ri, S, "no kit piece " + (In.Kit.count(Gs.BoardMesh) ? Gs.PostMesh : Gs.BoardMesh)); continue; }
+			const KitPiece& Kb = In.Kit.at(Gs.BoardMesh); const KitPiece& Kp = In.Kit.at(Gs.PostMesh);
+			const double Yaw = RsDeg(G.SegHeading(S)) + (Gs.bForward ? 0.0 : 180.0);   // the board's face (-X) looks at the traffic it is read by
+			const double Surf = C.SurfaceMax(Ri, S);
+			const double BoardZ = Surf + Pr.N("gantry.clearance_m") - Kb.Bbox[4], Top = BoardZ + Kb.Bbox[5];
+			// the posts: their road-facing surface sign.lateral_m beyond the shoulder edge on each side (IRC:67-2012 cl.4.2), from the ground to just under the board's top
+			std::vector<Placement> Posts; std::string Why; double Lat[2] = { 0, 0 };
+			for (int Sd = 0; Sd < 2 && Why.empty(); ++Sd)
+			{
+				const bool bLeft = Sd == 0;
+				Lat[Sd] = G.Lane(S, bLeft) + Rd.Shoulder(bLeft) + Pr.N("sign.lateral_m") + Kp.Bbox[3];
+				Placement P; P.Mesh = Gs.PostMesh; P.Rule = "G2"; P.Side = bLeft ? 'L' : 'R'; P.Yaw = Yaw;
+				double Z; G.At(S, bLeft ? Lat[Sd] : -Lat[Sd], P.X, P.Y, Z);
+				const double Gnd = C.GroundMin(P);
+				if (!std::isfinite(Gnd)) { Why = "no ground under a post"; break; }
+				P.Z = Gnd;
+				P.Sz = (Top - 0.05 - Gnd) / Kp.Bbox[5];   // its cap 5 cm under the board's top: hidden behind the board, as in the photo
+				if (!(P.Sz > 0.5 && P.Sz < 2.0)) { char B[128]; std::snprintf(B, sizeof(B), "the ground at a post lies %.1f m under the board's top (the post would be scaled %.2f)", Top - Gnd, P.Sz); Why = B; break; }
+				std::string W2; if (!C.Free(P, &W2)) { Why = "a post: " + W2; break; }
+				Posts.push_back(P);
+			}
+			if (!Why.empty()) { Skip(Ri, S, Why + ": no gantry (never a board on one post)"); continue; }
+			Placement Bd; Bd.Mesh = Gs.BoardMesh; Bd.Side = 'C'; Bd.Yaw = Yaw; Bd.Z = BoardZ;
+			double Zb; G.At(S, 0.5 * (Lat[0] - Lat[1]), Bd.X, Bd.Y, Zb);   // centred between the posts
+			C.Note = " | " + Gs.Id + " as photographed: " + Gs.Source;
+			for (const Placement& P : Posts) C.Commit(P, "G2", Pr, Ri, S, Surf, false);
+			C.Commit(Bd, "G2", Pr, Ri, S, Surf, false);
+			C.Note.clear();
 		}
 	}
 
@@ -1331,6 +1413,7 @@ namespace HtsRoadside
 		Ctx Shared(Clean, Out);
 		struct FReset { ~FReset() { GPlaceCtx = nullptr; } } Reset;
 		GPlaceCtx = &Shared;
+		Gantries(Clean, Opt, Out);   // the real gantries first: every rule gives way to their posts
 		auto Each = [&](void (*Fn)(const Input&, const Options&, int, const Profile&, Result&)) { for (int r = 0; r < N; ++r) if (RoadPr[static_cast<size_t>(r)]) Fn(Clean, Opt, r, *RoadPr[static_cast<size_t>(r)], Out); };
 		// order = priority: stones, rails, drainage, signs, chevrons, parapets, delineators (later pieces give way to earlier ones; culverts, signs and chevrons step behind a rail)
 		for (const Chain& Ch : Clean.Chains)
@@ -1389,6 +1472,16 @@ namespace HtsRoadside
 				const double L = (It->second.Bbox[1] - It->second.Bbox[0]) * Q.Sx, Yr = Q.Yaw * RsPi / 180.0, Pt = Q.Pitch * RsPi / 180.0;
 				const double Ex = Q.X + L * std::cos(Pt) * std::cos(Yr), Ey = Q.Y + L * std::cos(Pt) * std::sin(Yr);
 				if (!PoleNear(Q.X, Q.Y, 0.05) || !PoleNear(Ex, Ey, 0.3)) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): wire end without a pole", k, Q.Mesh.c_str(), Q.X, Q.Y); F.push_back(Buf); }
+				continue;
+			}
+			if (It->second.Overhead)
+			{
+				// over the lanes by design: no footprint, band or ground checks; its lowest edge stands the profile's clearance over the road under it (pavement and shoulders)
+				auto Pit = In.Profiles.find(Opt.DefaultCountry);
+				if (Q.Road < 0 || Q.Road >= static_cast<int>(In.Roads.size()) || !C.Geos[static_cast<size_t>(Q.Road)].R) { F.push_back("piece " + std::to_string(k) + " " + Q.Mesh + ": an overhead piece without its road"); continue; }
+				if (Pit == In.Profiles.end() || !Pit->second.Has("gantry.clearance_m")) { F.push_back("piece " + std::to_string(k) + " " + Q.Mesh + ": no gantry.clearance_m to measure it by"); continue; }
+				const double Clear = Q.Z + It->second.Bbox[4] * Q.Sz - C.SurfaceMax(Q.Road, Q.S);
+				if (Clear < Pit->second.N("gantry.clearance_m") - 0.01) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): the lowest board edge is %.2f m over the road (at least %.2f)", k, Q.Mesh.c_str(), Q.X, Q.Y, Clear, Pit->second.N("gantry.clearance_m")); F.push_back(Buf); }
 				continue;
 			}
 			const bool bHump = Q.Rule == "H1";

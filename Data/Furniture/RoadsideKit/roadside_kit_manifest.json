@@ -3,7 +3,7 @@
  "version": 1,
  "units": "m",
  "convention": "Z up, travel / front +X, left +Y, origin on the ground",
- "generated": "2026-10-31 03:57",
+ "generated": "2026-10-31 14:40",
  "pieces": {
   "SM_HTS_Rd_KmStone_NH": {
    "group": "stone",
@@ -3085,10 +3085,60 @@
    "collision_boxes": 2,
    "note": "abandoned stone house, upper walls and half the roof gone, left gable stands",
    "folder": "buildings"
+  },
+  "SM_HTS_Rd_Gantry_NH109_Kakrighat": {
+   "group": "sign",
+   "tris": 2019,
+   "size": [
+    0.064,
+    12.6,
+    1.91
+   ],
+   "bbox": [
+    -0.214,
+    -0.15,
+    -6.3,
+    6.3,
+    0.0,
+    1.91
+   ],
+   "slots": [
+    "M_HTS_Infra_Paint",
+    "M_HTS_Infra_Metal",
+    "M_HTS_Sign_Black",
+    "M_HTS_Sign_White"
+   ],
+   "collision_boxes": 1,
+   "note": "G2: NH 109 overhead board at Kakrighat as photographed (File:NH_109_at_Kakrighat.jpg); origin = road centre on the post line, z = the lowest board edge",
+   "overhead": true,
+   "folder": "signs"
+  },
+  "SM_HTS_Rd_GantryPost_R300": {
+   "group": "sign",
+   "tris": 928,
+   "size": [
+    0.36,
+    0.36,
+    8.52
+   ],
+   "bbox": [
+    -0.18,
+    0.18,
+    -0.18,
+    0.18,
+    -1.0,
+    7.52
+   ],
+   "slots": [
+    "M_HTS_Infra_Metal"
+   ],
+   "collision_boxes": 1,
+   "note": "G2: gantry column 0.30 m, origin on the ground; the placer scales it in Z to the board top",
+   "folder": "signs"
   }
  },
- "piece_count": 126,
- "tris_total": 93757,
+ "piece_count": 128,
+ "tris_total": 96704,
  "layout": {
   "wbeam_post_pitch": 2.0,
   "wbeam_min_run_m": 50.0,
@@ -3251,7 +3301,9 @@
   "weep_hole_grid_m": 1.0,
   "house_front": "-Y (road side)",
   "house_storey_m": 2.4,
-  "house_wall_m": 0.45
+  "house_wall_m": 0.45,
+  "gantry_board_bottom_m": 5.5,
+  "gantry_post_lateral": "0.6 m beyond the shoulder edge (IRC:67-2012 cl.4.2)"
  },
  "folders": {
   "stone": "stones",

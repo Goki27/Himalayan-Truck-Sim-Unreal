@@ -1459,6 +1459,7 @@ namespace
 			T.Check(OwnedInstances("{\"SM_A\": [[10, -10, 0, 0, 1, 1, 1], [10, 10, 0, 0, 1, 1, 1], [100, -5, 0, 0, 1, 1, 1, 0]], \"SM_B\": [[200, -5, 0, 0, 1, 1, 1]]}", Sq, Out, E), "instances: read (" + E + ")");
 			T.Check(Out.find("SM_A") != std::string::npos && Out.find("SM_B") == std::string::npos && Out.find("[10.0, -10.0") != std::string::npos && Out.find("[10.0, 10.0") == std::string::npos, "instances: only the owned rows, y read as -grid y: " + Out);
 			T.Check(!OwnedInstances("{\"SM_A\": 3}", Sq, Out, E) && !OwnedInstances("nope", Sq, Out, E), "instances: broken files are refused");
+			T.Check(FilterInstances("{\"SM_A\": [[10, -10, 0, 0, 1, 1, 1], [60, -10, 0, 0, 1, 1, 1]]}", [](double X, double) { return X > 50; }, Out, E) && Out.find("[60.0, -10.0") != std::string::npos && Out.find("[10.0") == std::string::npos, "instances: any test of the point (the seam band)");
 		}
 	}
 
@@ -1570,6 +1571,132 @@ namespace
 		T.Check(Wire(Audit(In, O, { P1, P2, Wr, Far }, &Own)) == 0, "tile audit: a piece outside the own square is not checked");
 	}
 
+	// ---------------- G2: real overhead gantries from photos (Data/Furniture/RoadsideKit/gantries; the first: NH 109 at Kakrighat, File:NH_109_at_Kakrighat.jpg) ----------------
+	const char* const GtBoard = "SM_HTS_Rd_Gantry_NH109_Kakrighat";
+	const char* const GtPost = "SM_HTS_Rd_GantryPost_R300";
+	std::map<std::string, KitPiece> GantryKit()
+	{
+		std::map<std::string, KitPiece> K = GKit;
+		KitPiece B; const double Bb[6] = { -0.06, 0.03, -6.1, 6.1, 0.0, 1.85 }; std::copy(Bb, Bb + 6, B.Bbox); B.Overhead = true; K[GtBoard] = B;
+		KitPiece P; const double Pb[6] = { -0.15, 0.15, -0.15, 0.15, -1.0, 7.5 }; std::copy(Pb, Pb + 6, P.Bbox); K[GtPost] = P;
+		return K;
+	}
+	GantrySpec SpecAt(double X, double Y, int64_t Way, bool bFwd)
+	{
+		GantrySpec G; G.Id = "test_gantry"; G.Source = "test"; G.BoardMesh = GtBoard; G.PostMesh = GtPost; G.X = X; G.Y = Y; G.Way = Way; G.bForward = bFwd; G.AheadM = 30.0;
+		return G;
+	}
+	std::vector<Placement> RuleOf(const Result& R, const std::string& Rule) { std::vector<Placement> V; for (const Placement& P : R.P) if (P.Rule == Rule) V.push_back(P); return V; }
+
+	void TestGantry(FT& T)
+	{
+		// the file: every field with its source, refused without
+		const std::string Good = "{\"id\": \"nh109_kakrighat\", \"source\": {\"photo\": \"File:NH_109_at_Kakrighat.jpg\", \"licence\": \"CC BY-SA 4.0\", \"author\": \"ArmouredCyborg\"},"
+			" \"camera\": {\"lat\": 29.545968, \"lon\": 79.532049, \"source\": \"EXIF GPS\"}, \"osm_way\": 61909883, \"travel\": \"forward\", \"ahead_m\": {\"v\": 30, \"design\": \"photo estimate\"},"
+			" \"board\": {\"mesh\": \"SM_HTS_Rd_Gantry_NH109_Kakrighat\"}, \"post\": {\"mesh\": \"SM_HTS_Rd_GantryPost_R300\"}}";
+		GantrySpec G; std::string E;
+		T.Check(LoadGantry(Good, G, E) && G.Id == "nh109_kakrighat" && G.Way == 61909883 && G.bForward && std::fabs(G.AheadM - 30) < 1e-9 && std::fabs(G.Lat - 29.545968) < 1e-9 && G.BoardMesh == GtBoard && G.PostMesh == GtPost && G.Source.find("CC BY-SA 4.0") != std::string::npos,
+			"G2 file: read with its photo, licence and camera (" + E + ")");
+		auto Without = [&](const std::string& From, const std::string& To) { std::string S = Good; const size_t I = S.find(From); if (I != std::string::npos) S.replace(I, From.size(), To); return S; };
+		T.Check(!LoadGantry(Without("\"licence\": \"CC BY-SA 4.0\", ", ""), G, E), "G2 file: a photo without its licence is refused");
+		T.Check(!LoadGantry(Without(", \"source\": \"EXIF GPS\"", ""), G, E), "G2 file: a camera position without its source is refused");
+		T.Check(!LoadGantry(Without("\"forward\"", "\"sideways\""), G, E), "G2 file: travel other than forward / backward is refused");
+		T.Check(!LoadGantry(Without(", \"design\": \"photo estimate\"", ""), G, E), "G2 file: the distance ahead without its source or design note is refused");
+		T.Check(!LoadGantry(Without("\"osm_way\": 61909883, ", ""), G, E) && !LoadGantry("[]", G, E) && !LoadGantry("nope", G, E), "G2 file: no way, or not an object: refused");
+		{ std::map<std::string, KitPiece> K; T.Check(LoadKit("{\"pieces\": {\"A\": {\"bbox\": [0, 1, 0, 1, 0, 1], \"overhead\": true}, \"B\": {\"bbox\": [0, 1, 0, 1, 0, 1]}}}", K, E) && K["A"].Overhead && !K["B"].Overhead, "G2 kit: overhead read from the kit manifest"); }
+
+		// a straight NH 1 km long, flat ground 0.45 m under the road (the carve), the photographer 3 m left of s = 500 looking along the samples
+		Road R = MakeRoad(Straight(1000)); R.Highway = "trunk"; R.Ref = "NH109"; R.Way = 7;
+		auto Gr = GroundOf(R, { 0, 0, 0 }, { 0, 0, 0 });
+		Options O; O.Density = "code";
+		Input In = MakeInput(R, Gr); In.Kit = GantryKit(); In.Gantries.push_back(SpecAt(500, 3, 7, true));
+		Result Res; Place(In, O, Res);
+		std::vector<Placement> B = Of(Res, GtBoard), P = Of(Res, GtPost);
+		T.Check(B.size() == 1 && P.size() == 2, "G2: one board on two posts (" + std::to_string(B.size()) + ", " + std::to_string(P.size()) + ")");
+		if (B.size() == 1 && P.size() == 2)
+		{
+			T.Check(std::fabs(B[0].X - 530) < 0.01 && std::fabs(B[0].Y) < 0.01 && YawDiff(B[0].Yaw, 0) < 0.1, "G2: 30 m ahead of the photographer, over the road centre, facing the traffic it is read by (x " + std::to_string(B[0].X) + ")");
+			const double Surf = 1000.0;   // the samples' z (the test has no carved seat)
+			T.Check(std::fabs(B[0].Z - (Surf + 5.5)) < 0.01, "G2: the board's lowest edge 5.5 m over the road (IRC:67-2012 cl.4.7), z " + std::to_string(B[0].Z));
+			const double Shoulder = R.Shoulder(true) > 0 ? R.Shoulder(true) : 1.5;   // NH: the profile's 1.5 m (ResolveShoulders)
+			bool bPost = true;
+			for (const Placement& Q : P)
+			{
+				const double Face = std::fabs(Q.Y) - 0.15;   // the post's road-facing surface
+				bPost &= std::fabs(Q.X - 530) < 0.01 && Face >= 3.5 + Shoulder + 0.6 - 0.01 && Face <= 3.5 + Shoulder + 0.6 + 0.01;
+				bPost &= std::fabs(Q.Z + 7.5 * Q.Sz - (B[0].Z + 1.85 - 0.05)) < 0.01 && Q.Z <= Gr(Q.X, Q.Y) + 0.01;   // from the ground to 5 cm under the board's top (hidden behind it)
+			}
+			T.Check(bPost, "G2: the posts 0.6 m beyond the shoulder edge on both sides (IRC:67-2012 cl.4.2), from the ground to 5 cm under the board's top");
+			T.Check(P[0].Y * P[1].Y < 0, "G2: one post on each side");
+			T.Check(Audit(In, O, Res.P).empty(), "G2: the audit passes (the board is over the lanes by design)");
+			// the audit measures the clearance: a board 0.5 m too low fails
+			std::vector<Placement> Low = Res.P; for (Placement& Q : Low) if (Q.Mesh == GtBoard) Q.Z -= 0.5;
+			bool bLow = false; for (const std::string& F : Audit(In, O, Low)) bLow |= F.find("over the road") != std::string::npos;
+			T.Check(bLow, "G2 audit: a board under 5.5 m over the road fails");
+			T.Check(!B[0].Clause.empty() && B[0].Clause.find("4.7") != std::string::npos, "G2: the clause names IRC:67 cl.4.7");
+		}
+		// the board is overhead: the pieces under it stand as without the gantry (only the posts' footprints take room)
+		{
+			Input I0 = MakeInput(R, Gr); I0.Kit = GantryKit();
+			Result R0; Place(I0, O, R0);
+			// a piece between the posts (a culvert's hazard marker at 4.8 m from the centre line on this straight), the gantry put right over it
+			const Placement* Under = nullptr; for (const Placement& Q : R0.P) if (Q.S > 100 && Q.S < 900 && std::fabs(Q.Y) < 5.0) { Under = &Q; break; }
+			T.Check(Under != nullptr, "G2: a piece between the posts to test with");
+			if (Under)
+			{
+				Input I1 = MakeInput(R, Gr); I1.Kit = GantryKit(); I1.Gantries.push_back(SpecAt(Under->S - 30, 3, 7, true));
+				Result R1; Place(I1, O, R1);
+				bool bStill = false; for (const Placement& Q : R1.P) bStill |= Q.Mesh == Under->Mesh && std::fabs(Q.X - Under->X) < 1e-6 && std::fabs(Q.Y - Under->Y) < 1e-6;
+				T.Check(bStill && Of(R1, GtBoard).size() == 1 && std::fabs(Of(R1, GtBoard)[0].X - Under->X) < 0.6, "G2: the " + Under->Mesh + " right under the board stays (the board takes no room on the ground)");
+			}
+		}
+		// against the samples: 30 m back, turned round
+		{
+			Input I2 = MakeInput(R, Gr); I2.Kit = GantryKit(); I2.Gantries.push_back(SpecAt(500, -3, 7, false));
+			Result R2; Place(I2, O, R2); std::vector<Placement> B2 = Of(R2, GtBoard);
+			T.Check(B2.size() == 1 && std::fabs(B2[0].X - 470) < 0.01 && YawDiff(B2[0].Yaw, 180) < 0.1, "G2: travel against the samples: 30 m before, facing the other way");
+		}
+		// break: the photographer far from the way, a way that is not there, a gantry beyond the road's end: left out and said why
+		for (const auto& [Sp, What] : std::vector<std::pair<GantrySpec, std::string>>{ { SpecAt(500, 80, 7, true), "80 m from its way" }, { SpecAt(500, 3, 99, true), "a way not in the graph" }, { SpecAt(990, 3, 7, true), "beyond the road's end" } })
+		{
+			Input I3 = MakeInput(R, Gr); I3.Kit = GantryKit(); I3.Gantries.push_back(Sp);
+			Result R3; Place(I3, O, R3);
+			bool bSaid = false; for (const Skip& S : R3.Skips) bSaid |= S.Rule == "G2" && S.Why.find("test_gantry") != std::string::npos;
+			T.Check(Of(R3, GtBoard).empty() && Of(R3, GtPost).empty() && bSaid, "G2 break: " + What + ": no gantry, the skip names it");
+		}
+		// a kit without the gantry meshes: no half gantry
+		{
+			Input I4 = MakeInput(R, Gr); I4.Kit.erase(GtBoard); I4.Kit.erase(GtPost); I4.Gantries.push_back(SpecAt(500, 3, 7, true));   // a kit without the gantry pieces
+			Result R4; Place(I4, O, R4);
+			T.Check(Of(R4, GtBoard).empty() && Of(R4, GtPost).empty(), "G2 break: no kit piece: neither board nor posts");
+		}
+		// a post on a junction surface: the whole gantry is left out (never a board on one post)
+		{
+			Input I5 = MakeInput(R, Gr); I5.Kit = GantryKit(); I5.Gantries.push_back(SpecAt(500, 3, 7, true));
+			Zone Z; Z.Kind = "junction"; for (int k = 0; k < 16; ++k) { Z.Xy.push_back(530 + 1.5 * std::cos(k * kPi / 8)); Z.Xy.push_back(5.75 + 1.5 * std::sin(k * kPi / 8)); }
+			I5.Zones.push_back(Z);
+			Result R5; Place(I5, O, R5);
+			T.Check(Of(R5, GtBoard).empty() && Of(R5, GtPost).empty(), "G2 break: a post on a junction surface: no gantry at all");
+		}
+		// tiles: a gantry at a tile edge comes out once, both posts and the board, from the two tiles together
+		{
+			const size_t K = [&] { size_t k = 0; while (k + 1 < R.Smp.size() && R.Smp[k + 1].X < 530.0) ++k; return k; }();
+			TileIn Ta = TileOf(0, 0, 530.0 - 4000, -2000, 4000), Tb = TileOf(1, 0, 530.0, -2000, 4000);
+			Ta.G.Roads.push_back(Piece(R, 0, K)); Ta.G.Vertices.push_back(VertsOf(R, 0, K, 1000));
+			Tb.G.Roads.push_back(Piece(R, K + 1, R.Smp.size() - 1)); Tb.G.Vertices.push_back(VertsOf(R, K + 1, R.Smp.size() - 1, 1000));
+			std::vector<Placement> U;
+			for (size_t Own = 0; Own < 2; ++Own)
+			{
+				StitchOut S; std::string Er; StitchTiles({ Ta, Tb }, Own, 2000, S, Er);
+				Input It = MakeInput(S.G.Roads[0], Gr); It.Roads = S.G.Roads; It.Kit = GantryKit(); It.Gantries.push_back(SpecAt(500, 3, 7, true));
+				Result Rt; Place(It, O, Rt); KeepOwned(Rt.P, Own ? Tb.Sq : Ta.Sq);
+				for (const Placement& Q : Rt.P) if (Q.Rule == "G2") U.push_back(Q);
+			}
+			int Nb = 0, Np = 0; for (const Placement& Q : U) { Nb += Q.Mesh == GtBoard; Np += Q.Mesh == GtPost; }
+			T.Check(Nb == 1 && Np == 2, "G2 tiles: on the edge between two tiles: one board, two posts (" + std::to_string(Nb) + ", " + std::to_string(Np) + ")");
+		}
+	}
+
 	struct FCase { const char* Name; void (*Fn)(FT&); };
 }
 
@@ -1580,7 +1707,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

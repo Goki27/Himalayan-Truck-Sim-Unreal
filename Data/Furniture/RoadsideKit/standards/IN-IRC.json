@@ -7,6 +7,7 @@
   "P1": "Valley-side barrier warrant: IRC:119-2015 Table 1 (drop-off > 0.6 m steeper than 1:1), IRC:SP:73-2018 cl.9.7.1 (embankment >= 3 m)",
   "P2": "Dry rubble parapet blocks 0.45 x 0.60 m, 2-6 m long, 0.6-1.0 m gaps: IRC:SP:48-1998 cl.9.4.1 (superseded, unverified); parapets with intermittent gaps on the valley side: IRC:SP:48-2023 cl.2.7.4; usual width 0.6 m: IRC:52-2019 Table 6.2 note 5",
   "P3": "W-beam on every curve R <= 450 m plus 20 m each side (NH 2-lane): IRC:SP:73-2018 cl.9.7.1; posts 2 m c/c, 700 mm high: IRC:119-2015 cl.4.6; min. length 50 m: IRC:119 cl.4.9; 0.75 m clear from the paved edge: SP:73 cl.9.7.1",
+  "G2": "Real overhead gantries as photographed (Data/Furniture/RoadsideKit/gantries, one file per gantry: photo, licence, EXIF camera): board lowest edge 5.5 m over the pavement and shoulders: IRC:67-2012 cl.4.7; columns 600 mm beyond the carriageway / paved shoulder edge: cl.4.2 (the code prefers gantry columns 7 m from the nearest lane, else behind W-beam, cl.4.2: the real gantries are built as photographed, the deviation is the road's)",
   "K1": "Km stones every km, left side from the starting station, at right angles to the centre line; 5th km stone every 5 km: IRC:8-1980 cl.5-7, Plates 1-2; one side on NH 2-lane: IRC:SP:73-2018 cl.12.3",
   "K2": "200 m stones at 200 / 400 / 600 / 800 m, same side as the km stones, inscription facing and parallel to the centre line, numerals 80 mm: IRC:26-1967 cl.3-4; IRC:SP:73-2018 cl.12.3 c",
   "S1": "Hairpin bend warning sign at least 50 m ahead on hill roads: IRC:SP:48-2023 cl.10.18.3; plate edge 0.6 m from the carriageway edge: IRC:67-2012 cl.4.2; 0.6 V between signs: cl.4.8; 600 mm triangle up to 50 km/h: Table 15.1",
@@ -43,6 +44,7 @@
  },
  "values": {
   "formation.max_drop_m": {"v": 1.5, "clause": "", "design": "a piece may stand at most this far below its code height; deeper ground = no formation (an un-carved spot): the piece is left out and reported. Corridor A measured 30 Oct: the carved ground at the lane limit + 0.3 m lies 0.52 / 0.75 / 1.27 m (p5 / p50 / p95) under the road centre (the carve design is 0.45 m)"},
+  "gantry.clearance_m": {"v": 5.5, "clause": "IRC:67-2012 cl.4.7 (overhead signs: vertical clearance not less than 5.5 m over the entire width of the pavement and shoulders)", "verified": "irc.gov.in.067.2012 (IRC:67-2012) cl.4.7"},
   "barrier.drop_steep_m": {"v": 0.6, "clause": "IRC:119-2015 Table 1", "verified": "gov.in.irc.119.2015 (IRC:119-2015) Table 1 (shoulder drop-off steeper than 1:1, height greater than 0.6 m)"},
   "barrier.steep_slope": {"v": 1.0, "clause": "IRC:119-2015 Table 1 (steeper than 1:1 = fall / run > 1)", "verified": "gov.in.irc.119.2015 (IRC:119-2015) Table 1"},
   "barrier.embankment_m": {"v": 3.0, "clause": "IRC:SP:73-2018 cl.9.7.1", "verified": "gov.in.irc.sp.073.2018 (IRC:SP:73-2018) cl.9.7.1 (all embankments with height 3 m or more); gov.in.irc.079.2019 (IRC:79-2019) cl.3.7 (ii) f"},

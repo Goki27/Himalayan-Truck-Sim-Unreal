@@ -38,7 +38,8 @@ namespace HtsRoadside
 		In.Ground = [Gr](double X, double Y) { return Gr->At(X, Y); };
 		// tile mode: the neighbours' roads joined to the own (HtsRoadsideTiles.cpp), their ground and junction surfaces; only the own square's pieces are written
 		TileSquare OwnSq;
-		std::vector<TileIn> Lights; size_t OwnLight = 0;   // the region index (every tile's edge and ref'd runs): whole ways and the region's chains
+		std::vector<TileIn> Lights; size_t OwnLight = 0;
+		std::string RegionSigns;   // tile mode with boards: the folder of the region's sign stage (one run on every tile's roads)   // the region index (every tile's edge and ref'd runs): whole ways and the region's chains
 		if (A.bTile)
 		{
 			auto TileName = [](const std::string& Tn, int& I, int& J)
@@ -137,6 +138,66 @@ namespace HtsRoadside
 			if (Extra && !StitchTiles(Tiles, 0, A.HaloM, St, Err)) return Fail("tile mode (whole ways)");
 			for (const std::string& L : St.Log) O.Log.push_back(L);
 			O.Log.push_back("tile mode: " + std::to_string(Lights.size()) + " tiles in the region index, " + std::to_string(Extra) + " more read for the whole ways");
+			// G1 in tile mode: a board's lines are shortest paths over the network to places tens of km away, so every tile must see the same network: the sign stage runs once on
+			// every tile's roads joined, cached in <Out>/../signs_region and made again when a tile's graph or terrain is newer (two tiles saw two networks on the 4 x 4 test, 31 Oct:
+			// a "Kosi 15 / Baburkhol 26" board came from one tile only)
+			if (!A.SignsRoot.empty())
+			{
+				const std::filesystem::path SDir = HtsSigns::Path8(A.Out).parent_path() / "signs_region", Stamp = SDir / "region_stamp.txt";
+				std::string Want, Have;
+				for (const std::filesystem::path& F : Folders)
+				{
+					std::error_code Ec3;
+					Want += Norm(F / "graph_v2.json") + " " + std::to_string(static_cast<long long>(std::filesystem::last_write_time(F / "graph_v2.json", Ec3).time_since_epoch().count()))
+						+ " " + std::to_string(static_cast<long long>(std::filesystem::last_write_time(F / "terrain.json", Ec3).time_since_epoch().count())) + "\n";
+				}
+				std::error_code Ec3;
+				const bool bHave = HtsSigns::ReadFile(HtsSigns::Utf8Of(Stamp), Have) && Have == Want && std::filesystem::exists(SDir / "signs_manifest.json", Ec3) && std::filesystem::exists(SDir / "signs_instances.json", Ec3);
+				if (!bHave)
+				{
+					std::vector<TileIn> All; size_t OwnAll = 0;
+					auto Rz = std::make_shared<std::vector<Lazy>>();
+					for (const std::filesystem::path& F : Folders)
+					{
+						int I, J; TileName(HtsSigns::Utf8Of(F.filename()), I, J);
+						const size_t NLz = Lz->size();
+						TileIn T; if (!LoadTile(F, I, J, T)) return false;
+						Rz->push_back(Lz->back()); Lz->resize(NLz);
+						if (I == Ti && J == Tj) OwnAll = All.size();
+						All.push_back(std::move(T));
+					}
+					StitchOut Sr;
+					if (!StitchTiles(All, OwnAll, 1e12, Sr, Err)) return Fail("region signs");
+					// the region's ground: a tile's heights loaded when the stage asks for a point in it, at most 9 at a time (a whole region does not fit in memory)
+					auto Used = std::make_shared<std::vector<size_t>>();
+					auto RegionGround = [Rz, Used](double X, double Y)
+					{
+						for (size_t k = 0; k < Rz->size(); ++k)
+						{
+							Lazy& L = (*Rz)[k];
+							if (!L.Sq.Owns(X, Y)) continue;
+							if (!L.G)
+							{
+								if (Used->size() >= 9) { (*Rz)[Used->front()].G.reset(); Used->erase(Used->begin()); }
+								auto P2 = std::make_shared<Ground16>(); std::string E; if (!P2->Load(L.File, E)) return static_cast<double>(NAN);
+								L.G = P2; Used->push_back(k);
+							}
+							else { Used->erase(std::remove(Used->begin(), Used->end(), k), Used->end()); Used->push_back(k); }
+							return L.G->At(X, Y);
+						}
+						return static_cast<double>(NAN);
+					};
+					const std::string Ov = !A.SignsOverrides.empty() ? A.SignsOverrides : CorridorOverridesFile(A.SignsRoot, Sr.G.Name);
+					BoardsOut Bo; std::vector<std::string> Lg;
+					if (!RunBoards(Sr.G, Sr.Zones, RegionGround, A.SignsRoot, A.SignsOsm, HtsSigns::Utf8Of(SDir), Bo, Lg, Ov)) return Fail("region signs: " + Bo.Error);
+					const std::string Tmp = HtsSigns::Utf8Of(Stamp) + ".tmp";
+					if (HtsSigns::WriteFile(Tmp, Want)) std::filesystem::rename(HtsSigns::Path8(Tmp), Stamp, Ec3);
+					O.Log.push_back("signs: the region's sign stage on " + std::to_string(All.size()) + " tiles (" + std::to_string(Sr.G.Roads.size()) + " roads): " + std::to_string(Bo.Dir) + " direction, "
+						+ std::to_string(Bo.Town) + " town, " + std::to_string(Bo.Route) + " route boards, audit " + std::to_string(Bo.AuditFailed) + " failed");
+				}
+				else O.Log.push_back("signs: the region's sign stage from " + HtsSigns::Utf8Of(SDir) + " (no tile changed since)");
+				RegionSigns = HtsSigns::Utf8Of(SDir);
+			}
 			G = std::move(St.G);
 			In.Roads = G.Roads; In.Junctions = G.Junctions; In.Zones = std::move(St.Zones);
 			auto Own = OwnSq;
@@ -159,7 +220,13 @@ namespace HtsRoadside
 		}
 		if (!A.Pois.empty()) O.Log.push_back("pois: " + std::to_string(In.Pois.size()) + " from " + std::to_string(A.Pois.size()) + " file(s) (OpenStreetMap)");
 		// G1: the direction boards, town entry boards and route shields of the sign stage, on the corridor at 1:1 (into <Out>/signs)
-		if (!A.SignsRoot.empty())
+		if (!A.SignsRoot.empty() && !RegionSigns.empty())
+		{
+			// tile mode: the region's boards (made above or cached): every one is a fixed piece here, the own square's rows are written below
+			O.Boards.Manifest = RegionSigns + "/signs_manifest.json"; O.Boards.Instancesfile = RegionSigns + "/signs_instances.json";
+			{ std::string Man, E2; if (!HtsSigns::ReadFile(O.Boards.Manifest, Man) || !AddBoards(In, Man, E2)) return Fail("signs manifest " + O.Boards.Manifest + ": " + E2); }
+		}
+		else if (!A.SignsRoot.empty())
 		{
 			// the corridor's real destinations: the given file, else <root>/Data/Furniture/RoadsideKit/signs/<graph name>_overrides.json
 			const std::string Ov = !A.SignsOverrides.empty() ? A.SignsOverrides : CorridorOverridesFile(A.SignsRoot, G.Name);
@@ -202,6 +269,21 @@ namespace HtsRoadside
 			In.Chains.push_back(C);
 		}
 		if (Ec) { Err = Ec.message(); return Fail("chainage folder " + A.Chainage); }
+		// G2: the real gantries (one file each, from their photos)
+		if (!A.Gantries.empty())
+		{
+			for (const auto& E : std::filesystem::directory_iterator(HtsSigns::Path8(A.Gantries), Ec))
+			{
+				if (E.path().extension() != ".json") continue;
+				const std::string F = HtsSigns::Utf8Of(E.path());
+				GantrySpec Gs;
+				if (!HtsSigns::ReadFile(F, Text) || !LoadGantry(Text, Gs, Err)) return Fail("gantry " + F);
+				G.ToGrid(Gs.Lat, Gs.Lon, Gs.X, Gs.Y);
+				In.Gantries.push_back(Gs);
+			}
+			if (Ec) { Err = Ec.message(); return Fail("gantry folder " + A.Gantries); }
+			O.Log.push_back("gantries: " + std::to_string(In.Gantries.size()) + " real gantries from " + A.Gantries);
+		}
 		if (A.bTile)
 		{
 			// the chain of a numbered route over the whole region index (its anchor can be many tiles away), its legs on this tile's joined roads
@@ -219,10 +301,10 @@ namespace HtsRoadside
 		Place(In, A.Opt, O.R);
 		O.Fails = Audit(In, A.Opt, O.R.P, A.bTile ? &OwnSq : nullptr);   // tile mode: the own pieces, measured against all (a wire's far pole, a plate's post in the next tile)
 		std::string SeamInst;
+		const double SeamM = 300.0;   // design: the seam check's band beyond the own square (the halo is wider: every piece here is made from whole roads)
 		if (A.bTile)
 		{
-			// the seam check's file: what this tile made just beyond its square (within SeamM, design value), for comparing with what the next tile writes there
-			const double SeamM = 300.0;
+			// the seam check's file: what this tile made just beyond its square (within SeamM), for comparing with what the next tile writes there
 			std::vector<Placement> Seam;
 			for (const Placement& P : O.R.P) if (!OwnSq.Owns(P.X, P.Y) && OwnSq.Dist(P.X, P.Y) <= SeamM) Seam.push_back(P);
 			std::map<std::string, std::string> SeamMesh; KmStonesJson(Seam, In.Chains, SeamMesh);
@@ -240,7 +322,15 @@ namespace HtsRoadside
 		std::string Inst = InstancesJson(O.R.P, StoneMesh), SignInst;
 		if (!A.SignsRoot.empty() && HtsSigns::ReadFile(O.Boards.Instancesfile, SignInst))
 		{
-			if (A.bTile) { std::string Own2; if (!OwnedInstances(SignInst, OwnSq, Own2, Err)) return Fail("signs instances " + O.Boards.Instancesfile); SignInst = Own2; }   // tile mode: the board rows in the own square
+			if (A.bTile)
+			{
+				// tile mode: the board rows in the own square; those just beyond it go to the seam check's file with the roadside's
+				std::string Own2, Seam2;
+				if (!OwnedInstances(SignInst, OwnSq, Own2, Err)) return Fail("signs instances " + O.Boards.Instancesfile);
+				auto Sq = OwnSq;
+				if (!FilterInstances(SignInst, [Sq, SeamM](double X, double Y) { return !Sq.Owns(X, Y) && Sq.Dist(X, Y) <= SeamM; }, Seam2, Err)) return Fail("signs instances " + O.Boards.Instancesfile);
+				SignInst = Own2; SeamInst = MergeInstances(SeamInst, Seam2);
+			}
 			Inst = MergeInstances(Inst, SignInst);
 		}   // G1: the boards spawn with the roadside pieces (one level step)
 		if (!HtsSigns::WriteFile(A.Out + "/roadside_instances.json", Inst) || !HtsSigns::WriteFile(A.Out + "/roadside_manifest.json", ManifestJson(O.R, O.Fails, Head))

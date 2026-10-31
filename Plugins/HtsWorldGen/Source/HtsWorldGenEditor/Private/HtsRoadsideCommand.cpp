@@ -68,7 +68,7 @@ namespace
 		if (!FParse::Value(*Params, TEXT("Graph="), GraphFile) || !FParse::Value(*Params, TEXT("Terrain="), TerrainFile) || !FParse::Value(*Params, TEXT("Kit="), KitFile)
 			|| !FParse::Value(*Params, TEXT("Standards="), StdDir) || !FParse::Value(*Params, TEXT("Chainage="), ChainDir) || !FParse::Value(*Params, TEXT("Out="), OutDir))
 		{
-			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>] [-Pois=<pois.json>;<places.json>] [-SignsRoot=<project> -SignsOsm=<osm folder>] [-Tile [-Halo=2000]]"));
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=Roadside -Graph= -Terrain= -Kit= -Standards= -Chainage= -Out= [-Corridor=] [-Country=IN] [-Verge=2.2] [-Seed=1] [-Density=as_built|code] [-Surfaces=<roads/surfaces.json>] [-Skip=P1,P2,P3|none] [-Seat=<m>] [-Pois=<pois.json>;<places.json>] [-SignsRoot=<project> -SignsOsm=<osm folder>] [-Tile [-Halo=2000]] [-Gantries=<folder>]"));
 			return 1;
 		}
 		FParse::Value(*Params, TEXT("Corridor="), CorridorFile);
@@ -94,6 +94,7 @@ namespace
 		FParse::Value(*Params, TEXT("Seat="), A.SeatM);
 		A.bTile = FParse::Param(*Params, TEXT("Tile"));   // the graph's folder is a region tile t_<i>_<j> (road's REGION_BUTTON_DESIGN.md): its neighbours' roads joined, its own square written
 		FParse::Value(*Params, TEXT("Halo="), A.HaloM);
+		FString GantryDir; if (FParse::Value(*Params, TEXT("Gantries="), GantryDir)) A.Gantries = Full(GantryDir);   // G2: the folder of real gantry files
 		// G1: the sign stage's direction / town boards and route shields too (HtsSigns on the corridor at 1:1, into <Out>/signs)
 		FString SignsRoot, SignsOsm;
 		if (FParse::Value(*Params, TEXT("SignsRoot="), SignsRoot)) { A.SignsRoot = Full(SignsRoot); if (FParse::Value(*Params, TEXT("SignsOsm="), SignsOsm)) A.SignsOsm = Full(SignsOsm); }

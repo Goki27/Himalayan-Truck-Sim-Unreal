@@ -77,7 +77,7 @@ namespace HtsRoadside
 	};
 	bool LoadProfile(const std::string& JsonText, Profile& Out, std::string& Error);
 
-	struct KitPiece { double Bbox[6] = { 0, 0, 0, 0, 0, 0 }; };   // x0 x1 y0 y1 z0 z1, piece frame (+X along the road, -Y toward the road, origin on the ground)
+	struct KitPiece { double Bbox[6] = { 0, 0, 0, 0, 0, 0 }; bool Overhead = false; };   // x0 x1 y0 y1 z0 z1, piece frame (+X along the road, -Y toward the road, origin on the ground); Overhead: over the lanes by design (a gantry board): no ground footprint
 	bool LoadKit(const std::string& JsonText, std::map<std::string, KitPiece>& Out, std::string& Error);
 
 	struct Placement
@@ -94,7 +94,20 @@ namespace HtsRoadside
 
 	struct Skip { std::string Rule, Why; int Road = -1; double S = 0; };
 
-	struct Junction { int64_t Node = 0; double X = 0, Y = 0; std::vector<std::pair<int, double>> Arms; };   // shared OSM node: (road, s) of every arm
+	struct Junction { int64_t Node = 0; double X = 0, Y = 0; std::vector<std::pair<int, double>> Arms; };
+
+	/** G2: a real overhead gantry from a photo of it (Data/Furniture/RoadsideKit/gantries/<id>.json): where the photographer stood (EXIF), the OSM way, which way the photo looks along it
+	 *  (forward = the way's node order), how far ahead the gantry stands, its board and post meshes (the board's text is in the mesh: the photo's). X, Y: the camera in the graph's grid. */
+	struct GantrySpec
+	{
+		std::string Id, Source, BoardMesh, PostMesh;
+		double Lat = 0, Lon = 0, X = 0, Y = 0, AheadM = 0;
+		int64_t Way = 0;
+		bool bForward = true;
+	};
+	/** A gantry file: id, source {photo, licence, ...}, camera {lat, lon, source}, osm_way, travel forward / backward, ahead_m {v, clause or design}, board {mesh}, post {mesh}. False (Error) on a
+	 *  missing field or source. */
+	bool LoadGantry(const std::string& JsonText, GantrySpec& Out, std::string& Error);   // shared OSM node: (road, s) of every arm
 
 	/** A point of interest from OSM (Overpass JSON, (c) OpenStreetMap contributors, ODbL): bus_stop, village, hamlet, worship. Grid metres. */
 	struct Poi { std::string Kind, Name; double X = 0, Y = 0; };
@@ -107,6 +120,7 @@ namespace HtsRoadside
 		std::vector<Junction> Junctions;                             // graph v2's (arms index Roads)
 		std::vector<Zone> Zones;
 		std::vector<Chain> Chains;
+		std::vector<GantrySpec> Gantries;                            // G2: real gantries (their camera X, Y in the grid)
 		std::function<double(double, double)> Ground;               // carved ground z (NaN outside)
 		std::function<std::string(double, double)> Country;         // ISO country at a point (empty function: Options.DefaultCountry)
 		std::map<std::string, Profile> Profiles;                     // by country
@@ -142,6 +156,7 @@ namespace HtsRoadside
 
 	// The rules one by one (Place calls them; the tests call them on synthetic roads).
 	void Barriers(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
+	void Gantries(const Input& In, const Options& Opt, Result& Out);   // G2, first of all: the other rules give way to its posts (never to its board: it is overhead)
 	void BarrierPass(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out, bool bRails, bool bParapets);   // Place: the rails first, the parapets after the culverts and signs
 	void KmStones(const Input& In, const Options& Opt, const Chain& C, const Profile& Pr, Result& Out);
 	void WarningSigns(const Input& In, const Options& Opt, int RoadIdx, const Profile& Pr, Result& Out);
@@ -229,7 +244,7 @@ namespace HtsRoadside
 	/** The whole stage on files (the editor's -Task=Roadside and the standalone runner): graph v2 (+ the corridor's route legs), carved ground, kit manifest, every profile in Standards,
 	 *  every chainage file in Chainage; writes roadside_instances.json, roadside_manifest.json and km_stones.json into Out. False only when an input is missing or broken (Error);
 	 *  the audit result is in Fails. */
-	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; std::vector<std::string> Pois; std::string SignsRoot, SignsOsm, SignsOverrides; Options Opt; double SeatM = -1.0; bool bTile = false; double HaloM = 2000.0; };   // bTile: the graph's folder is a region tile t_<i>_<j> (see the tiles below); HaloM: design value, the ring of the neighbours' roads placed with the own   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)   // SignsRoot / SignsOsm (G1): the project root (Data/, Tools/) and the OSM folder (places.json, admin*.json) of the sign stage; empty: no direction boards
+	struct RunArgs { std::string Graph, Corridor, Terrain, Kit, Standards, Chainage, Out, Surfaces; std::vector<std::string> Pois; std::string SignsRoot, SignsOsm, SignsOverrides, Gantries; Options Opt; double SeatM = -1.0; bool bTile = false; double HaloM = 2000.0; };   // bTile: the graph's folder is a region tile t_<i>_<j> (see the tiles below); HaloM: design value, the ring of the neighbours' roads placed with the own   // Surfaces: roads/surfaces.json (else the junction discs of JunctionZones)   // SignsRoot / SignsOsm (G1): the project root (Data/, Tools/) and the OSM folder (places.json, admin*.json) of the sign stage; empty: no direction boards
 	struct RunOut { Input In; Result R; std::vector<std::string> Fails, Log; std::string Error; BoardsOut Boards; };
 	HTSWORLDGENCORE_API bool RunFiles(const RunArgs& A, RunOut& O);
 
@@ -265,6 +280,8 @@ namespace HtsRoadside
 	HTSWORLDGENCORE_API bool RegionChains(const std::vector<TileIn>& Light, size_t Own, const std::vector<ChainageSpec>& Specs, const Graph& G, std::vector<Chain>& Out, std::vector<std::string>& Log, std::string& Error);
 	/** An instance file (game metres: x, -y) with only the rows the square owns. */
 	HTSWORLDGENCORE_API bool OwnedInstances(const std::string& Json, const TileSquare& Sq, std::string& Out, std::string& Error);
+	/** An instance file with only the rows whose point (grid x, y: the row's x, -y) Keep accepts. */
+	HTSWORLDGENCORE_API bool FilterInstances(const std::string& Json, const std::function<bool(double, double)>& Keep, std::string& Out, std::string& Error);
 
 	/** Table lookup with linear interpolation (pairs x0, y0, x1, y1 ...; clamped at the ends). */
 	double Interp(const std::vector<double>& Pairs, double X);

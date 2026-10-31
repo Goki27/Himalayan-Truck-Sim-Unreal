@@ -342,6 +342,56 @@ def run():
     if 'SM_HTS_Rd_WBeam_L4' in P:
         check('W-beam piece length 4 m + rail lap', 4.0 <= P['SM_HTS_Rd_WBeam_L4']['size'][0] <= 4.4, P['SM_HTS_Rd_WBeam_L4']['size'][0])
         check('W-beam layout posts 2 m', man.get('layout', {}).get('wbeam_post_pitch') == 2.0)
+    # ---- batch 5: the real gantry at Kakrighat (File:NH_109_at_Kakrighat.jpg, CC BY-SA 4.0): sizes, colours, text in front, read from -X
+    import parts_batch5 as B5
+    gb, gp = 'SM_HTS_Rd_Gantry_NH109_Kakrighat', 'SM_HTS_Rd_GantryPost_R300'
+    check('gantry board built', gb in P); check('gantry post built', gp in P)
+    if gb in P and gp in P:
+        b = P[gb]['bbox']
+        check('gantry board 12.2 m wide', near(b[3] - b[2], B5.GT['w'], 0.01), b[3] - b[2])
+        check('gantry board 1.85 m high, origin = its lowest edge', near(b[4], 0.0, 0.005) and near(b[5], B5.GT['h'], 0.01), (b[4], b[5]))
+        check('gantry board in front of the post line (-X)', b[0] < -0.15 and b[1] <= 0.001, (b[0], b[1]))
+        check('gantry board marked overhead (no ground footprint for the placer)', P[gb].get('overhead') is True)
+        check('gantry board has collision', P[gb]['collision_boxes'] >= 1)
+        me = bpy.data.meshes.get(gb)
+        # colour by area (the vertex colours are linear): the header is yellow, the panel green with a white border (photo)
+        colv = me.color_attributes.get('Col')
+        def share(zlo, zhi, pred):
+            tot = hit = 0.0
+            for pg in me.polygons:
+                if me.materials[pg.material_index].name != 'M_HTS_Infra_Paint' or not (zlo <= pg.center.z <= zhi): continue
+                cs = [colv.data[li].color for li in pg.loop_indices]; c = tuple(sum(x[k] for x in cs) / len(cs) for k in range(3))
+                tot += pg.area; hit += pg.area if pred(c) else 0.0
+            return hit / tot if tot else 0.0
+        vp = B5.GT['h'] - B5.GT['header']
+        green = lambda c: c[1] > 3 * c[0] and c[1] > 1.5 * c[2] and c[1] > 0.05
+        y_share, g_share, w_share = share(vp + 0.01, B5.GT['h'], is_yellow), share(0.0, vp - 0.01, green), share(0.0, vp - 0.01, is_light)
+        check('gantry header yellow (photo)', y_share > 0.85, round(y_share, 3))
+        check('gantry panel green (photo)', g_share > 0.85, round(g_share, 3))
+        check('gantry panel white border (photo)', 0.01 < w_share < 0.10, round(w_share, 3))
+        X = B5.GT['x_face']
+        white = [pg for pg in me.polygons if me.materials[pg.material_index].name == 'M_HTS_Sign_White']
+        black = [pg for pg in me.polygons if me.materials[pg.material_index].name == 'M_HTS_Sign_Black']
+        check('gantry white lettering on the panel', len(white) > 200 and all(pg.center.z < B5.GT['h'] - B5.GT['header'] for pg in white), len(white))
+        check('gantry black lettering in the header', len(black) > 100 and all(pg.center.z > B5.GT['h'] - B5.GT['header'] for pg in black), len(black))
+        check('gantry lettering in front of its face', all(pg.center.x < X - 0.001 for pg in white + black), min(pg.center.x for pg in white + black))
+        check('gantry text inside the board', all(abs(me.vertices[i].co.y) < B5.GT['w'] / 2 - 0.03 and 0.0 < me.vertices[i].co.z < B5.GT['h'] for pg in white + black for i in pg.vertices))
+        check('gantry Hindi words of the photo loaded', all(k in H._words for k in ('gt_kakrighat_almora', 'gt_kakrighat_kausani', 'gt_kakrighat_bageshwar', 'gt_kakrighat_header')))
+        # read like a driver: rays from 40 m before the board (-X) hit the green / yellow face, a ray from behind hits bare metal
+        from mathutils import Vector
+        from mathutils.bvhtree import BVHTree
+        import bmesh as _bm
+        bmg = _bm.new(); bmg.from_mesh(me); bmg.faces.ensure_lookup_table(); bvh = BVHTree.FromBMesh(bmg)
+        loc, nrm, idx, dist = bvh.ray_cast(Vector((-40, 3.0, 0.45)), Vector((1, 0, 0)), 100)
+        check('gantry face looks at the oncoming driver (-X)', loc is not None and nrm.x < -0.9 and me.materials[me.polygons[idx].material_index].name in ('M_HTS_Infra_Paint', 'M_HTS_Sign_White'), (loc, nrm))
+        loc, nrm, idx, dist = bvh.ray_cast(Vector((40, 3.0, 0.45)), Vector((-1, 0, 0)), 100)
+        check('gantry back is bare metal', loc is not None and me.materials[me.polygons[idx].material_index].name == 'M_HTS_Infra_Metal', (loc,))
+        bmg.free()
+        pb = P[gp]['bbox']
+        mid = [v.co for v in bpy.data.meshes.get(gp).vertices if 1.0 < v.co.z < 7.0]
+        check('gantry post 0.30 m, 7.5 m over the ground, 1.0 m planted, base plate 0.36 m (the placer footprint)', near(pb[5], 7.52, 0.01) and near(pb[4], -1.0, 0.005) and near(pb[3], 0.18, 0.005) and near(max(v.x for v in mid) - min(v.x for v in mid), 0.30, 0.005), (pb, max(v.x for v in mid) - min(v.x for v in mid)))
+        check('gantry post has collision', P[gp]['collision_boxes'] >= 1)
+        check('gantry post reaches over the board with the placer\'s scale (5.5 m + board under 7.5 m)', 5.5 + B5.GT['h'] < 7.5)
     if '--export' in ARGV:
         out = ARGV[ARGV.index('--export') + 1]
         K.build_all(out, export=True)

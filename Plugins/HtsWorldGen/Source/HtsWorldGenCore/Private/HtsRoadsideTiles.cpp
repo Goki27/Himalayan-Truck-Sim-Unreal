@@ -351,6 +351,11 @@ namespace HtsRoadside
 
 	bool OwnedInstances(const std::string& Json, const TileSquare& Sq, std::string& Out, std::string& Error)
 	{
+		return FilterInstances(Json, [&](double X, double Y) { return Sq.Owns(X, Y); }, Out, Error);
+	}
+
+	bool FilterInstances(const std::string& Json, const std::function<bool(double, double)>& Keep, std::string& Out, std::string& Error)
+	{
 		HtsSigns::JValue Doc;
 		if (!HtsSigns::ParseJson(Json.data(), Json.size(), Doc, Error)) return false;
 		if (!Doc.IsObj()) { Error = "an instance file is not an object"; return false; }
@@ -359,19 +364,19 @@ namespace HtsRoadside
 		for (const auto& [Mesh, Rows] : Doc.O)
 		{
 			// rows [x, y, z, yaw, sx, sy, sz(, pitch)] in game metres: y = -grid y
-			std::vector<std::vector<double>> Keep;
-			auto Row = [&](const double* V, size_t N) { if (N >= 2 && Sq.Owns(V[0], -V[1])) Keep.emplace_back(V, V + N); };
+			std::vector<std::vector<double>> Rows2;
+			auto Row = [&](const double* V, size_t N) { if (N >= 2 && Keep(V[0], -V[1])) Rows2.emplace_back(V, V + N); };
 			if (Rows.K == HtsSigns::JValue::Kind::Mat) { const size_t St = static_cast<size_t>(Rows.Stride); for (size_t i = 0; St && i + St <= Rows.V.size(); i += St) Row(&Rows.V[i], St); }
 			else if (Rows.K == HtsSigns::JValue::Kind::Nums) Row(Rows.V.data(), Rows.V.size());   // one row: [[...]] of one row reads as a matrix, a bare [...] as numbers
 			else if (Rows.K == HtsSigns::JValue::Kind::Arr) for (const HtsSigns::JValue& R : Rows.A) { std::vector<double> V; for (const HtsSigns::JValue& E : R.A) V.push_back(E.N); if (R.K == HtsSigns::JValue::Kind::Nums) V = R.V; Row(V.data(), V.size()); }
 			else { Error = Mesh + ": rows are not lists of numbers"; return false; }
-			if (Keep.empty()) continue;
+			if (Rows2.empty()) continue;
 			Out += bFirst ? "\n" : ",\n"; bFirst = false;
 			HtsSigns::AppendString(Out, Mesh); Out += ": [";
-			for (size_t i = 0; i < Keep.size(); ++i)
+			for (size_t i = 0; i < Rows2.size(); ++i)
 			{
 				Out += i ? ", [" : "[";
-				for (size_t k = 0; k < Keep[i].size(); ++k) { if (k) Out += ", "; HtsSigns::AppendDouble(Out, Keep[i][k]); }
+				for (size_t k = 0; k < Rows2[i].size(); ++k) { if (k) Out += ", "; HtsSigns::AppendDouble(Out, Rows2[i][k]); }
 				Out += "]";
 			}
 			Out += "]";

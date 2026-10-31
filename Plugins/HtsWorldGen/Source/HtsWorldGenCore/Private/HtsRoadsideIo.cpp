@@ -3,6 +3,7 @@
 #include "HtsSignsJson.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace HtsRoadside
@@ -92,8 +93,38 @@ namespace HtsRoadside
 			std::vector<double> V; if (B) Numbers(*B, V);
 			if (V.size() != 6) { Error = Name + ": bbox is not 6 numbers"; return false; }
 			KitPiece K; std::copy(V.begin(), V.end(), K.Bbox);
+			K.Overhead = P.Flag("overhead");
 			Out[Name] = K;
 		}
+		return true;
+	}
+
+	bool LoadGantry(const std::string& JsonText, GantrySpec& Out, std::string& Error)
+	{
+		JValue D;
+		if (!HtsSigns::ParseJson(JsonText.data(), JsonText.size(), D, Error)) return false;
+		if (!D.IsObj()) { Error = "a gantry file is an object"; return false; }
+		Out = GantrySpec(); Out.Id = D.Str("id");
+		if (Out.Id.empty()) { Error = "gantry without an id"; return false; }
+		auto Fail = [&](const std::string& W) { Error = Out.Id + ": " + W; return false; };
+		// a real gantry: the photo it is built from, with its licence (the producer's rule: real data, every number sourced)
+		const JValue* Src = D.Get("source");
+		if (!Src || Src->Str("photo").empty() || Src->Str("licence").empty()) return Fail("source needs the photo and its licence");
+		Out.Source = Src->Str("photo") + " (" + Src->Str("licence") + (Src->Str("author").empty() ? std::string() : ", " + Src->Str("author")) + ")";
+		const JValue* Cam = D.Get("camera");
+		if (!Cam || !std::isfinite(Cam->Num("lat", NAN)) || !std::isfinite(Cam->Num("lon", NAN)) || Cam->Str("source").empty()) return Fail("camera needs lat, lon and source");
+		Out.Lat = Cam->Num("lat", NAN); Out.Lon = Cam->Num("lon", NAN);
+		Out.Way = static_cast<int64_t>(D.Num("osm_way", 0));
+		if (Out.Way <= 0) return Fail("osm_way missing");
+		const std::string Tr = D.Str("travel");
+		if (Tr != "forward" && Tr != "backward") return Fail("travel must be forward or backward (along the way's node order)");
+		Out.bForward = Tr == "forward";
+		const JValue* Ah = D.Get("ahead_m");
+		if (!Ah || !std::isfinite(Ah->Num("v", NAN)) || Ah->Num("v", NAN) < 0.0 || (Ah->Str("clause").empty() && Ah->Str("design").empty())) return Fail("ahead_m needs v and a clause or a design note");
+		Out.AheadM = Ah->Num("v", NAN);
+		const JValue* Bd = D.Get("board"); const JValue* Po = D.Get("post");
+		if (!Bd || Bd->Str("mesh").empty() || !Po || Po->Str("mesh").empty()) return Fail("board and post need their mesh");
+		Out.BoardMesh = Bd->Str("mesh"); Out.PostMesh = Po->Str("mesh");
 		return true;
 	}
 

@@ -142,6 +142,7 @@ Result: of 69 values, 37 are verified, 4 unverified and 25 our own design values
 | H1 | Speed breaker on a village road (unclassified, residential) where it meets an NH / SH: the 20 km/h circular hump (R 11 m, 3.0 m chord, 100 mm) across its carriageway on the road surface, 15 m from the junction (stepped out beyond the junction surface). Not on the highway itself: IRC:99 cl.4.3 finds humps ineffective there (speed zones and rumble strips instead; the rumble strips are the road generator's). Bus routes (cl.3.1.1) are not marked in OSM here: not checked. The audit lets a hump stand in its own lane but checks it sits on the road surface and off junction surfaces. ar_square: 108 humps; audit 0 | IRC:99-2018 cl.4.4.1, cl.4.3, Table 3.1; Table 3.3 (15 m, unverified) |
 | E1 | LT distribution line, as built only: along the road within 600 m of an OSM settlement (63 % of the route, against the photos' ~60 %), a PSC 8 m pole every 40 m (photos 40-60 m, kit 35-45 m) at the outer shoulder edge on the hill side (the side with more cut wall), stepped up to 6 m along when the spot is taken; one wire per span, pole to pole, stretched and pitched to the poles. OSM maps only 6 HV lines here (lattice towers: not in the kit). The audit lets wires hang and checks both ends sit on poles. ar_square: 27,710 poles, 27,005 wires, route 834 poles; code density none; audit 0. Not yet: transformers (1 per village), stays at angles | Photos: GAP_LIST Appendix R (photo-estimated); kit layout sockets |
 | G1 | Direction boards, town entry boards and route shields: the sign stage (HtsSigns, Docs/ROAD_SIGNS.md) run on the corridor at 1:1 from the roadside run (`-SignsRoot=<project> -SignsOsm=<osm folder>`). Graph v2 becomes its network (SignsNetJson: y south, roads split at mid-road junction arms, junction radius from the surface outline); its region is written for the corridor (h_scale 1: km = metres / 1000; MapHalfM covers the square); the ground is the carved terrain; the Hindi word cache is a copy. The boards stand first: every roadside rule gives way to them (Input.Fixed); one instance file spawns both (RoadsideLevel `-MeshFolder=Accessories;Signs/Kit`). Shields every 22.8 / 38 km of NH / SH (the 1:19 maps' spacing in real metres, design). Destinations: OSM places with the region's overrides plus the corridor's (`Data/Furniture/RoadsideKit/signs/almora_ranikhet_overrides.json`, `-SignsOverrides=`): the five OSM place=village nodes within 150 m of the route (Baburkhol, Majkhali, Kosi, Ghinghari Khal, Kalika, each with its node id) at importance 2 and Ranikhet at 1 (the far destination), a judgment on the NH 109 gantry photo at Kakrighat that names a village-rank place (Kausani) beside the district HQs; kathpuriya (an OSM hamlet) left out. Lower-case OSM names get capitals on the board (formatting). The village lines have no Hindi (none sourced), so those boards are English only. Square: 6 direction boards, e.g. 'Kosi 12 km / Ranikhet 44 km / Almora 2 km'. ar_square_level: 5 direction, 4 town boards, stage audit 0; corridor A in the private copy: 1 direction + 2 town boards, 50,470 of 50,470 instances placed, check 0 failed; frames claude_temp/env_gap/place/ue/frames/g1_dir.png, g1_town.png | IRC:67-2012 (the stage's rules, Docs/ROAD_SIGNS.md); OSM places (ODbL) |
+| G2 | Real overhead gantries, as photographed (one file per gantry in `Data/Furniture/RoadsideKit/gantries`: the photo and its licence, the EXIF camera point, the OSM way, the travel direction, how far ahead). Placed first, the other rules give way to its posts (never to the board, which is overhead). The board's lowest edge is 5.5 m over the highest point of the pavement and shoulders. The posts' road-facing surface is 0.6 m beyond the shoulder edge on each side, scaled from their ground to 5 cm under the board's top. A post on a junction surface, a deck or a lane, or no ground under it, drops the whole gantry. The code's preferred 7 m column offset, or W-beam, is not built: the real one has neither | IRC:67-2012 cl.4.7 (clearance), cl.4.2 (offset; 7 m / W-beam) |
 | C1 | Chevrons on the outer edge, spacing and lead from SP:48-2023 Table 10.2, one set per direction (interleaved). Board by bend: triple at hairpins, double where the deflection is over 90 deg, single otherwise; a wide board with no room steps down to the narrower one. Plates from the IRC:67-2012 drawings: single 500 x 600 (yellow, black arrow), double 1550 x 600 and triple 2300 x 600 (black, yellow 90 deg chevrons). One board per spot of the single-chevron spacing (no spacing table for double / triple: design) | SP:48-2023 Table 10.2, cl.10.18.3, cl.10.9.3 g; IRC:67-2012 Fig 15.72, 15.74, 15.75 |
 | D1 | Delineators: all curves to R 1000 m (SP:48-2023 Table 10.3 spacing, approaches 1.8 S / 3 S / 6 S ≤ 50 m), valley side of straights every 60 m with the partner post on the other side (pairs, cl.3.10; as built the valley edge only, photo-estimated), on a parapet the parapet-top piece, else at the outer edge of the shoulder (cl.3.8). Concrete post 0.9 m (cl.3.1: 800-900 mm) | SP:48-2023 cl.10.18.3 b; IRC:79-2019 cl.3.1, 3.10 |
 | W1 | Cross-drains every 112.5 m (moved into a sag within 20 m), one 20 m before every hairpin; a catch pit on the hill side, an NP4 1200 headwall on the valley side, hazard markers before it | SP:48-2023 cl.2.4.2 c, IRC:52 cl.6.10.5, SP:73 cl.7.7 / 9.4.3 |
@@ -151,7 +152,7 @@ Result: of 69 values, 37 are verified, 4 unverified and 25 our own design values
 
 **Long pieces** follow the road's grade (pitch); drains follow the ground.
 
-**Priority** (later pieces give way to earlier ones): stones → rails → drainage → signs → chevrons → parapets → delineators.
+**Priority** (later pieces give way to earlier ones): real gantries → stones → rails → drainage → signs → chevrons → parapets → delineators.
 
 ## Km chainage (real, not invented)
 
@@ -275,11 +276,63 @@ cuts every way at the tile edge (each run keeps its OSM nodes inside the square)
     - `-Offset=abc` and `-Folder=../x` are refused before anything changes;
     - an empty file empties a folder (the test's clean-up);
     - first try: t_2_1 was refused whole because the copy has no lettered stones K059 / K061 / K063 (see the stone set above).
-  - **Not covered:** the sign stage's boards (BOARDS=1) were not in the tile run; a board near an edge depends on the network the tile sees. Also, real tiles are 32.5 km, not 8 km.
+  - **Boards in tile mode (BOARDS=1, 31 Oct afternoon):**
+    - First try, the sign stage per tile on the tile's own roads: 24 board parts differed at one edge. A "Kosi 15 / Baburkhol 26" board came from one tile only: a board's lines are shortest paths to places tens of km away, and the two tiles saw two networks.
+    - The fix: tile mode runs the sign stage ONCE per region, on every tile's roads joined, with each tile's ground loaded only when asked and at most 9 at a time.
+      - It is cached in `<out>/../signs_region` and made again when a tile's graph or terrain is newer.
+      - Every tile takes its own square's board rows, uses every board as a fixed piece, and writes the rows just beyond its square into the seam file.
+    - Result on the 4 x 4 test:
+      - the region stage gives 6 direction and 4 town boards, as the uncut square;
+      - the 16 tiles write the same 259 board parts and one gantry (a board, two posts) as the uncut square;
+      - the seam check, boards included: 56 pairs, 48,531 pieces, 0 differ.
+    - Not measured yet: the region stage's time and memory on a whole region of 32.5 km tiles.
   - **Break tries:**
     - stop with a message (exit 3): a folder that is not t_<i>_<j>, a neighbour off the lattice (3 m; also caught a broken fixture of 99-vertex tiles), a missing neighbour terrain, a broken neighbour graph;
     - survived: a corrupt or read-only cache (rebuilt or used without writing), odd folder names (ignored), halo 0;
     - fixed: a cache of another region under the same output folder is no longer taken (each cache names its source graph).
+
+## Real gantries: NH 109 at Kakrighat (31 Oct, G2)
+
+The producer noticed that the real overhead gantry at Kakrighat was missing. The photo is `File:NH_109_at_Kakrighat.jpg` (ArmouredCyborg, CC BY-SA 4.0, 6 Oct 2024; the reference copy is in claude_temp/env_gap/refs, never in the project).
+
+- **Where:**
+  - The EXIF GPS (Commons API) puts the camera at 29.545968 N, 79.532049 E. That is 12 m from NH 109 way 61909883, and OSM's hamlet "kakrighat" lies 259 m away.
+  - The photo looks toward Almora, along the way's node order. The road there is straight for 140 m, then bends left, as in the photo.
+  - The gantry stands 30 m ahead [design: 20-40 m from the photo's pixel ratios, the phone's field of view is not in the EXIF].
+  - The yellow-topped stone at the left post reads "काकड़ीघाट 0".
+- **What (the mesh, kit batch 5, `Tools/blender/roadside/parts_batch5.py`):**
+  - The text is the photo's: a yellow header "राष्ट्रीय राजमार्ग आपकी सेवा में सदैव तत्पर" with an NH plaque at each end (the plaques' lettering cannot be read: built as NH 109).
+  - Over a green panel with a white border sit three blocks: अल्मोड़ा Almora 23 ↑ | कौसानी Kausani 74 ↑ | बागेश्वर Bageshwar 101 ↑. The separators sit where the photo has them, at 30 % and 65 % of the width.
+  - The Devanagari is shaped by the project's `hindi_outlines.ps1`; the outlines are in `gantries/hindi/`.
+  - The board is 12.6 x 1.91 m (header 0.68 m), from the photo's ratios scaled to the posts' span on the 7 m NH. Its photo-check: the posts below the board are 2.97 board heights, i.e. 5.7 m, and the code's 5.5 m is used.
+  - Two round light-grey columns 0.30 m (photo), base plate 0.36 m [design].
+  - Kit tests (`check_env_gap_kit.py`), 1,343 checks with the export; the gantry part:
+    - sizes, the overhead flag;
+    - the yellow header 93 % and the green panel 94 % of their area, the white border 6.5 %;
+    - 1,052 white and 834 black lettering faces, all in front of the face and inside the board;
+    - rays from 40 m in front hit the face, from behind bare metal;
+    - the post 0.30 m wide and 7.52 m tall.
+- **Side by side with the photo:** `claude_temp/env_gap/gantry/compare_board.png` (Blender preview). Proportions, the three blocks, the separators and the header line up with the photo. Inter's digits are wider than the board's, so the km are narrowed to 0.8.
+- **The chainage, checked against the board:**
+  - The board's "Almora 23" puts it at NH 109 km 46.2 (Almora km 69.19 on the chain), while the roadside chain gives km 44.8 there: 1.4 km apart, more than the chainage file's +-1.0 km.
+  - The board shows the photo's numbers. This is a new data point for the chainage (open).
+- **Survey of other gantries and big boards on the corridor (31 Oct):**
+  - OSM (Overpass, 29.49-29.80 N, 79.38-79.73 E) has 0 `man_made=gantry`, 0 `traffic_sign`, 0 milestones, 0 information boards and 0 road `destination` tags.
+  - Commons (a search for NH 109 / Kakrighat / Khairna / Kosi, plus the 44 reference photos) has no other gantry or readable direction board. Ranikhet-1 shows a green board behind the km stone that cannot be read.
+  - So Kakrighat is the only real gantry on file. The junction direction boards stay the sign stage's (G1).
+- **Real data run** (level19, the standalone runner with `--gantries`):
+  - 3 pieces: the board 32.3 m ahead of the camera, its posts 11.56 m apart (the right one on the cut side, its ground 1.4 m higher, as in the photo);
+  - 386,307 pieces, audit 0 failed; the sign stage's boards unchanged.
+- **Tests:** RoadsideCore `gantry` (24 checks):
+  - the file refused without its photo, licence, camera source, travel or a sourced distance; the kit's overhead flag;
+  - position, yaw, the 5.5 m clearance, post offsets and heights; the audit, which fails a board 0.5 m too low;
+  - a piece right under the board stays (mutation: without the overhead exception it is refused, and the test fails);
+  - travel backward; the camera 80 m off, a missing way, beyond the road's end, no kit piece, a post on a junction surface: no gantry at all, and the skip names it;
+  - on a tile edge: one board, two posts from the two tiles.
+- **Main:**
+  - `run_main_roadside.sh` passes `-Gantries=<Data/Furniture/RoadsideKit/gantries>`. It imports the two meshes (`import_gantries.tsv`) once when main has them not yet, also under `NOIMPORT=1`, so road's next corridor build brings them in inside its lock.
+  - Needs main binaries with G2: the head's editor rebuild after this commit. Older binaries ignore `-Gantries=`.
+  - The proof frame is the shot `g2_kakrighat` of `frames_main.sh`: the camera at the photo's spot, 1 m left of the centre line, eye 1.6 m, 66 degrees, beside the photo.
 
 ## Density: as built (default) or code
 
