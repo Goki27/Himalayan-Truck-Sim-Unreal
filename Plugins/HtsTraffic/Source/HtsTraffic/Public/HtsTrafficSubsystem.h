@@ -92,7 +92,10 @@ public:
 	float GetFogVisibilityM() const { return FogVisibilityM; } // with GetDaylight: the light the player's lamps switch by (Hts::StepPlayerLamps)
 	/** The HUD's hint for the player (PlayerReverse): a meeting that only he can end by moving his truck: where to (TargetS on Road), backing up or
 	 *  pulling ahead, how far. bActive false = nothing to show. Read after the step, every frame or a few times a second. */
-	Hts::MeetingDirector::PlayerHint GetMeetingHint() const { WaitStep(); return World.IsValid() ? World->MeetingHint() : Hts::MeetingDirector::PlayerHint(); }
+	/** The meeting hint as of this frame's traffic tick, read without waiting: the HUD asks every frame while the step runs on the worker, and
+	 *  waiting for it there (WaitStep) cost the game thread 13 ms a frame (31 Oct, claude_temp/perf/r2/STEP4_RESULTS.md section 14). A step behind, as
+	 *  everything drawn is. */
+	Hts::MeetingDirector::PlayerHint GetMeetingHint() const { return MeetingHintNow; }
 	/** The brain of a vehicle, or null (for tests and the inspector). */
 	const Hts::WorldVehicle* FindVehicle(int32 VehicleId) const { WaitStep(); return World.IsValid() ? World->Find(VehicleId) : nullptr; }
 
@@ -414,6 +417,7 @@ private:
 	Hts::Body PlayerBody;
 	std::vector<Hts::Body> PlayerParts;
 	int32 PlayerHintRoad = -1;
+	Hts::MeetingDirector::PlayerHint MeetingHintNow; // GetMeetingHint: set once a frame while the world is idle (FrameSimulation)
 	FVector PlayerCentreCm = FVector::ZeroVector, PlayerVelocityCmS = FVector::ZeroVector;
 	FVector PlayerFacing = FVector::ForwardVector, PlayerHalfSizeCm = FVector::ZeroVector;
 	float PlayerRadiusCm = 0.0f;

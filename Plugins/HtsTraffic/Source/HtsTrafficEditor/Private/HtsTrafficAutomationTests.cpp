@@ -1985,4 +1985,27 @@ bool FHtsTrafficOneWreckTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/**
+ * Guard (31 Oct 2026): the HUD reads UHtsTrafficSubsystem::GetMeetingHint() every frame while the traffic step runs on a worker. When that reader
+ * waited for the step (WaitStep), the game thread lost 12-13 ms a frame (claude_temp/perf/r2/STEP4_RESULTS.md, section 14). A unit test cannot put a
+ * step in flight without a world and a graph, so the guard reads the header: the reader's line must not wait, and the per-frame copy it returns
+ * must exist. The packaged-run guard (claude_temp/perf/r2/gt_guard.sh) flags any capture with GameThread UI above 2 ms.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficMeetingHintReaderDoesNotWait, "HimalayanTruckSim.Traffic.MeetingHintReaderDoesNotWait", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FHtsTrafficMeetingHintReaderDoesNotWait::RunTest(const FString&)
+{
+	const FString Path = FPaths::ProjectPluginsDir() / TEXT("HtsTraffic/Source/HtsTraffic/Public/HtsTrafficSubsystem.h");
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *Path)) { AddError(FString::Printf(TEXT("cannot read %s"), *Path)); return false; }
+	const int32 At = Text.Find(TEXT("GetMeetingHint() const"));
+	if (!TestTrue(TEXT("GetMeetingHint() is declared in HtsTrafficSubsystem.h"), At >= 0)) return false;
+	int32 End = Text.Find(TEXT("\n"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At);
+	if (End < 0) End = Text.Len();
+	const FString Line = Text.Mid(At, End - At);
+	TestFalse(TEXT("GetMeetingHint() must not WaitStep(): the HUD calls it every frame while the step runs on the worker (13 ms a frame, 31 Oct 2026)"), Line.Contains(TEXT("WaitStep")));
+	TestTrue(TEXT("GetMeetingHint() returns the per-frame copy MeetingHintNow"), Line.Contains(TEXT("MeetingHintNow")));
+	TestTrue(TEXT("FrameSimulation refreshes MeetingHintNow"), Text.Contains(TEXT("MeetingHintNow;")));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

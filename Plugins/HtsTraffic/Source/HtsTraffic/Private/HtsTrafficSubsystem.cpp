@@ -399,6 +399,7 @@ void UHtsTrafficSubsystem::FrameSimulation(double Dt, bool bAsync)
 	UpdateSignals(static_cast<float>(Dt));
 	Lap(3);
 	Lap(4);
+	MeetingHintNow = World->MeetingHint(); // the world is idle here (joined at Tick, this frame's sync steps done): the HUD reads this copy without waiting
 
 	// the game: the steps this frame's time owes, on a worker, while the rest of the game frame runs (joined at the next Tick)
 	if (bAsync && Steps > 0)
