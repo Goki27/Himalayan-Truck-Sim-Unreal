@@ -1075,6 +1075,23 @@ void CorridorBridges(FChecks& C, const FString& Work)
 		}
 		C.Check(P70 && S70 && StartOff <= 0.5 && Nchk == 4 && Worst <= -HtsCorridorRoads::CarveOptions().SinkM + 0.03, FString::Printf(TEXT("B9 the deck 70 strip starts at its pad node (%.2f m off; was cut back 3 m) and the ground under its first 1.2 m sits under the deck (highest %.3f m over %d probes; the sink %.2f m)"), StartOff, Worst, Nchk, HtsCorridorRoads::CarveOptions().SinkM));
 	}
+	// B9b (template #14, 31 Oct): with the deck strip at the node, the pad must END on the deck line: the pad builder kept 1 cm of pad past the line (G14d's keep tolerance), which the
+	// overrun gate (its own 1 cm) counted at the square's five deck pads ("pad 429 over deck 1153620032 by 0.01 m"); no outline point of the pad at node 8 lies past the deck 70's start line by over 1 mm
+	{
+		const FHtsRoad* P70b = nullptr; for (const FHtsRoad& Rn2 : Res.Net.Roads) if (Rn2.WayId == 70) P70b = &Rn2;
+		double Over = -1e9; int32 Npad = 0;
+		if (P70b && P70b->Pts.Num() >= 2)
+		{
+			const FVector2d N8(P70b->Pts[0].X, P70b->Pts[0].Y), Into = (FVector2d(P70b->Pts[1].X, P70b->Pts[1].Y) - N8).GetSafeNormal();
+			for (const FHtsPadHull& H : Res.Pads)
+			{
+				double NearM = 1e9, Worst = -1e9;
+				for (const FVector2d& Pp : H.Pts) { NearM = FMath::Min(NearM, FVector2d::Distance(Pp, N8)); Worst = FMath::Max(Worst, FVector2d::DotProduct(Pp - N8, Into)); }
+				if (NearM < 3.0) { ++Npad; Over = FMath::Max(Over, Worst); }      // the pad at node 8: its cut edge runs through the node
+			}
+		}
+		C.Check(Npad == 1 && Over <= 0.001, FString::Printf(TEXT("B9b the deck pad at node 8 ends on the deck 70's start line: no outline point past it by over 1 mm (%d pad(s) at the node, farthest %.4f m past the line; was 0.01 m: G14d's keep tolerance, which the overrun gate counts)"), Npad, Over));
+	}
 	// B7 (producer 31 Oct, the Kosi arch "joins the deck at an angle with a kink"): the approach meets the deck STRAIGHT: the last stretch of way 10 (20 deg off deck 20's axis at node 2) is
 	// bent onto the deck's axis in the plan (FRoad::EndTangentEnd, PlanOf's cubic blend), the end point and the deck untouched, within the OSM accuracy (6 m, Haklay 2010); the 110 deg joint
 	// (way 60 -> deck 70) is past the limit (60 deg) and keeps its junction surface

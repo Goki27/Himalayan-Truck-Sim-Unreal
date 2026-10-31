@@ -1389,7 +1389,7 @@ namespace
 		for (const FDeckEnd& Ln : Lines)
 		{
 			const FVector2d Node = Ln.Node, Into = Ln.Into;
-			auto Over = [&](const FVector2d& Q) { return FVector2d::DotProduct(Q - Node, Into) - 0.01; };      // > 0: over the deck
+			auto Over = [&](const FVector2d& Q) { return FVector2d::DotProduct(Q - Node, Into); };      // > 0: over the deck. G14l-2 (31 Oct): exactly on the line, no 1 cm keep: the deck strip runs to the node since G14l, so a kept centimetre lay on the deck (template #14's gate: 5 pads by 0.01 m) and the pad ends square against the deck's first cross-section
 			auto ClipBatch = [&](FHtsMeshBatch& B)
 			{
 				FHtsMeshBatch O;
