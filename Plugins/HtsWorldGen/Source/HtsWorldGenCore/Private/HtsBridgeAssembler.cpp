@@ -195,7 +195,7 @@ namespace
 		auto LinePt = [&](int32 Ee, double Along, double ZDeck)      // the point Along the abutment line of end Ee (0 start, 1 end) at the deck-frame height ZDeck
 		{
 			const FVector3d End = BaDeckToWorld(Ee * C.L, ZDeck, C.Th);
-			return FVector3d(End.X - Along * FMath::Sin(C.Sk), Along * FMath::Cos(C.Sk), End.Z);
+			return FVector3d(End.X - Along * FMath::Sin(C.Sk), Along * FMath::Cos(C.Sk), End.Z - Along * FMath::Sin(C.Sk) * FMath::Tan(C.Th));      // on the deck plane: a skewed line on a graded deck is not level (248deb539: up to 9 cm on 39 corridor bridges)
 		};
 		for (int32 J = 0; J < Total; ++J)
 		{
@@ -376,31 +376,31 @@ namespace
 			const int32 Sp = I / (2 * Np), Rm = I % (2 * Np), Side = Rm / Np, K = Rm % Np;
 			const int32 Turned = bWarren ? 1 - K % 2 : (K > Np / 2.0 - 0.5 ? 1 : 0);
 			if (!((K > 0.5 && K < Np - 1.5) || bLat)) continue;      // the end panels are the TrussEnd pieces, except in a lattice
-			O.Add(*PanelPiece, FVector3d(Sp * C.S + (K + Turned) * Pl, Ty * (1 - 2 * Side), Zb), FVector3d(0.0, 0.0, Turned * UE_DOUBLE_PI), FVector3d(Sx, 1.0, Sz));
+			O.Add(*PanelPiece, FVector3d(Sp * C.S + (K + Turned) * Pl, Ty * (1 - 2 * Side), Zb), FVector3d(0.0, 0.0, Turned * UE_DOUBLE_PI), FVector3d(Sx, 1.0, Sz), true);      // 248deb539 (31 Oct): every truss row on the deck frame (a level frame on a graded deck crossed the road)
 		}
 		const int32 NEnds = BaCount(static_cast<double>(C.N) * 4);
 		for (int32 I = 0; I < NEnds; ++I)
 		{
 			const int32 Sp = I / 4, Rm = I % 4, Side = Rm / 2, E = Rm % 2;
 			const FVector3d At(Sp * C.S + E * C.S, Ty * (1 - 2 * Side), Zb);
-			if (bLat) O.Add(TEXT("SM_HTS_Br_TrussEndPost"), At, FVector3d::ZeroVector, FVector3d(1.0, 1.0, Sz));
-			else O.Add(TEXT("SM_HTS_Br_TrussEnd"), At, FVector3d(0.0, 0.0, E * UE_DOUBLE_PI), FVector3d(Sx, 1.0, Sz));
+			if (bLat) O.Add(TEXT("SM_HTS_Br_TrussEndPost"), At, FVector3d::ZeroVector, FVector3d(1.0, 1.0, Sz), true);
+			else O.Add(TEXT("SM_HTS_Br_TrussEnd"), At, FVector3d(0.0, 0.0, E * UE_DOUBLE_PI), FVector3d(Sx, 1.0, Sz), true);
 		}
 		const int32 NTwice = BaCount(static_cast<double>(C.N) * 2);
 		if (!bWarren && !bLat)
-			for (int32 I = 0; I < NTwice; ++I) O.Add(TEXT("SM_HTS_Br_TrussVertical"), FVector3d((I / 2) * C.S + C.S / 2.0, Ty * (1 - 2 * (I % 2)), Zb), FVector3d::ZeroVector, FVector3d(1.0, 1.0, Sz));
+			for (int32 I = 0; I < NTwice; ++I) O.Add(TEXT("SM_HTS_Br_TrussVertical"), FVector3d((I / 2) * C.S + C.S / 2.0, Ty * (1 - 2 * (I % 2)), Zb), FVector3d::ZeroVector, FVector3d(1.0, 1.0, Sz), true);
 		const int32 NBeams = BaCount(static_cast<double>(C.N) * (Np + 1));
 		for (int32 I = 0; I < NBeams; ++I)
-			O.Add(TEXT("SM_HTS_Br_TrussFloorBeam"), FVector3d((I / (Np + 1)) * C.S + (I % (Np + 1)) * Pl, 0.0, Zb), FVector3d::ZeroVector, FVector3d(1.0, 2.0 * Ty, 1.0));
+			O.Add(TEXT("SM_HTS_Br_TrussFloorBeam"), FVector3d((I / (Np + 1)) * C.S + (I % (Np + 1)) * Pl, 0.0, Zb), FVector3d::ZeroVector, FVector3d(1.0, 2.0 * Ty, 1.0), true);
 		const int32 NBays = BaCount(static_cast<double>(C.N) * Np);
 		for (int32 I = 0; I < NBays; ++I)
 		{
 			const int32 K = I % Np;
-			if ((K > 0.5 && K < Np - 1.5) || bLat) O.Add(TEXT("SM_HTS_Br_TrussTopBracing"), FVector3d((I / Np) * C.S + K * Pl, 0.0, Zb + Hd), FVector3d::ZeroVector, FVector3d(Sx, 2.0 * Ty, 1.0));
+			if ((K > 0.5 && K < Np - 1.5) || bLat) O.Add(TEXT("SM_HTS_Br_TrussTopBracing"), FVector3d((I / Np) * C.S + K * Pl, 0.0, Zb + Hd), FVector3d::ZeroVector, FVector3d(Sx, 2.0 * Ty, 1.0), true);
 		}
 		const double PortalIn = bLat ? 0.0 : Pl;      // portals over the end posts: a lattice's are vertical at the span ends
 		for (int32 I = 0; I < NTwice; ++I)
-			O.Add(TEXT("SM_HTS_Br_TrussPortal"), FVector3d((I / 2) * C.S + PortalIn + (I % 2) * (C.S - 2.0 * PortalIn), 0.0, Zb + Hd), FVector3d::ZeroVector, FVector3d(1.0, 2.0 * Ty, 1.0));
+			O.Add(TEXT("SM_HTS_Br_TrussPortal"), FVector3d((I / 2) * C.S + PortalIn + (I % 2) * (C.S - 2.0 * PortalIn), 0.0, Zb + Hd), FVector3d::ZeroVector, FVector3d(1.0, 2.0 * Ty, 1.0), true);
 		BaTiles(O, TEXT("SM_HTS_Br_DeckSlab_2x2"), C.L, C.W, 1.0, true);
 		BaTiles(O, TEXT("SM_HTS_Br_DeckWear_2x2"), C.L, C.W, 1.0, true);      // the asphalt wearing coat (e4e37fb5b), as on the RCC decks
 		BaEdges(O, TEXT("SM_HTS_Br_SteelRailing_L2"), C.L, C.W / 2.0);
@@ -409,9 +409,10 @@ namespace
 		BaAbutments(O, C, TEXT("SM_HTS_Br_AbutShelf_W2"), TEXT("SM_HTS_Br_AbutBallast_W2_1m"), TEXT("SM_HTS_Br_AbutStem_W2_1m"), TEXT("SM_HTS_Br_WingCol_0p5_1m"), TEXT("SM_HTS_Br_WingCap_0p5"), Seat, -C.H, 2.0 * Ty + 1.0);
 		for (int32 J = 0; J + 1 < C.N; ++J)
 		{
-			O.Add(TEXT("SM_HTS_Br_PierCap_L9"), FVector3d((J + 1) * C.S, 0.0, Seat), FVector3d::ZeroVector, FVector3d(1.0, (2.0 * Ty + 1.0) / 9.0, 1.0));
-			BaStack(O, TEXT("SM_HTS_Br_PierWall_L8_1m"), J, 150, FVector3d((J + 1) * C.S, 0.0, Seat - CapD), Seat - CapD + C.H - 0.3, 0.0, 1.33, 2.0 * Ty / 8.0);
-			O.Add(TEXT("SM_HTS_Br_PierBase_L8"), FVector3d((J + 1) * C.S, 0.0, -C.H + 0.3), FVector3d::ZeroVector, FVector3d(1.33, 2.0 * Ty / 8.0, 1.0));
+			const FVector3d Jt = BaDeckToWorld((J + 1) * C.S, Seat, C.Th);      // 248deb539: the bearing seat on the deck-frame seat line (as the RCC group's joint)
+			O.Add(TEXT("SM_HTS_Br_PierCap_L9"), FVector3d(Jt.X, 0.0, Jt.Z), FVector3d::ZeroVector, FVector3d(1.0, (2.0 * Ty + 1.0) / 9.0, 1.0));
+			BaStack(O, TEXT("SM_HTS_Br_PierWall_L8_1m"), J, 150, FVector3d(Jt.X, 0.0, Jt.Z - CapD), Jt.Z - CapD + C.H - 0.3, 0.0, 1.33, 2.0 * Ty / 8.0);
+			O.Add(TEXT("SM_HTS_Br_PierBase_L8"), FVector3d(Jt.X, 0.0, -C.H + 0.3), FVector3d::ZeroVector, FVector3d(1.33, 2.0 * Ty / 8.0, 1.0));
 		}
 	}
 
@@ -429,23 +430,23 @@ namespace
 		for (int32 I = 0; I < NPanels; ++I)
 		{
 			const int32 B = I / (2 * T), Rm = I % (2 * T), Side = Rm / T, Ti = Rm % T;
-			O.Add(TEXT("SM_HTS_Br_BaileyPanel"), FVector3d(B * Bl, (Yi + Ti * 0.25) * (1 - 2 * Side), Zp), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0));
+			O.Add(TEXT("SM_HTS_Br_BaileyPanel"), FVector3d(B * Bl, (Yi + Ti * 0.25) * (1 - 2 * Side), Zp), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0), true);      // 248deb539: every Bailey row on the deck frame
 		}
 		const int32 NTransoms = BaCount(2.0 * Nb + 1);
-		for (int32 I = 0; I < NTransoms; ++I) O.Add(TEXT("SM_HTS_Br_BaileyTransom"), FVector3d(I * V(TEXT("bailey.transom_pitch_m")), 0.0, -(ChessT + 0.102)), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0));
+		for (int32 I = 0; I < NTransoms; ++I) O.Add(TEXT("SM_HTS_Br_BaileyTransom"), FVector3d(I * V(TEXT("bailey.transom_pitch_m")), 0.0, -(ChessT + 0.102)), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0), true);
 		const int32 NBays = BaCount(Nb);
 		for (int32 I = 0; I < NBays; ++I)
 		{
-			O.Add(TEXT("SM_HTS_Br_BaileyStringers"), FVector3d(I * Bl, 0.0, -ChessT), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0));
-			O.Add(TEXT("SM_HTS_Br_BaileyChess"), FVector3d(I * Bl, 0.0, 0.0), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0));
+			O.Add(TEXT("SM_HTS_Br_BaileyStringers"), FVector3d(I * Bl, 0.0, -ChessT), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0), true);
+			O.Add(TEXT("SM_HTS_Br_BaileyChess"), FVector3d(I * Bl, 0.0, 0.0), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0), true);
 		}
 		const int32 NPosts = BaCount(4.0 * T);
 		for (int32 I = 0; I < NPosts; ++I)
 		{
 			const int32 E = I / (2 * T), Rm = I % (2 * T), Side = Rm / T, Ti = Rm % T;
-			O.Add(TEXT("SM_HTS_Br_BaileyEndPost"), FVector3d(E * C.L, (Yi + Ti * 0.25) * (1 - 2 * Side), Zp), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0));
+			O.Add(TEXT("SM_HTS_Br_BaileyEndPost"), FVector3d(E * C.L, (Yi + Ti * 0.25) * (1 - 2 * Side), Zp), FVector3d::ZeroVector, FVector3d(1.0, 1.0, 1.0), true);
 		}
-		for (int32 I = 0; I < 2; ++I) O.Add(TEXT("SM_HTS_Br_BaileyRamp"), FVector3d(I * C.L, 0.0, 0.0), FVector3d(0.0, 0.0, I * UE_DOUBLE_PI), FVector3d(1.0, 1.0, 1.0));
+		for (int32 I = 0; I < 2; ++I) O.Add(TEXT("SM_HTS_Br_BaileyRamp"), FVector3d(I * C.L, 0.0, 0.0), FVector3d(0.0, 0.0, I * UE_DOUBLE_PI), FVector3d(1.0, 1.0, 1.0), true);
 		BaAbutments(O, C, TEXT("SM_HTS_Br_AbutShelf_W2"), TEXT("SM_HTS_Br_AbutBallast_W2_1m"), TEXT("SM_HTS_Br_AbutStem_W2_1m"), TEXT("SM_HTS_Br_WingCol_0p5_1m"), TEXT("SM_HTS_Br_WingCap_0p5"),
 			Zp - 0.11, -C.H, 2.0 * (Yi + T * 0.25) + 0.6);
 	}

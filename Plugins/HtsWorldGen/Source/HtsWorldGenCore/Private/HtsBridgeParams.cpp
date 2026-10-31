@@ -256,7 +256,7 @@ const TArray<HtsBridgeParams::FDim>& HtsBridgeParams::Dims()
 		{ TEXT("truss.depth_min_per_span"), 0.1, TEXT("read"), TEXT("IRC:24-2010 cl.504.4(a): truss depth preferably >= 1/10 of the effective span") },
 		{ TEXT("truss.depth_max_per_spacing"), 3.0, TEXT("read"), TEXT("IRC:24-2010 cl.504.4: effective depth <= 3 x the distance between girder centres") },
 		{ TEXT("truss.spacing_min_per_span"), 1.0 / 20.0, TEXT("read"), TEXT("IRC:24-2010 cl.504.3: girder centres >= 1/20 of the span") },
-		{ TEXT("truss.depth_min_m"), 6.5, TEXT("derived"), TEXT("clearance 5.0 + portal bracing ~1.0 + floor ~0.5") },
+		{ TEXT("truss.depth_min_m"), 6.7, TEXT("derived"), TEXT("clearance 5.0 + portal bracing ~1.0 + floor ~0.5") },
 		{ TEXT("truss.panel_m"), 5.5, TEXT("mem"), TEXT("panel ~ depth, 5-8 m typical: design value, risk") },
 		{ TEXT("bailey.panel_m"), 3.048, TEXT("read"), TEXT("S14 TM 5-277 par.7: panel 10 ft pin centres") },
 		{ TEXT("bailey.panel_h_m"), 1.549, TEXT("read"), TEXT("S14 TM 5-277 par.7: 5 ft 1 in") },

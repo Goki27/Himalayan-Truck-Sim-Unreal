@@ -18,14 +18,15 @@ void BridgeAssembler(FChecks& C)
 	auto CountOf = [](const TArray<FInstance>& L, const TCHAR* Piece) { int32 Nn = 0; for (const FInstance& I : L) Nn += I.Piece == Piece ? 1 : 0; return Nn; };
 	auto Finite = [](const TArray<FInstance>& L) { for (const FInstance& I : L) if (I.Loc.ContainsNaN() || I.RotDeg.ContainsNaN() || I.Scale.ContainsNaN()) return false; return true; };
 
-	// ---- A1-A10: every example + the Kosi: load, validate, derive, assemble, match the golden list as a multiset, any order
+	// ---- A1-A10 and A1g-A2g (the graded truss and Bailey of 31 Oct): every example + the Kosi: load, validate, derive, assemble, match the golden list as a multiset, any order
 	{
 		struct FEx { const TCHAR* Name; const TCHAR* File; };
 		const FEx Examples[] = { { TEXT("kosi_357309432"), TEXT("kosi_357309432.json") }, { TEXT("test_arch_3x12"), TEXT("examples/test_arch_3x12.json") },
 			{ TEXT("test_arch_sp13_9m"), TEXT("examples/test_arch_sp13_9m.json") }, { TEXT("test_bailey_ds_30m"), TEXT("examples/test_bailey_ds_30m.json") },
 			{ TEXT("test_box_culvert_2x2"), TEXT("examples/test_box_culvert_2x2.json") }, { TEXT("test_causeway_vented_12m"), TEXT("examples/test_causeway_vented_12m.json") },
 			{ TEXT("test_jhula_80m"), TEXT("examples/test_jhula_80m.json") }, { TEXT("test_pipe_np4_2rows"), TEXT("examples/test_pipe_np4_2rows.json") },
-			{ TEXT("test_rcc_girder_3x20"), TEXT("examples/test_rcc_girder_3x20.json") }, { TEXT("test_truss_45p7"), TEXT("examples/test_truss_45p7.json") } };
+			{ TEXT("test_rcc_girder_3x20"), TEXT("examples/test_rcc_girder_3x20.json") }, { TEXT("test_truss_45p7"), TEXT("examples/test_truss_45p7.json") },
+			{ TEXT("test_bailey_ds_30m_gp5"), TEXT("examples/test_bailey_ds_30m_gp5.json") }, { TEXT("test_truss_2x45p7_gm5"), TEXT("examples/test_truss_2x45p7_gm5.json") } };      // A1g / A2g: bridge-builder's graded truss and Bailey (248deb539, 31 Oct): every superstructure row on the deck frame, the truss piers on the deck-frame seat line, the skewed abutment line on the deck plane
 		int32 N = 1;
 		for (const FEx& Ex : Examples)
 		{
@@ -37,7 +38,8 @@ void BridgeAssembler(FChecks& C)
 			const bool bGold = LoadGolden(Data / TEXT("golden") / (FString(Ex.Name) + TEXT(".instances.json")), Gold, GoldErr);
 			const int32 Left = (bAsm && bGold) ? MatchGolden(Got, Gold, 0.01, 0.5, 0.01, Report) : -1;
 			const bool bOk = bAsm && bGold && Left == 0 && Got.Num() == Gold.Num();
-			C.Check(bOk, FString::Printf(TEXT("A%d %s: %d unmatched of %d golden, %d made%s%s%s%s"), N, Ex.Name, Left, Gold.Num(), Got.Num(),
+			const FString Label = N <= 10 ? FString::Printf(TEXT("A%d"), N) : FString::Printf(TEXT("A%dg"), N - 10);
+			C.Check(bOk, FString::Printf(TEXT("%s %s: %d unmatched of %d golden, %d made%s%s%s%s"), *Label, Ex.Name, Left, Gold.Num(), Got.Num(),
 				Why.IsEmpty() ? TEXT("") : *(TEXT(" (file: ") + Why + TEXT(")")), AsmErr.IsEmpty() ? TEXT("") : *(TEXT(" (assemble: ") + AsmErr + TEXT(")")),
 				GoldErr.IsEmpty() ? TEXT("") : *(TEXT(" (golden: ") + GoldErr + TEXT(")")), bOk ? TEXT("") : *(TEXT(" ") + Report)));
 			++N;
