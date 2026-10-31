@@ -229,9 +229,9 @@ namespace
 	struct FSeasonTarget { const TCHAR* Name; double Y; FVector3d Chroma; const TCHAR* Source; };
 	const FSeasonTarget MatSeasons[4] = {
 		{ TEXT("pre-monsoon (Apr-Jun)"), 0.09, FVector3d(0.45, 0.32, 0.23), TEXT("wm_way_to_jageshwar_temple_almora.jpg 26 May 2017, the pine-needle litter bank on wet asphalt 0.07 (design: the litter, the grass not measured)") },
-		{ TEXT("monsoon (Jul-Sep)"), 0.06, FVector3d(0.30, 0.43, 0.27), TEXT("wm_beautiful_danger_zone.jpg 9 Jul 2016, the green slope's ground cover on the sign's white 0.8 (overcast: b may read high by ~0.02)") },
-		{ TEXT("post-monsoon (Oct-Nov)"), 0.085, FVector3d(0.34, 0.41, 0.25), TEXT("14 October = 0.77 x the monsoon ground + 0.23 x the November ground (wm_bageshwar_kanda_road_01.jpg 24 Nov 2019, verge + bank on asphalt 0.12), a labelled design value") },
-		{ TEXT("winter (Dec-Mar)"), 0.14, FVector3d(0.40, 0.34, 0.26), TEXT("wm_ranikhet_1.jpg 3 Jan 2010, the sunlit straw verge and mound (chromaticity; the road clipped, so Y 0.14 = design between the November bank 0.10 and verge 0.22)") },
+		{ TEXT("monsoon (Jul-Sep)"), 0.07, FVector3d(0.358, 0.473, 0.169), TEXT("USGS splib05a Lawn_Grass GDS91 (Green) integrated to Rec.709 under D65 (Y 0.0725, r .358 g .473 b .169); the monsoon slope photograph (wm_beautiful_danger_zone.jpg, 9 Jul 2016) gave Y 0.06 on the sign's white and b .27 under overcast light, so the lab chromaticity is used") },
+		{ TEXT("post-monsoon (Oct-Nov)"), 0.094, FVector3d(0.41, 0.41, 0.17), TEXT("14 October = 0.77 x USGS Lawn_Grass GDS91 (green) + 0.23 x Golden_Dry_Grass GDS480 (Rec.709 under D65), the date weight a labelled design value; the November verge photograph (wm_bageshwar_kanda_road_01.jpg) measured r .48 g .34 b .18 = the golden dry grass, Y 0.22 on asphalt 0.12") },
+		{ TEXT("winter (Dec-Mar)"), 0.17, FVector3d(0.482, 0.341, 0.177), TEXT("USGS splib05a Golden_Dry_Grass GDS480 (Y 0.167, r .482 g .341 b .177); wm_ranikhet_1.jpg (3 Jan 2010) straw verge r .41 g .33 b .26 under a warm low sun, the road clipped: the lab value is used") },
 	};
 	constexpr double MatRockMinY = 0.10, MatRockMaxY = 0.30;    // head 31 Oct (rock 0.1-0.3; granite 0.20-0.25, Engineering ToolBox via sky's report): kept when inside, pulled to 0.20 when outside
 

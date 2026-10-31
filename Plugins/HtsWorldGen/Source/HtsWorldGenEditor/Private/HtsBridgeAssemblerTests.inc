@@ -101,8 +101,8 @@ void BridgeAssembler(FChecks& C)
 		TArray<FInstance> ArchOut;
 		FString ArchErr;
 		const bool bArch = bBase && Assemble(BigArch, Derive(BigArch), ArchOut, ArchErr);
-		C.Check(bArch && ArchOut.Num() == 22329 && CountOf(ArchOut, TEXT("SM_HTS_Br_Voussoir_D0p9_W2")) == 4000 && CountOf(ArchOut, TEXT("SM_HTS_Br_ArchPier_1m")) == 295 && Finite(ArchOut),
-			FString::Printf(TEXT("A16 60 x 12 m arch: 22329 instances, the voussoir row capped at the GN's 4000 points, 295 pier modules (%d made, %s)"), ArchOut.Num(), *ArchErr));
+		C.Check(bArch && ArchOut.Num() == 24065 && CountOf(ArchOut, TEXT("SM_HTS_Br_Voussoir_D0p9_W2")) == 4000 && CountOf(ArchOut, TEXT("SM_HTS_Br_ArchPier_1m")) == 295 && CountOf(ArchOut, TEXT("SM_HTS_Br_DeckWear_2x2")) == 1736 && Finite(ArchOut),
+			FString::Printf(TEXT("A16 60 x 12 m arch: 24065 instances (the mirror with the asphalt tiles of be456a062), the voussoir row capped at the GN's 4000 points, 295 pier modules, 1736 tiles (%d made, %s)"), ArchOut.Num(), *ArchErr));
 	}
 
 	// ---- A17-A21: break tests

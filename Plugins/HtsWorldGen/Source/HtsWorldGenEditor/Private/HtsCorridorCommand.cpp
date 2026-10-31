@@ -387,6 +387,25 @@ namespace
 		return 0;
 	}
 
+	/** -Task=CorridorGroundUse -Terrain=<terrain.json> -Map=<map> [-Material=<instance>] : G7, the ground-use texture and the instance's GroundTex / DataOffsetM / DataSizeM as the level step sets them,
+	 *  without re-creating the level (look16: a material run after the level wiped them; G5c keeps a real texture, this puts it back). */
+	int32 CorridorGroundUseMain(const FString& Params)
+	{
+		FString Terrain, Map, Material = FPackageName::DoesPackageExist(HtsCorridorMaterial::InstancePath) ? FString(HtsCorridorMaterial::InstancePath) : FString(HtsCorridorMaterial::ParentPath);
+		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorGroundUse -Terrain=<terrain.json> -Map=%s<Name> [-Material=<path>]"), HtsCorridorLevel::MapFolder);
+			return 1;
+		}
+		FParse::Value(*Params, TEXT("Material="), Material);
+		if (!Material.IsEmpty() && !Material.Contains(TEXT("."))) Material += TEXT(".") + FPackageName::GetShortName(Material);
+		HtsCorridorLevel::FPlan P; FString Err, Info;
+		if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Terrain), Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor ground use: %s"), *Err); return 3; }
+		if (!HtsCorridorLevel::SetGroundUse(P, Material, Info, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor ground use: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor ground use: %s"), *Info);
+		return 0;
+	}
+	FHtsCommandRegistrar GCorridorGroundUse(TEXT("CorridorGroundUse"), &CorridorGroundUseMain);
 	FHtsCommandRegistrar GCorridorMaterial(TEXT("CorridorMaterial"), &CorridorMaterialMain);
 
 	/** The edit-layer merge of a corridor map (HtsCorridorLevel::MergeLayers): needs rendering, so it runs in the editor. Returns 0 on PASS. */

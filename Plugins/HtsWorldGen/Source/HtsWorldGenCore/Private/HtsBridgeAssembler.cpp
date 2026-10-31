@@ -339,6 +339,12 @@ namespace
 		// piers between the spans: cutwater piers from the springing down to the bed, scaled to the pier thickness and a tenth of the width
 		for (int32 J = 0; J + 1 < C.N; ++J)
 			BaStack(O, TEXT("SM_HTS_Br_ArchPier_1m"), J, 60, FVector3d(Ab + (J + 1) * S + J * Pt + Pt / 2.0, 0.0, Zsp), Zsp - Bed, 0.0, Pt / 2.0, C.W / 10.0);
+		// the walk surface (bridge-builder, 31 Oct 2026, be456a062): asphalt tiles 2 x 2 m over the whole deck at z = 0, nx along the length, Ny across as the masonry rows; without them a
+		// wheel met the voussoirs 2-3.7 m down (the road mesh was meant to cross, and bridge ways carry none since R6)
+		const int32 Nx = FitCount(C.L, 2.0);
+		const double Sx = C.L / (Nx * 2.0);
+		for (int32 J = 0; J < Nx * Ny; ++J)
+			O.Add(TEXT("SM_HTS_Br_DeckWear_2x2"), FVector3d((J % Nx) * 2.0 * Sx, -C.W / 2.0 + (J / Nx + 0.5) * 2.0 * Sy, 0.0), FVector3d::ZeroVector, FVector3d(Sx, Sy, 1.0));
 		BaEdges(O, TEXT("SM_HTS_Br_MasonryParapet_L2"), C.L, C.W / 2.0);
 		const double Spl = FMath::DegreesToRadians(V(TEXT("rcc.wing_splay_deg")));
 		TArray<FBaRoot> Roots;

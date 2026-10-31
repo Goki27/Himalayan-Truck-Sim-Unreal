@@ -81,6 +81,9 @@ namespace HtsCorridorLevel
 	 *  in RoadAssetFolder (complex collision used as simple) and actors in the outliner folder Roads_Corridor, placed in the level's metres; an asset folder that is not empty is refused
 	 *  before anything is made. bReplace: an existing map of that name (and its actor folders and road assets) is deleted first. OutReport is one JSON text. */
 	bool CreateLevel(const FPlan& P, const FString& MaterialPath, const FString& RoadsDir, bool bReplace, FString& OutReport, FString& OutError);
+	/** G7 (31 Oct 2026): the ground-use texture T_<map>_GroundUse from the build's ground_use files and the material instance's GroundTex / DataOffsetM / DataSizeM, as CreateLevel sets them, on their
+	 *  own: a material run after the level had wiped the instance (look16) is repaired without re-creating the level. OutInfo = the level step's ground-use line. */
+	bool SetGroundUse(const FPlan& P, const FString& MaterialPath, FString& OutInfo, FString& OutError);
 
 	/** Opens the saved map again (no other map is touched), loads its streaming proxies and the player start, and checks: one landscape, every component, the collision heights at
 	 *  25 other vertices against the .r16 (one height step), the player start where the plan puts it. With RoadsDir: one road actor per cell, and line traces onto road surface

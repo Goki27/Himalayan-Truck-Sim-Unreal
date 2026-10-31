@@ -405,6 +405,13 @@ FVector HtsCorridorLevel::StartWorldCm(const FPlan& P, const TArray<uint16>& Hei
 		}
 		return false;
 	}
+bool HtsCorridorLevel::SetGroundUse(const FPlan& P, const FString& MaterialPath, FString& OutInfo, FString& OutError)
+{
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *MaterialPath);
+	if (!Material) { OutError = FString::Printf(TEXT("ground use: the material %s does not load"), *MaterialPath); return false; }
+	return LevGroundUseTexture(P, Material, OutInfo, OutError);
+}
+
 bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, const FString& RoadsDir, bool bReplace, FString& OutReport, FString& OutError)
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -743,9 +750,13 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		if (bIsm) ++IsmActors;
 		if (!It->GetFolderPath().ToString().StartsWith(TEXT("Bridges_Corridor"))) continue;
 		++BridgeActors;
-		for (UActorComponent* Cmp : It->GetComponents()) if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(Cmp))
+		for (UActorComponent* Cmp : It->GetComponents()) if (UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(Cmp))
 		{
 			BridgeInstances += I->GetInstanceCount();
+			// G8 (bridge-builder, 31 Oct): the kit meshes carry UCX hulls, but the engine cooks a mesh's collision asynchronously and a commandlet never ticks, so a trace right after the load
+			// meets nothing; the physics meshes are created and the component's physics state recreated first, as the road cells get above
+			if (UStaticMesh* PM = I->GetStaticMesh()) if (UBodySetup* PB = PM->GetBodySetup()) PB->CreatePhysicsMeshes();
+			I->RecreatePhysicsState();
 			// the kit meshes a trace can meet: a body setup with simple collision, or complex-as-simple (look15: every deck trace fell through the pieces to the landscape)
 			if (const UStaticMesh* KM = I->GetStaticMesh()) if (!KitSeen.Contains(KM))
 			{
@@ -761,7 +772,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		TArray<FBridgePlacement> Br; FString Be;
 		if (!RoadsDir.IsEmpty() && FPaths::FileExists(RoadsDir / TEXT("bridge_instances.json")) && ReadBridgeInstances(RoadsDir / TEXT("bridge_instances.json"), Br, Be))
 		{
-			FCollisionQueryParams Qb(SCENE_QUERY_STAT(HtsBridgeCheck), true);
+			FCollisionQueryParams Qb(SCENE_QUERY_STAT(HtsBridgeCheck), false);      // simple traces, as the truck's wheel / ground / contact queries (HtsTruckPawn.cpp): a complex one drops between the Bailey chess planks
 			for (const FBridgePlacement& B : Br)
 			{
 				if (!B.bBuilt) continue;
