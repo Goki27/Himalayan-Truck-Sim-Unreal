@@ -830,7 +830,16 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 			FCollisionQueryParams Qb(SCENE_QUERY_STAT(HtsBridgeCheck), false);      // simple traces, as the truck's wheel / ground / contact queries (HtsTruckPawn.cpp): a complex one drops between the Bailey chess planks
 				// G9b / G11: the shape around a probe that met the wrong thing: a 5 x 5 grid of traces, 2 m pitch, along (rows) and across (columns) the deck; each cell = the first hit's offset
 			// from the probe's height in cm (r road cell, k kit piece, o other, - nothing): a flat plateau = a pad at a junction's mean height, a wedge = a strip end cap or a miter
-			auto Grid = [World, &Qb](int64 WayId, const FVector& At, const FVector& Dir)
+			// G13b: the material under a hit (a road cell holds the road surface and the furniture in one mesh: M_HTS_Furn_* = a parapet, a W-beam, a stone; MI_HTS_Road_* = the surface)
+			auto HitMat = [](const FHitResult& H) -> FString
+			{
+				const UPrimitiveComponent* Pc = H.GetComponent();
+				if (!Pc) return FString(TEXT("?"));
+				int32 Sec = 0; const UMaterialInterface* Mi = Pc->GetMaterialFromCollisionFaceIndex(H.FaceIndex, Sec);
+				if (!Mi && Pc->GetNumMaterials() > 0) Mi = Pc->GetMaterial(0);
+				return Mi ? Mi->GetName() : FString(TEXT("none"));
+			};
+			auto Grid = [World, &Qb, &HitMat](int64 WayId, const FVector& At, const FVector& Dir)
 			{
 				const FVector Across(-Dir.Y, Dir.X, 0.0);
 				for (int32 Ia = -2; Ia <= 2; ++Ia)
@@ -842,7 +851,8 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 						FHitResult Hg;
 						if (!World->LineTraceSingleByChannel(Hg, G + FVector(0, 0, 300.0), G - FVector(0, 0, 1000.0), ECC_Visibility, Qb)) { Row += TEXT("    -   "); continue; }
 						const AActor* Ag = Hg.GetActor(); const FString Fg = Ag ? Ag->GetFolderPath().ToString() : FString();
-						Row += FString::Printf(TEXT(" %c%+5.0f "), Fg.StartsWith(TEXT("Roads_Corridor")) ? TEXT('r') : (Fg.StartsWith(TEXT("Bridges_Corridor")) ? TEXT('k') : TEXT('o')), Hg.ImpactPoint.Z - At.Z);
+						const FString Mg = Fg.StartsWith(TEXT("Roads_Corridor")) ? HitMat(Hg) : FString();
+						Row += FString::Printf(TEXT(" %c%+5.0f "), Fg.StartsWith(TEXT("Roads_Corridor")) ? (Mg.Contains(TEXT("Furn")) ? TEXT('p') : TEXT('r')) : (Fg.StartsWith(TEXT("Bridges_Corridor")) ? TEXT('k') : TEXT('o')), Hg.ImpactPoint.Z - At.Z);
 					}
 					UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: grid along %+d m: %s"), WayId, Ia * 2, *Row);
 				}
@@ -886,7 +896,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 						if (FMath::Abs(DzCm) <= 30.0) { if (bKit) ++DeckKitOk; else ++DeckRoad; }
 						else if (++DeckKitOff <= 6)
 						{
-							UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: %s %s is %.0f cm from the road profile at %.0f %% of the %.0f m deck (limit 30)"), B.Way, bKit ? TEXT("the deck piece") : TEXT("the road cell"), *A->GetActorNameOrLabel(), DzCm, F * 100.0, LenCm / 100.0);
+							UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: %s %s (%s) is %.0f cm from the road profile at %.0f %% of the %.0f m deck (limit 30; p = furniture in the grid)"), B.Way, bKit ? TEXT("the deck piece") : TEXT("the road cell"), *A->GetActorNameOrLabel(), *HitMat(Hit), DzCm, F * 100.0, LenCm / 100.0);
 							Grid(B.Way, At, Dir);
 						}
 					}
