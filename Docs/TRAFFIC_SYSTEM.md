@@ -587,3 +587,28 @@ Same idea as the issue register of the road plugin: every row is a rule AND an a
 | C38 | Indian context: events (tolls, police checks, diversions, accidents), speed breakers, honk-to-pass, high-beam flash, amber signals at night (Indian Truck Simulator plans; Truck Masters India reviews; Bus Simulator Indonesia criticised for no rules). indiantrucksimulator.com, apps.apple.com/in/app/id6475969303 | Roles and places in the graph: speed breakers (OSM traffic calming), toll plazas, checkpoints, gates, diversions; the language of horn, flash and indicator documented | Phase 5 gate |
 | C39 | Left-hand data bugs in others: wrong lane layout confusing drivers, a driver seated on the wrong side, indicators pointing the wrong way (Fernbus England, 2026). store.steampowered.com/feeds/news/app/427100 | Drive side is a graph header value; seat and indicator sides come from the vehicle type and the side; every suite also runs mirrored | Mirrored runs of every suite; a render check of seat and indicator side per vehicle type |
 | C40 | Overtaking logic: drivers overtake on bends and near oncoming traffic, speed up when passed, will not pass slow trucks. ETS2 / ATS 12+. steamcommunity.com/app/227300/discussions/0/4149455258721296856 (16 Jul 2020), blog.scssoft.com/2014/10/public-beta-of-euro-truck-simulator-2.html | Sight-limited overtaking with abort (section 8); never on bends, crests, bridges, tunnels or at junctions (Reg 14); the vehicle being passed never speeds up and keeps its line; slow loaded trucks give side on a horn when there is room | Overtake suite: no start with an oncoming vehicle inside the needed sight; every abort ends without contact; passed vehicles hold speed |
+
+## Handover, 31 Oct 2026 18:1x (traffic-narrow)
+**Done, committed on main, not pushed:**
+
+| Commit | What |
+|---|---|
+| 0f57665e0 | Step-cost fix: the step is about 1.4 ms on the real map again |
+| 088496524 | The corridor reads road's graph_v2 (HtsGraphV2). Data in Data/Map/AlmoraRanikhet: level21 graph_v2, terrain and hairpins, untracked like road_graph.json |
+| aad243c60 | Deadlock breaker: 74 of 76 corridor hairpin meetings get through, 0 contacts. Reg 21(1) verified in India Code |
+| ec1946327 | Test: the entry rule holds against the player on the hairpin-0 road |
+| bdaa4f175 | Level21 counts pinned; debug tests added |
+| a83164a45 | "Hts.Traffic.Pause 1" pauses and 0 resumes (the argument read backwards); automation test added; sky told |
+| 378713c64 | Hts.Traffic.Dump [radius m]: per-vehicle road, s, d, state, beyond the edge, drawn against the brain pose |
+
+Suites: 559/559 headless, under ASan too. Corridor step 1.07-1.8 ms at 316 vehicles.
+
+**Next:**
+1. Read the Hts.Traffic.Dump lines from road's next tour, once a main binary includes 378713c64. Open spots: the t22 m1_horn motorbike on the slope and the t22 Almora end SUV beside the residential lane. Spots 22 and 24 are closed: not traffic bugs.
+2. Task #25 (P2, due Mon 2 Nov 18:00): reversing through a junction onto a side road. That is what the forced hairpin-0 scene needs. Not started.
+
+**Tools:**
+- Runner: HtsDevTraffic/Plugins/HtsTraffic/Tests/run_tests.bat.
+- Private editor tests: claude_temp/traffic_p3/autotest_private.sh, no lock needed.
+- Build: claude_temp/traffic_p3/ubt/build_pause.bat. Never `start` a .bat directly: that opens cmd /K, which held the editor lock from 17:20 to 17:37.
+- Commits: claude_temp/traffic_p3/commit_private.sh, which captures the parent once and refuses foreign paths.

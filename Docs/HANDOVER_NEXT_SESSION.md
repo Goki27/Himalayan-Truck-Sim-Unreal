@@ -85,7 +85,7 @@
   - road body in the terrain d7c234e28 (R1);
   - water code 869954d5c (complete, PAUSED until roads pass);
   - wet ground 36995d5f1.
-- **Traffic:** wiring fbdb3e43e, P1 62f0022ef, scenarios 29da5d28a, HUD hint c05a5740f.
+- **Traffic:** wiring fbdb3e43e, P1 62f0022ef, scenarios 29da5d28a, HUD hint c05a5740f. 31 Oct: step cost 0f57665e0, corridor graph_v2 088496524, deadlock breaker aad243c60 (74/76, 0 contacts), player entry test ec1946327, level21 bdaa4f175, Pause fix a83164a45, Hts.Traffic.Dump 378713c64. Next: read the dump lines from road's next tour (m1 motorbike, Almora end SUV), then #25 (reverse through a junction, due Mon 2 Nov 18:00). Details: Docs/TRAFFIC_SYSTEM.md, handover section.
 - **Steering lag fixed** 9c2315086.
 - **Graphics:** Epic is the default 9901bd862 (the producer's own saved settings are still High: he must pick Epic once).
 - **Per-map altitude scale** 9e6af54fe.
