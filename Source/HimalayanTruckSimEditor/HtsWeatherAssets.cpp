@@ -156,13 +156,15 @@ float n = 0.65 * n1 + 0.35 * n2;
 
 float3 base = BaseColor.rgb;
 float rough = Roughness.x;
+// natural ground (Ground 1: the landscape) keeps its macro-roughness under the film and holds no puddles (HtsEnv::GroundWetRoughnessFloor)
+float g = saturate(Ground.x);
 
 // wet film
 base *= lerp(1.0, 0.62, saturate(W));
-rough = lerp(rough, min(rough, 0.25), saturate(W));
+rough = lerp(rough, min(rough, lerp(0.25, 0.6, g)), saturate(W));
 // puddles: where the noise is low and the ground lies flat
 float flatness = smoothstep(0.90, 0.985, N.z);
-float pm = saturate((P * 1.15 - n) * 6.0) * flatness;
+float pm = saturate((P * 1.15 - n) * 6.0) * flatness * (1.0 - g);
 base *= lerp(1.0, 0.45, pm);
 rough = lerp(rough, 0.03, pm);
 // black ice: smooth and cold
@@ -327,6 +329,8 @@ return base;
 		BaseIn->PreviewValue = FVector4f(0.2f, 0.2f, 0.2f, 1.f);
 		UMaterialExpressionFunctionInput* RoughIn = In(TEXT("Roughness"), FunctionInput_Scalar, 140, 1);
 		RoughIn->PreviewValue = FVector4f(0.7f, 0.f, 0.f, 1.f);
+		UMaterialExpressionFunctionInput* GroundIn = In(TEXT("Ground"), FunctionInput_Scalar, 200, 2);   // 0 a road (the default: unconnected), 1 natural ground (31 Oct)
+		GroundIn->PreviewValue = FVector4f(0.f, 0.f, 0.f, 1.f);
 		UMaterialExpressionWorldPosition* WP = MakeIn<UMaterialExpressionWorldPosition>(F, -1400, 280);
 		WP->WorldPositionShaderOffset = WPT_Default;   // absolute world position
 		UMaterialExpressionVertexNormalWS* Normal = MakeIn<UMaterialExpressionVertexNormalWS>(F, -1400, 400);
@@ -342,7 +346,8 @@ return base;
 			Code->RebuildOutputs();   // the node must know its additional output before anything connects to it
 		}
 		Code->Code = SurfaceCode;
-		SetCustomInputs(Code, { TEXT("BaseColor"), TEXT("Roughness"), TEXT("WP"), TEXT("N"), TEXT("AltScale"), TEXT("WetLow"), TEXT("WetHigh"), TEXT("PuddleLow"), TEXT("PuddleHigh"), TEXT("SnowLow"), TEXT("SnowHigh"), TEXT("IceLow"), TEXT("IceHigh") });
+		SetCustomInputs(Code, { TEXT("BaseColor"), TEXT("Roughness"), TEXT("WP"), TEXT("N"), TEXT("AltScale"), TEXT("WetLow"), TEXT("WetHigh"), TEXT("PuddleLow"), TEXT("PuddleHigh"), TEXT("SnowLow"), TEXT("SnowHigh"), TEXT("IceLow"), TEXT("IceHigh"), TEXT("Ground") });
+		Code->Inputs[13].Input.Connect(0, GroundIn);
 		Code->Inputs[0].Input.Connect(0, BaseIn);
 		Code->Inputs[1].Input.Connect(0, RoughIn);
 		Code->Inputs[2].Input.Connect(0, WP);
@@ -501,14 +506,54 @@ bool UHtsWeatherAssets::IsWeatherSurfaceHooked(const UMaterial* M)
 	return false;
 }
 
-FString UHtsWeatherAssets::HookWeatherSurface(UMaterial* M, bool bSave, bool bVerify)
+namespace
+{
+	/** Natural ground (31 Oct): a constant 1 into the weather call's Ground input, when that input exists (the function rebuilt with it) and is still open. */
+	bool HtsWxFeedGround(UMaterial* M, UMaterialExpressionMaterialFunctionCall* Call)
+	{
+		if (!M || !Call) return false;
+		for (const FFunctionExpressionInput& In : Call->FunctionInputs)
+			if (In.ExpressionInput && In.ExpressionInput->InputName == TEXT("Ground"))
+			{
+				if (In.Input.Expression) return false;   // already fed
+				UMaterialExpressionConstant* One = Cast<UMaterialExpressionConstant>(UMaterialEditingLibrary::CreateMaterialExpression(M, UMaterialExpressionConstant::StaticClass(), Call->MaterialExpressionEditorX - 200, Call->MaterialExpressionEditorY + 260));
+				if (!One) return false;
+				One->R = 1.f;
+				return UMaterialEditingLibrary::ConnectMaterialExpressions(One, FString(), Call, TEXT("Ground"));
+			}
+		return false;
+	}
+	UMaterialExpressionMaterialFunctionCall* HtsWxWeatherCallOf(UMaterial* M)
+	{
+		for (const TObjectPtr<UMaterialExpression>& E : M->GetExpressions())
+			if (UMaterialExpressionMaterialFunctionCall* C = Cast<UMaterialExpressionMaterialFunctionCall>(E.Get()))
+				if (C->MaterialFunction && C->MaterialFunction->GetName() == TEXT("MF_HTS_WeatherSurface")) return C;
+		return nullptr;
+	}
+	void HtsWxRecompile(UMaterial* M)
+	{
+		if (M->GetOutermost() == GetTransientPackage()) { M->PreEditChange(nullptr); M->PostEditChange(); }   // a material that is not an asset has no editor to refresh (RecompileMaterial looks for one and crashes on it)
+		else UMaterialEditingLibrary::RecompileMaterial(M);
+	}
+}
+
+FString UHtsWeatherAssets::HookWeatherSurface(UMaterial* M, bool bSave, bool bVerify, bool bGround)
 {
 	if (!M) return TEXT("not hooked: no material");
 	const FString Name = M->GetName();
 	if (IsWeatherSurfaceHooked(M))
 	{
 		if (!IsWeatherSurfaceConnected(M)) return Name + TEXT(": BROKEN hook: the function call's colour or roughness input is not connected (the function was rebuilt under it with other ids?): restore the unhooked material (git checkout of its uasset from before the hook) and hook it again");
-		return Name + TEXT(": already hooked, left alone");
+		if (!bGround || !HtsWxFeedGround(M, HtsWxWeatherCallOf(M))) return Name + TEXT(": already hooked, left alone");
+		HtsWxRecompile(M);
+		FString Report = Name + TEXT(": already hooked; Ground fed (natural ground: no puddles)\n");
+		if (bVerify)
+		{
+			if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
+			ReportErrors(M, Report);
+		}
+		if (bSave && M->GetOutermost() != GetTransientPackage()) Report += Save(M) ? TEXT("saved\n") : TEXT("FAILED to save\n");
+		return Report;
 	}
 	UMaterialFunction* F = LoadObject<UMaterialFunction>(nullptr, TEXT("/Game/HimalayanTruckSim/Materials/Weather/MF_HTS_WeatherSurface.MF_HTS_WeatherSurface"));
 	if (!F) return Name + TEXT(": not hooked: MF_HTS_WeatherSurface does not exist yet (run hts.wx.buildassets)");
@@ -542,9 +587,9 @@ FString UHtsWeatherAssets::HookWeatherSurface(UMaterial* M, bool bSave, bool bVe
 		UMaterialEditingLibrary::ConnectMaterialProperty(Rough, RoughOut, MP_Roughness);
 		return Name + TEXT(": not hooked: a connection was refused, the material is as it was");
 	}
-	if (M->GetOutermost() == GetTransientPackage()) { M->PreEditChange(nullptr); M->PostEditChange(); }   // a material that is not an asset has no editor to refresh (RecompileMaterial looks for one and crashes on it)
-	else UMaterialEditingLibrary::RecompileMaterial(M);
-	FString Report = Name + TEXT(": hooked") + Note + TEXT("\n");
+	const bool bGroundFed = bGround && HtsWxFeedGround(M, Call);
+	HtsWxRecompile(M);
+	FString Report = Name + TEXT(": hooked") + Note + (bGroundFed ? TEXT(" (ground: Ground fed)") : TEXT("")) + TEXT("\n");
 	if (bVerify)
 	{
 		if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
@@ -556,29 +601,29 @@ FString UHtsWeatherAssets::HookWeatherSurface(UMaterial* M, bool bSave, bool bVe
 
 namespace
 {
-	FAutoConsoleCommand GHookSurface(TEXT("hts.wx.hooksurface"), TEXT("hts.wx.hooksurface <material path> [save]: put MF_HTS_WeatherSurface between the base colour / roughness of a road, ground or rock material and its outputs (wet, puddles, snow, ice); verifies the shader compile; save writes the asset"),
+	FAutoConsoleCommand GHookSurface(TEXT("hts.wx.hooksurface"), TEXT("hts.wx.hooksurface <material path> [save] [ground]: put MF_HTS_WeatherSurface between the base colour / roughness of a road, ground or rock material and its outputs (wet, puddles, snow, ice); verifies the shader compile; save writes the asset; ground = natural ground (no puddles, the ground's roughness floor), also on a material already hooked"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) {
-			if (!Args.Num()) { UE_LOG(LogHtsWeatherAssets, Warning, TEXT("hts.wx.hooksurface <material path> [save], e.g. /Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto")); return; }
-			bool bSave = false;
-			for (int32 I = 1; I < Args.Num(); ++I) bSave |= Args[I].Equals(TEXT("save"), ESearchCase::IgnoreCase);
+			if (!Args.Num()) { UE_LOG(LogHtsWeatherAssets, Warning, TEXT("hts.wx.hooksurface <material path> [save] [ground], e.g. /Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto save ground")); return; }
+			bool bSave = false, bGround = false;
+			for (int32 I = 1; I < Args.Num(); ++I) { bSave |= Args[I].Equals(TEXT("save"), ESearchCase::IgnoreCase); bGround |= Args[I].Equals(TEXT("ground"), ESearchCase::IgnoreCase); }
 			UMaterial* M = LoadObject<UMaterial>(nullptr, *Args[0]);
-			UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), M ? *UHtsWeatherAssets::HookWeatherSurface(M, bSave, true) : *FString::Printf(TEXT("%s: not hooked: no such material (a material instance takes its parent's hook)"), *Args[0]));
+			UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), M ? *UHtsWeatherAssets::HookWeatherSurface(M, bSave, true, bGround) : *FString::Printf(TEXT("%s: not hooked: no such material (a material instance takes its parent's hook)"), *Args[0]));
 		}));
 }
 
-FString UHtsWeatherAssets::HookWeatherSurfaceByPath(const FString& MaterialPath, bool bSave)
+FString UHtsWeatherAssets::HookWeatherSurfaceByPath(const FString& MaterialPath, bool bSave, bool bGround)
 {
 	UMaterial* M = MaterialPath.IsEmpty() ? nullptr : LoadObject<UMaterial>(nullptr, *MaterialPath);
 	if (!M) return FString::Printf(TEXT("%s: not hooked: no such material (a material instance takes its parent's hook)"), *MaterialPath);
-	return HookWeatherSurface(M, bSave, true);
+	return HookWeatherSurface(M, bSave, true, bGround);
 }
 
 FString UHtsWeatherAssets::HookRoadAndGround(bool bSave)
 {
 	// the road material is the parent of every MI_HTS_Road_* instance; the landscape material is the ground. Rocks, trees and houses have their own materials and are not touched.
-	static const TCHAR* const Paths[] = { TEXT("/Game/HimalayanTruckSim/Roads/Materials/M_HTS_Road"), TEXT("/Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto") };
-	FString Report;
-	for (const TCHAR* P : Paths) Report += HookWeatherSurfaceByPath(P, bSave) + TEXT("\n");
+	// the landscape is natural ground (31 Oct: Ground fed, no puddles, the ground's roughness floor)
+	FString Report = HookWeatherSurfaceByPath(TEXT("/Game/HimalayanTruckSim/Roads/Materials/M_HTS_Road"), bSave) + TEXT("\n");
+	Report += HookWeatherSurfaceByPath(TEXT("/Game/HimalayanTruckSim/Materials/Landscape/M_HTS_LandscapeAuto"), bSave, true) + TEXT("\n");
 	UE_LOG(LogHtsWeatherAssets, Log, TEXT("%s"), *Report);
 	return Report;
 }

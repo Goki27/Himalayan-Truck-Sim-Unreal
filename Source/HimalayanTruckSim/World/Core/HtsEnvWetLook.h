@@ -18,6 +18,11 @@ namespace HtsEnv
 	constexpr double WetRoughnessFloor = 0.25;    // E: GGX roughness a damp film gives a rough road
 	constexpr double PuddleRoughness = 0.03;      // E: still water
 	constexpr double PuddleAlbedoScale = 0.45;    // D: a puddle is a dark mirror, on top of the wet film
+	// D (31 Oct): natural ground (the landscape: grass canopy, soil clods) keeps its macro-roughness under a film: a faint sheen, never a mirror; and it
+	// holds no puddles (standing water on grass and soil lies under the canopy; the road's ruts have it). The darkening stays: wetted particulate surfaces
+	// are darker through more forward scattering in the wet layer (Twomey, Bohren and Mergenthaler, "Reflectance and albedo differences between wet and dry
+	// surfaces", Applied Optics 25(3) 431-437, 1986 [S2: citation checked, finding from later papers]). The 0.6 itself is a design value (risk).
+	constexpr double GroundWetRoughnessFloor = 0.6;
 
 	struct WetLook
 	{
@@ -31,13 +36,15 @@ namespace HtsEnv
 	}
 
 	/** Wetness 0 .. 1 (the film of the weather core), PuddleMask 0 .. 1 (where the pixel lies in a puddle: noise and flatness, per pixel), DryRoughness the surface's own roughness. Out of range and NaN are cut to 0 .. 1; a NaN roughness is a rough road. */
-	inline WetLook WetFilmLook(double Wetness, double PuddleMask, double DryRoughness)
+	inline WetLook WetFilmLook(double Wetness, double PuddleMask, double DryRoughness, double Ground = 0.0)
 	{
-		const double W = WetLookDetail::Unit(Wetness), P = WetLookDetail::Unit(PuddleMask);
+		// Ground 0 .. 1: 0 a road (the default), 1 natural ground (GroundWetRoughnessFloor, no puddles); not a number counts as road
+		const double G = WetLookDetail::Unit(Ground);
+		const double W = WetLookDetail::Unit(Wetness), P = WetLookDetail::Unit(PuddleMask) * (1.0 - G);
 		const double Dry = std::isfinite(DryRoughness) ? std::min(1.0, std::max(0.0, DryRoughness)) : 0.85;
 		WetLook L;
 		L.AlbedoScale = 1.0 - WetAlbedoDrop * W;
-		L.Roughness = Dry + (std::min(Dry, WetRoughnessFloor) - Dry) * W;
+		L.Roughness = Dry + (std::min(Dry, WetRoughnessFloor + (GroundWetRoughnessFloor - WetRoughnessFloor) * G) - Dry) * W;
 		L.AlbedoScale *= 1.0 + (PuddleAlbedoScale - 1.0) * P;
 		L.Roughness += (PuddleRoughness - L.Roughness) * P;   // the shader lerps toward it
 		return L;

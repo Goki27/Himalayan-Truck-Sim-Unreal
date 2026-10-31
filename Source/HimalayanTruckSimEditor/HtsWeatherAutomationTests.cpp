@@ -22,6 +22,7 @@
 #include "Factories/MaterialFactoryNew.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
@@ -497,6 +498,25 @@ bool FHtsWeatherHookSurface::RunTest(const FString& Parameters)
 	TestTrue(*(TEXT("the weather test material is already hooked: ") + R), R.Contains(TEXT("already")));
 	R = UHtsWeatherAssets::HookRoadAndGround(false);   // the real project materials are not in the private test project: no crash, one line each
 	TestTrue(*(TEXT("road and ground report names both materials: ") + R), R.Contains(TEXT("M_HTS_Road")) && R.Contains(TEXT("M_HTS_LandscapeAuto")));
+
+	// 6. natural ground (31 Oct, visual review image 9): the call's Ground input gets a constant 1 (no puddles, the ground's roughness floor), on a new hook
+	// and on a material that is already hooked; a road hook leaves Ground open (the function's default 0)
+	auto GroundOf = [](UMaterialExpressionMaterialFunctionCall* C) -> const UMaterialExpressionConstant* {
+		if (!C) return nullptr;
+		for (const FFunctionExpressionInput& In : C->FunctionInputs)
+			if (In.ExpressionInput && In.ExpressionInput->InputName == TEXT("Ground")) return Cast<UMaterialExpressionConstant>(In.Input.Expression);
+		return nullptr; };
+	TestNull(TEXT("a road hook leaves Ground open"), GroundOf(CallOf(A, MP_BaseColor)));
+	UMaterial* G = Make(true, true);
+	R = UHtsWeatherAssets::HookWeatherSurface(G, false, true, true);
+	const UMaterialExpressionConstant* G1 = GroundOf(CallOf(G, MP_BaseColor));
+	TestTrue(*(TEXT("a ground hook feeds Ground a constant 1: ") + R), G1 && G1->R == 1.f && R.Contains(TEXT("0 shader compile errors")));
+	const int32 Before = A->GetExpressions().Num();
+	R = UHtsWeatherAssets::HookWeatherSurface(A, false, true, true);
+	const UMaterialExpressionConstant* A1 = GroundOf(CallOf(A, MP_BaseColor));
+	TestTrue(*(TEXT("an existing hook becomes ground: ") + R), A1 && A1->R == 1.f && A->GetExpressions().Num() == Before + 1 && R.Contains(TEXT("ground")));
+	R = UHtsWeatherAssets::HookWeatherSurface(A, false, false, true);
+	TestTrue(*(TEXT("ground twice is a no-op: ") + R), R.Contains(TEXT("already")) && A->GetExpressions().Num() == Before + 1);
 	return true;
 }
 
