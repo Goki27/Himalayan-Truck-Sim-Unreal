@@ -731,13 +731,20 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (Roads.IsValid() && RoadActors != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d road actors for %d cells"), RoadActors, Roads->CellCount()); return false; }
 	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
 	// R6 step 4: the bridge actors and their kit-piece instances against the file; a trace on each built deck 5 m from its start must find the road mesh, not a kit piece
-	int32 BridgeActors = 0, BridgesInFile = 0, DeckTraces = 0, KitFirst = 0, DeckOther = 0; int64 BridgeInstances = 0;
+	int32 BridgeActors = 0, BridgesInFile = 0, DeckTraces = 0, KitFirst = 0, DeckOther = 0, BridgeByLabel = 0, IsmActors = 0; int64 BridgeInstances = 0; FString FirstBridgeFolder;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
+		// look15 (31 Oct 07:43) found 0 bridge actors by folder although the level had saved 74: the label and the component count are counted too, so the next run says where they went
+		const bool bLabel = It->GetActorNameOrLabel().StartsWith(TEXT("Bridge_"));
+		bool bIsm = false;
+		for (UActorComponent* Cmp : It->GetComponents()) if (Cast<UInstancedStaticMeshComponent>(Cmp)) { bIsm = true; break; }
+		if (bLabel) { ++BridgeByLabel; if (FirstBridgeFolder.IsEmpty()) FirstBridgeFolder = It->GetFolderPath().ToString() + TEXT(" / ") + It->GetClass()->GetName(); }
+		if (bIsm) ++IsmActors;
 		if (!It->GetFolderPath().ToString().StartsWith(TEXT("Bridges_Corridor"))) continue;
 		++BridgeActors;
 		for (UActorComponent* Cmp : It->GetComponents()) if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(Cmp)) BridgeInstances += I->GetInstanceCount();
 	}
+	if (BridgeByLabel != BridgeActors || IsmActors != BridgeActors) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: %d actors in the Bridges_Corridor folder, %d labelled Bridge_* (the first in folder '%s'), %d actors with instanced static mesh components"), BridgeActors, BridgeByLabel, *FirstBridgeFolder, IsmActors);
 	{
 		TArray<FBridgePlacement> Br; FString Be;
 		if (!RoadsDir.IsEmpty() && FPaths::FileExists(RoadsDir / TEXT("bridge_instances.json")) && ReadBridgeInstances(RoadsDir / TEXT("bridge_instances.json"), Br, Be))
@@ -751,11 +758,11 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 				const FVector At = B.OriginCm + FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0) * 500.0;
 				FHitResult Hit;
 				++DeckTraces;
-				if (!World->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 100.0), At - FVector(0, 0, 2000.0), ECC_Visibility, Qb)) { ++DeckOther; continue; }
+				if (!World->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 100.0), At - FVector(0, 0, 2000.0), ECC_Visibility, Qb)) { if (++DeckOther <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the deck trace at (%.0f, %.0f, %.0f) cm (origin %s, yaw %.1f) hit nothing"), B.Way, At.X, At.Y, At.Z, *B.OriginCm.ToString(), B.YawDeg); continue; }
 				const AActor* A = Hit.GetActor();
 				const FString Folder = A ? A->GetFolderPath().ToString() : FString();
 				if (Folder.StartsWith(TEXT("Bridges_Corridor"))) { if (++KitFirst <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the trace 5 m along the deck hit the kit piece actor %s first, not the road mesh"), B.Way, *A->GetActorNameOrLabel()); }
-				else if (!Folder.StartsWith(TEXT("Roads_Corridor"))) ++DeckOther;
+				else if (!Folder.StartsWith(TEXT("Roads_Corridor"))) { if (++DeckOther <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the deck trace at (%.0f, %.0f, %.0f) cm hit %s (%s) at z %.0f, not the road mesh"), B.Way, At.X, At.Y, At.Z, A ? *A->GetActorNameOrLabel() : TEXT("?"), A ? *A->GetClass()->GetName() : TEXT("?"), Hit.ImpactPoint.Z); }
 			}
 		}
 	}

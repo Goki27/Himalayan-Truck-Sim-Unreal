@@ -444,9 +444,20 @@ namespace
 	{
 		FString PathList;
 		// the whole comma-separated list: FParse::Value stops at the first comma by default (the Kumaon count of 31 Oct 04:29 read one path)
-		if (!FParse::Value(*Params, TEXT("Paths="), PathList, false)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=MeshBounds -Paths=/Game/a,/Game/b [-Repair] [-Inspect]")); return 1; }
+		if (!FParse::Value(*Params, TEXT("Paths="), PathList, false)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=MeshBounds -Paths=/Game/a,/Game/b [-Repair] [-NoSave] [-FreshKey] [-Inspect] [-List=<file>] [-ReportAll]")); return 1; }
 		const bool bRepair = FParse::Param(*Params, TEXT("Repair"));
 		const bool bInspect = FParse::Param(*Params, TEXT("Inspect"));      // every bad mesh's source geometry and render data in the log
+		// -List=<file>: only the meshes named in the file (one asset path or object name per line; the 126 of the Kumaon repair, 31 Oct 2026); -ReportAll: every mesh's bounds line, not only the bad ones
+		TSet<FString> Only; FString ListFile;
+		if (FParse::Value(*Params, TEXT("List="), ListFile, false))
+		{
+			TArray<FString> Lines; FFileHelper::LoadFileToStringArray(Lines, *ListFile);
+			for (FString& Ln : Lines) { Ln.TrimStartAndEndInline(); if (!Ln.IsEmpty()) { Only.Add(Ln); int32 Dot; if (Ln.FindLastChar(TEXT('/'), Dot)) Only.Add(Ln.Mid(Dot + 1)); } }
+			UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds: only the %d names of %s"), Lines.Num(), *ListFile);
+		}
+		const bool bReportAll = FParse::Param(*Params, TEXT("ReportAll"));
+		const bool bNoSave = FParse::Param(*Params, TEXT("NoSave"));          // with -Repair: build, finish, read and report, but save nothing (a probe of what a build gives with the current DDC)
+		const bool bFreshKey = FParse::Param(*Params, TEXT("FreshKey"));      // with -Repair: flip bUseFullPrecisionUVs on the source model before the build = a NEW derived-data key (perf's method, 31 Oct: the shared DDC holds poisoned results for the Kumaon cells)
 		TArray<FString> Paths; PathList.ParseIntoArray(Paths, TEXT(","), true);
 		FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		TArray<FAssetData> Assets;
@@ -454,10 +465,12 @@ namespace
 		int32 Bad = 0, Fast = 0, NotFinite = 0, Repaired = 0; TArray<UPackage*> ToSave;   // NotFinite: NaN / absurd bounds in the editor (the cook's NaN comes from the asynchronous build that the flag makes it take: head 31 Oct 07:20)
 		for (int32 i = 0; i < Assets.Num(); ++i)
 		{
+			if (Only.Num() && !Only.Contains(Assets[i].AssetName.ToString()) && !Only.Contains(Assets[i].GetObjectPathString()) && !Only.Contains(Assets[i].PackageName.ToString())) continue;
 			UStaticMesh* SM = Cast<UStaticMesh>(Assets[i].GetAsset());
 			if (!SM) { ++Bad; UE_LOG(LogHtsWorldGen, Warning, TEXT("mesh bounds: %s did not load"), *Assets[i].GetObjectPathString()); continue; }
 			const FBoxSphereBounds Bnd = SM->GetBounds();
 			const bool bFinite = !Bnd.ContainsNaN() && FMath::IsFinite(Bnd.SphereRadius) && Bnd.BoxExtent.GetAbsMax() < 1.0e7 && Bnd.SphereRadius > 0.0;
+			if (bReportAll) UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds all: %s: extent %s, radius %g, fast build %d, finite %d"), *SM->GetPathName(), *Bnd.BoxExtent.ToString(), Bnd.SphereRadius, SM->bDoFastBuild ? 1 : 0, bFinite ? 1 : 0);
 			if (SM->bDoFastBuild) ++Fast;
 			if (!bFinite) ++NotFinite;
 			if (bFinite && !SM->bDoFastBuild) continue;
@@ -491,8 +504,12 @@ namespace
 					MD ? TEXT("present") : TEXT("MISSING"), Verts, NanVerts, Denormal, Tris, Polys, SrcBox.IsValid ? *SrcBox.GetExtent().ToString() : TEXT("none"), Lods, RdVerts, RdTris, Sections, SM->IsNaniteEnabled() ? 1 : 0, SM->GetStaticMaterials().Num(), *Bnd.BoxExtent.ToString());
 			}
 			if (!bRepair) continue;
+			if (bFreshKey && SM->GetNumSourceModels() > 0) { FStaticMeshSourceModel& Src = SM->GetSourceModel(0); Src.BuildSettings.bUseFullPrecisionUVs = !Src.BuildSettings.bUseFullPrecisionUVs; }
 			FBoxSphereBounds After;
-			if (HtsBuildStaticMeshNow(SM, After)) { ++Repaired; SM->MarkPackageDirty(); ToSave.AddUnique(SM->GetOutermost()); }
+			const bool bGood = HtsBuildStaticMeshNow(SM, After);
+			if (bReportAll || bNoSave) UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds built: %s: extent %s, radius %g, finite %d%s"), *SM->GetPathName(), *After.BoxExtent.ToString(), After.SphereRadius, bGood ? 1 : 0, bNoSave ? TEXT(" (not saved)") : TEXT(""));
+			if (bGood && !bNoSave) { ++Repaired; SM->MarkPackageDirty(); ToSave.AddUnique(SM->GetOutermost()); }
+			else if (bGood) ++Repaired;
 			else UE_LOG(LogHtsWorldGen, Error, TEXT("mesh bounds: %s: the synchronous build still gave bounds that are not finite (extent %s)"), *SM->GetPathName(), *After.BoxExtent.ToString());
 			if (ToSave.Num() >= 40) { UEditorLoadingAndSavingUtils::SavePackages(ToSave, false); ToSave.Reset(); }
 		}
