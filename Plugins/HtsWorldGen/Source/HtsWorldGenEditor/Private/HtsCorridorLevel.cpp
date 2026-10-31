@@ -581,10 +581,11 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (!RoadsDir.IsEmpty() && !ReadRoads(P, RoadsDir, Roads, OutError)) return false;
 	UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(P.Map);
 	if (!World || World->GetOutermost()->GetName() != P.Map || !World->GetWorldPartition()) { OutError = FString::Printf(TEXT("%s did not open as a World Partition map"), *P.Map); return false; }
-	// the streaming proxies and the player start are spatially loaded: load them all and keep them loaded for the samples
+	// the streaming proxies, the player start, the road cells and the bridge actors are spatially loaded: load every actor and keep them loaded for the samples
+	// (look15, 31 Oct 07:43: with only three classes listed the 74 saved bridge actors, plain AActors, were never loaded and the check counted 0)
 	FWorldPartitionHelpers::FForEachActorWithLoadingParams Params;
 	Params.bKeepReferences = true;
-	Params.ActorClasses = { ALandscapeStreamingProxy::StaticClass(), APlayerStart::StaticClass(), AStaticMeshActor::StaticClass() };
+	Params.ActorClasses = { AActor::StaticClass() };
 	FWorldPartitionHelpers::FForEachActorWithLoadingResult Loaded;
 	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [](const FWorldPartitionActorDescInstance*) { return true; }, Params, Loaded);
 	ALandscape* Landscape = nullptr;
