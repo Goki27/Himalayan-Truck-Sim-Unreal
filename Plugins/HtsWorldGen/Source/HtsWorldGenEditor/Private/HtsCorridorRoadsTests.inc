@@ -897,4 +897,18 @@ void CorridorBridges(FChecks& C, const FString& Work)
 	double CulHigh = -1e9; int32 Nc = 0;
 	if (Res.Strips.Strips.IsValidIndex(ICul)) for (const FVector3d& P : Res.Strips.Strips[ICul].P) { CulHigh = FMath::Max(CulHigh, Ground.At(P.X, P.Y) - P.Z); ++Nc; }
 	C.Check(Nc >= 2 && CulHigh <= -HtsCorridorRoads::CarveOptions().SinkM + 0.02, FString::Printf(TEXT("B5 the ground under the culvert way is the carve's sink under the road (highest %.3f m over %d stations; a bridge way's ground is never touched)"), CulHigh, Nc));
+	// B6 (R2a, the region button): the same build with -SquareCentre 200 m east of the route's extent: the terrain square moves by 200 m on the quad grid, the grid origin and the
+	// roads stay (every way still inside the square: 412 m half extent less the shift leaves node 1 at -169 m inside)
+	{
+		double Rx0 = 1e300, Rx1 = -1e300, Ry0 = 1e300, Ry1 = -1e300;
+		for (const FVector3d& Pr : Cor.RouteLine) { Rx0 = FMath::Min(Rx0, Pr.X); Rx1 = FMath::Max(Rx1, Pr.X); Ry0 = FMath::Min(Ry0, Pr.Y); Ry1 = FMath::Max(Ry1, Pr.Y); }
+		const FVector2d RouteC(0.5 * (Rx0 + Rx1), 0.5 * (Ry0 + Ry1));
+		const FVector2d WantLL = Cor.Grid.Inverse(RouteC.X + 200.0, RouteC.Y);
+		FSpec Spec2 = Spec; Spec2.SquareCentre = FVector2d(WantLL.X, WantLL.Y);
+		FCorridor Cor2; FTerrain T2;
+		const bool bB2 = Build(O, Dem, Spec2, Cor2, Err) && BuildTerrain(Cor2, M, 257, 4.0, T2, Err);
+		const double Dx = bB2 ? T2.X0 - T.X0 : 0.0, Dy = bB2 ? T2.Y0 - T.Y0 : 0.0;
+		C.Check(bB2 && FMath::Abs(Dx - 200.0) <= 4.0 && FMath::Abs(Dy) <= 4.0, FString::Printf(TEXT("B6 -SquareCentre 200 m east: the terrain square moved %.1f / %.1f m (want 200 / 0 on the 4 m grid; %s)"), Dx, Dy, *Err));
+		C.Check(bB2 && Cor2.Roads.Num() == Cor.Roads.Num() && FMath::IsNearlyEqual(Cor2.Grid.Lat0Deg, Cor.Grid.Lat0Deg, 1e-12) && FMath::IsNearlyEqual(Cor2.Grid.Lon0Deg, Cor.Grid.Lon0Deg, 1e-12), FString::Printf(TEXT("B6 the roads (%d vs %d) and the grid origin are the same"), Cor2.Roads.Num(), Cor.Roads.Num()));
+	}
 }

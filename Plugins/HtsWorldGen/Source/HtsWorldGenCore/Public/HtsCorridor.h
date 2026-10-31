@@ -31,6 +31,7 @@ namespace HtsCorridor
 		double SigmaZM = 30.0;
 		double SquareM = 0.0;             // > 0: every drivable way in this square (the terrain's, centred on the route's extent) is a road, cut at its edge (producer 30 Oct: the whole network); 0 = the buffer of the route
 		double SquareMarginM = 100.0;     // ... less this each side (the terrain square is centred on the processed route: a little off; the meshes stay on the terrain)
+		FVector2d SquareCentre = FVector2d(NAN, NAN);   // R2a (region button): the square's centre (lat, lon) when given, a tile of a region at its grid position; else the route's extent
 		double PlanToleranceM = 6.0;      // corner fit: a node moves at most this far (OSM vs Ordnance Survey: 6 m mean offset, Haklay 2010, Env. Plan. B 37(4)); 0 = OSM polyline as mapped
 		// the grade-limited profile (GL1, 31 Oct 2026): after the Gaussian, a road's grade is capped by the exceptional gradient of its terrain class (IRC:52-2019 Table 6.12: mountainous terrain 7 %, steep
 		// terrain 8 %; cl. 2.1-2.2: steep = a cross slope over 60 %, mountainous 25-60 %; the table's "above 3,000 m" column takes the mountainous values), inside hairpin bends by cl. 6.10.1(e) (1 in 40 over

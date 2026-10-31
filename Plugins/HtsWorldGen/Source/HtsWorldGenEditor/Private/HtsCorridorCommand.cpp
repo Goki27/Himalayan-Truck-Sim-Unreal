@@ -73,6 +73,16 @@ namespace
 		FParse::Value(*Params, TEXT("PlanTol="), Spec.PlanToleranceM);
 		FParse::Value(*Params, TEXT("SquareM="), Spec.SquareM);           // the whole network of the terrain square ((TerrainVerts - 1) x TerrainQuad), cut at its edge
 		FParse::Value(*Params, TEXT("SquareMargin="), Spec.SquareMarginM);
+		{
+			FString Sc;      // R2a: -SquareCentre=lat,lon (a tile of a region)
+			if (FParse::Value(*Params, TEXT("SquareCentre="), Sc))
+			{
+				FString A, B;
+				if (!Sc.Split(TEXT(","), &A, &B) || !FMath::IsFinite(FCString::Atod(*A)) || !FMath::IsFinite(FCString::Atod(*B))) { UE_LOG(LogHtsWorldGen, Error, TEXT("-SquareCentre=lat,lon expected (got %s)"), *Sc); return 3; }
+				Spec.SquareCentre = FVector2d(FCString::Atod(*A), FCString::Atod(*B));
+				if (!(Spec.SquareM > 0.0)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-SquareCentre needs -SquareM (the square mode)")); return 3; }
+			}
+		}
 		TArray<FString> Pts; Wp.ParseIntoArray(Pts, TEXT(";"));
 		for (const FString& P : Pts) { FString A, B; if (P.Split(TEXT(","), &A, &B)) Spec.Waypoints.Add(FVector2d(FCString::Atod(*A), FCString::Atod(*B))); }
 		IFileManager::Get().MakeDirectory(*OutDir, true);

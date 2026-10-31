@@ -570,7 +570,9 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
 		for (const FVector2d& P : RouteXY) { X0 = FMath::Min(X0, P.X); X1 = FMath::Max(X1, P.X); Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
 		SqCx = 0.5 * (X0 + X1); SqCy = 0.5 * (Y0 + Y1); SqHalf = 0.5 * Spec.SquareM - Spec.SquareMarginM;
-		if (X1 - X0 > 2.0 * SqHalf || Y1 - Y0 > 2.0 * SqHalf) { OutError = FString::Printf(TEXT("the route (%.0f x %.0f m) does not fit in the square of %.0f m less %.0f m each side"), X1 - X0, Y1 - Y0, Spec.SquareM, Spec.SquareMarginM); return false; }
+		const bool bCentreGiven = FMath::IsFinite(Spec.SquareCentre.X) && FMath::IsFinite(Spec.SquareCentre.Y);
+		if (bCentreGiven) { const FVector2d Cc = G0.Forward(Spec.SquareCentre.X, Spec.SquareCentre.Y); SqCx = Cc.X; SqCy = Cc.Y; }      // R2a: a tile of a region at its grid position; the route only sets the snapshot's extent
+		else if (X1 - X0 > 2.0 * SqHalf || Y1 - Y0 > 2.0 * SqHalf) { OutError = FString::Printf(TEXT("the route (%.0f x %.0f m) does not fit in the square of %.0f m less %.0f m each side"), X1 - X0, Y1 - Y0, Spec.SquareM, Spec.SquareMarginM); return false; }
 	}
 	auto Inside = [&](const FVector2d& P) { return Spec.SquareM > 0.0 ? FMath::Abs(P.X - SqCx) <= SqHalf && FMath::Abs(P.Y - SqCy) <= SqHalf : NearRoute(P); };
 	TSet<int64> PathSet(Path);
@@ -1287,10 +1289,12 @@ bool HtsCorridor::BuildTerrain(const FCorridor& C, const FHtsDemMosaic& Dem, int
 	if (C.RouteLine.Num() < 2) { OutError = TEXT("the corridor has no route"); return false; }
 	double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
 	for (const FVector3d& P : C.RouteLine) { X0 = FMath::Min(X0, P.X); X1 = FMath::Max(X1, P.X); Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
+	FVector2d Cc(0.5 * (X0 + X1), 0.5 * (Y0 + Y1));
+	if (FMath::IsFinite(C.Spec.SquareCentre.X) && FMath::IsFinite(C.Spec.SquareCentre.Y)) Cc = C.Grid.Forward(C.Spec.SquareCentre.X, C.Spec.SquareCentre.Y);      // R2a: the tile's centre
 	const double Half = 0.5 * (Verts - 1) * QuadM;
 	Out.Verts = Verts; Out.QuadM = QuadM;
-	Out.X0 = FMath::RoundToDouble(0.5 * (X0 + X1) / QuadM) * QuadM - Half;           // on the quad grid
-	Out.Y0 = FMath::RoundToDouble(0.5 * (Y0 + Y1) / QuadM) * QuadM + Half;
+	Out.X0 = FMath::RoundToDouble(Cc.X / QuadM) * QuadM - Half;           // on the quad grid
+	Out.Y0 = FMath::RoundToDouble(Cc.Y / QuadM) * QuadM + Half;
 	TArray<double> Z; Z.SetNumUninitialized(int64(Verts) * Verts);
 	int64 Missing = 0;
 	for (int32 r = 0; r < Verts; ++r)
