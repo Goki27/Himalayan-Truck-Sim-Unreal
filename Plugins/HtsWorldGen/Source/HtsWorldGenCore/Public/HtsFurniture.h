@@ -25,6 +25,7 @@ struct HTSWORLDGENCORE_API FHtsFurnitureKeepOut
 	double HalfM = 2.5;              // half the gap
 	FVector2d At = FVector2d::ZeroVector;   // the gap's middle in the furniture's (game) frame, when known: then the gap also clears the furniture of OTHER roads within HalfM of it (a headwall at a junction, 31 Oct 2026)
 	bool bHasAt = false;
+	bool bFullWidth = true;          // true: the gap spans the road (a culvert: headwalls on both sides, keyed by way + chainage); false: one headwall on one side (env-gap's file carries its side): only the disc around At cuts
 };
 
 struct HTSWORLDGENCORE_API FHtsFurnitureOptions

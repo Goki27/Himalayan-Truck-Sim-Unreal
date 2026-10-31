@@ -127,7 +127,7 @@ bool HtsCorridorRoads::LoadKeepOutFile(const FString& File, TArray<FHtsFurniture
 		double Way = 0.0, S = 0.0, X = 0.0, Y = 0.0, Along = 3.6;
 		if (!V.IsValid() || !V->TryGetObject(Obj) || !Obj || !(*Obj)->TryGetNumberField(TEXT("way"), Way) || !(*Obj)->TryGetNumberField(TEXT("s"), S)) { ++Skipped; continue; }
 		(*Obj)->TryGetNumberField(TEXT("x"), X); (*Obj)->TryGetNumberField(TEXT("y"), Y); (*Obj)->TryGetNumberField(TEXT("along_m"), Along);
-		FHtsFurnitureKeepOut K; K.Way = int64(Way); K.S = S; K.HalfM = FMath::Max(2.5, 0.5 * Along + 0.7);
+		FHtsFurnitureKeepOut K; K.Way = int64(Way); K.S = S; K.HalfM = FMath::Max(2.5, 0.5 * Along + 0.7); K.bFullWidth = false;   // one headwall on one side: the disc around its spot cuts, not the whole cross-section
 		Out.Add(K); OutXY.Add(FVector2d(X, Y));
 	}
 	if (Skipped > 0) OutMessages = FString::Printf(TEXT("%d skipped (no numeric way or s)"), Skipped);

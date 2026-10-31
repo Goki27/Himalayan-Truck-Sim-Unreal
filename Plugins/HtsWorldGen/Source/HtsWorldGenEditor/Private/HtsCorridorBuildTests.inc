@@ -506,8 +506,8 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 			S1, P1.X, P1.Y, S1, P1.X + 6.0 * Nm.X, P1.Y + 6.0 * Nm.Y, S1 + 20.0, P1.X, P1.Y, S1, P1.X + 20.0 * Nm.X, P1.Y + 20.0 * Nm.Y), *KFile);
 		TArray<FHtsFurnitureKeepOut> Ko; TArray<FVector2d> XY; FString Msg;
 		const bool bLoaded = HtsCorridorRoads::LoadKeepOutFile(KFile, Ko, XY, Msg);
-		C.Check(bLoaded && Ko.Num() == 5 && XY.Num() == 5 && Ko[0].Way == 100 && FMath::IsNearlyEqual(Ko[0].S, S1, 1e-3) && FMath::IsNearlyEqual(Ko[0].HalfM, 2.5) && FMath::IsNearlyEqual(Ko[1].HalfM, 3.7) && Ko[4].Way == 999 && Msg.Contains(TEXT("2 skipped")),
-			FString::Printf(TEXT("K37 the file gives 5 keep-outs (HalfM 2.5 for a 3.6 m headwall, 3.7 for 6 m), 2 entries without way / s skipped (%d, %s)"), Ko.Num(), *Msg));
+		C.Check(bLoaded && Ko.Num() == 5 && XY.Num() == 5 && Ko[0].Way == 100 && FMath::IsNearlyEqual(Ko[0].S, S1, 1e-3) && FMath::IsNearlyEqual(Ko[0].HalfM, 2.5) && FMath::IsNearlyEqual(Ko[1].HalfM, 3.7) && Ko[4].Way == 999 && Msg.Contains(TEXT("2 skipped")) && !Ko[0].bFullWidth,
+			FString::Printf(TEXT("K37 the file gives 5 keep-outs (HalfM 2.5 for a 3.6 m headwall, 3.7 for 6 m), one-sided, 2 entries without way / s skipped (%d, %s)"), Ko.Num(), *Msg));
 		FString Drop;
 		const int32 Dropped = HtsCorridorRoads::DropKeepOutsOffRoad(Cor, Ko, XY, 5.0, Drop);
 		C.Check(Dropped == 3 && Ko.Num() == 2 && XY.Num() == 2 && Ko[0].Way == 100 && FMath::IsNearlyEqual(Ko[0].S, S1, 1e-3) && FMath::IsNearlyEqual(Ko[1].HalfM, 3.7),

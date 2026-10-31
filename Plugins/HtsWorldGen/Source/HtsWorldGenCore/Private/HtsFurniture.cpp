@@ -611,7 +611,9 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 		// inside the gap the file asked for; the parapet ends up to a sample step + 0.25 m earlier than that
 		// a gap with a known middle (At, the game frame) also clears the furniture of OTHER roads within its radius: a headwall at a junction (the third template run of 31 Oct found 14 parapet
 		// posts of a side road inside such gaps)
-		auto InKeep = [&](int32 i) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) { const double Reach = K.HalfM + 0.5 * Opt.StepM + 0.25; if (K.Way == R.WayId && FMath::Abs(R.WayOff + Sm.S[i] - K.S) <= Reach) return true; if (K.bHasAt && FVector2d::Distance(FVector2d(Sm.P[i].X, Sm.P[i].Y), K.At) <= Reach) return true; } return false; };
+		// a full-width gap (a culvert: headwalls on both sides) clears the keyed way by chainage across the road; a one-sided gap (env-gap's headwalls carry their side) cuts only by the disc
+		// around its middle, through InKeepAt below, so the far side's run stays whole (the fifth template run of 31 Oct flagged 14 pieces of the far side)
+		auto InKeep = [&](int32 i) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) { const double Reach = K.HalfM + 0.5 * Opt.StepM + 0.25; if (K.bFullWidth && K.Way == R.WayId && FMath::Abs(R.WayOff + Sm.S[i] - K.S) <= Reach) return true; if (K.bFullWidth && K.bHasAt && FVector2d::Distance(FVector2d(Sm.P[i].X, Sm.P[i].Y), K.At) <= Reach) return true; } return false; };
 		// the spatial gap where a piece will STAND: a neighbouring road's furniture facing the gap (the two legs of a hairpin) stands 4-5 m from its own centre line, so the sample test above misses it
 		// (the fourth template run of 31 Oct: 239 such pieces inside gaps); tested per side on the furniture line point
 		auto InKeepAt = [&](const FVector3d& Pt) { for (const FHtsFurnitureKeepOut& K : Opt.KeepOut) if (K.bHasAt && FVector2d::Distance(FVector2d(Pt.X, Pt.Y), K.At) <= K.HalfM + 0.5 * Opt.StepM + 0.25) return true; return false; };
@@ -743,9 +745,9 @@ void FHtsFurniture::Build(const FHtsRoadNetwork& Net, const FHtsMeshedStrips& St
 			const FHtsRoad& R = Net.Roads[r];
 			const FHtsStrip& St = Strips.Strips[r];
 			if (St.Stations() < 2 || St.Columns() < 2) continue;
-			if (R.WayId != K.Way)
+			if (R.WayId != K.Way || (!K.bFullWidth && K.bHasAt))
 			{
-				// another road: counted by the disc around the gap's middle (when known), the pieces of the slots above, a quarter metre inside the radius
+				// another road, or a one-sided gap on its own road: counted by the disc around the gap's middle (when known), the pieces of the slots above, a quarter metre inside the radius
 				if (!K.bHasAt) continue;
 				bool bNear = false; for (int32 s = 0; s < St.Stations() && !bNear; ++s) bNear = FVector2d::Distance(FVector2d(St.P[s].X, St.P[s].Y), K.At) <= K.HalfM + 15.0;
 				if (!bNear) continue;

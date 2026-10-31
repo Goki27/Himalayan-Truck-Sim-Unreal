@@ -3,6 +3,8 @@
 #include "HtsCorridorMaterial.h"
 #include "HtsBridgeGlue.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshAttributes.h"
+#include "MeshDescription.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "HtsFurniture.h"
 #include "HtsCorridorOsm.h"
@@ -440,13 +442,14 @@ namespace
 	{
 		FString PathList;
 		// the whole comma-separated list: FParse::Value stops at the first comma by default (the Kumaon count of 31 Oct 04:29 read one path)
-		if (!FParse::Value(*Params, TEXT("Paths="), PathList, false)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=MeshBounds -Paths=/Game/a,/Game/b [-Repair]")); return 1; }
+		if (!FParse::Value(*Params, TEXT("Paths="), PathList, false)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=MeshBounds -Paths=/Game/a,/Game/b [-Repair] [-Inspect]")); return 1; }
 		const bool bRepair = FParse::Param(*Params, TEXT("Repair"));
+		const bool bInspect = FParse::Param(*Params, TEXT("Inspect"));      // every bad mesh's source geometry and render data in the log
 		TArray<FString> Paths; PathList.ParseIntoArray(Paths, TEXT(","), true);
 		FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		TArray<FAssetData> Assets;
 		for (const FString& P : Paths) { TArray<FAssetData> A; ARM.Get().GetAssetsByPath(FName(*P), A, true); for (const FAssetData& D : A) if (D.AssetClassPath == UStaticMesh::StaticClass()->GetClassPathName()) Assets.Add(D); }
-		int32 Bad = 0, Fast = 0, Repaired = 0; TArray<UPackage*> ToSave;
+		int32 Bad = 0, Fast = 0, NotFinite = 0, Repaired = 0; TArray<UPackage*> ToSave;   // NotFinite: NaN / absurd bounds in the editor (the cook's NaN comes from the asynchronous build that the flag makes it take: head 31 Oct 07:20)
 		for (int32 i = 0; i < Assets.Num(); ++i)
 		{
 			UStaticMesh* SM = Cast<UStaticMesh>(Assets[i].GetAsset());
@@ -454,9 +457,37 @@ namespace
 			const FBoxSphereBounds Bnd = SM->GetBounds();
 			const bool bFinite = !Bnd.ContainsNaN() && FMath::IsFinite(Bnd.SphereRadius) && Bnd.BoxExtent.GetAbsMax() < 1.0e7 && Bnd.SphereRadius > 0.0;
 			if (SM->bDoFastBuild) ++Fast;
+			if (!bFinite) ++NotFinite;
 			if (bFinite && !SM->bDoFastBuild) continue;
 			++Bad;
 			if (Bad <= 10) UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds: %s: extent %s, radius %g, fast build %d"), *SM->GetPathName(), *Bnd.BoxExtent.ToString(), Bnd.SphereRadius, SM->bDoFastBuild ? 1 : 0);
+			if (bInspect)
+			{
+				// -Inspect (31 Oct 2026, after 126 Kumaon furniture cells came out of the synchronous build with garbage bounds): the source geometry of each bad mesh, so the cause can be seen
+				const FMeshDescription* MD = SM->GetMeshDescription(0);
+				int32 NanVerts = 0, Denormal = 0, Verts = 0, Tris = 0, Polys = 0;
+				FBox SrcBox(ForceInit);
+				if (MD)
+				{
+					const FStaticMeshConstAttributes Attr(*MD);
+					const TVertexAttributesConstRef<FVector3f> Pos = Attr.GetVertexPositions();
+					auto Denorm = [](float v) { return v != 0.0f && FMath::Abs(v) < 1.0e-30f; };
+					for (const FVertexID V : MD->Vertices().GetElementIDs())
+					{
+						++Verts;
+						const FVector3f Pv = Pos[V];
+						if (Pv.ContainsNaN() || !FMath::IsFinite(Pv.X) || !FMath::IsFinite(Pv.Y) || !FMath::IsFinite(Pv.Z)) ++NanVerts;
+						else { if (Denorm(Pv.X) || Denorm(Pv.Y) || Denorm(Pv.Z)) ++Denormal; SrcBox += FVector(Pv); }
+					}
+					Tris = MD->Triangles().Num(); Polys = MD->Polygons().Num();
+				}
+				const FStaticMeshRenderData* RD = SM->GetRenderData();
+				const int32 Lods = RD ? RD->LODResources.Num() : -1;
+				const int32 RdVerts = (RD && RD->LODResources.Num()) ? RD->LODResources[0].GetNumVertices() : -1, RdTris = (RD && RD->LODResources.Num()) ? RD->LODResources[0].GetNumTriangles() : -1;
+				const int32 Sections = (RD && RD->LODResources.Num()) ? RD->LODResources[0].Sections.Num() : -1;
+				UE_LOG(LogHtsWorldGen, Log, TEXT("mesh inspect: %s: source %s (%d vertices, %d not finite, %d denormal, %d triangles, %d polygons, source extent %s); render data %d LODs, LOD0 %d vertices %d triangles %d sections; nanite %d; materials %d; asset extent %s"), *SM->GetPathName(),
+					MD ? TEXT("present") : TEXT("MISSING"), Verts, NanVerts, Denormal, Tris, Polys, SrcBox.IsValid ? *SrcBox.GetExtent().ToString() : TEXT("none"), Lods, RdVerts, RdTris, Sections, SM->IsNaniteEnabled() ? 1 : 0, SM->GetStaticMaterials().Num(), *Bnd.BoxExtent.ToString());
+			}
 			if (!bRepair) continue;
 			SM->bDoFastBuild = false;
 			UStaticMesh::FBuildParameters BP; BP.bInSilent = true;
@@ -467,7 +498,7 @@ namespace
 			if (ToSave.Num() >= 40) { UEditorLoadingAndSavingUtils::SavePackages(ToSave, false); ToSave.Reset(); }
 		}
 		if (ToSave.Num() > 0) UEditorLoadingAndSavingUtils::SavePackages(ToSave, false);
-		UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds: %d static meshes under %s: %d bad (%d with the fast-build flag), %d repaired and saved: %s"), Assets.Num(), *PathList, Bad, Fast, Repaired, (Bad - Repaired) == 0 ? TEXT("PASS") : TEXT("FAIL"));
+		UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds: %d static meshes under %s: %d bad (%d with bounds that are not finite in the editor, %d with the fast-build flag), %d repaired and saved: %s"), Assets.Num(), *PathList, Bad, NotFinite, Fast, Repaired, (Bad - Repaired) == 0 ? TEXT("PASS") : TEXT("FAIL"));
 		return (Bad - Repaired) == 0 ? 0 : 5;
 	}
 	FHtsCommandRegistrar GMeshBounds(TEXT("MeshBounds"), &MeshBoundsMain);

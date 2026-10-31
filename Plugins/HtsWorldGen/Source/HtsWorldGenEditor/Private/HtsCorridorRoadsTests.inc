@@ -697,6 +697,28 @@ void CorridorRoads(FChecks& C, const FString& Work)
 		const FVector2d AtGame(AtG.X, AtG.Y);
 		const bool bS = Gap(999, 200.0, 2.5, Near, Inside, bBoth, Ke, &AtGame);
 		C.Check(bS && Inside == 0 && Near > 3.25 && bBoth, FString::Printf(TEXT("K34e a keep-out keyed to another way, with its spot on this road at s = 200: the run leaves a gap there (nearest piece %.2f m, %d inside)"), Near, Inside));
+		// K34g a ONE-SIDED gap (env-gap's headwalls carry their side; a culvert's gap spans the road): a ridge road with valley furniture on both sides, a headwall at the left edge (grid +y) at s = 200:
+		// the left run opens, the right run stays whole (the fifth template run of 31 Oct flagged 14 pieces of the opposite side of their road)
+		{
+			auto TerrainG = [](HtsCorridor::FTerrain& T) { T.Verts = 129; T.QuadM = 4.0; T.X0 = -256.0; T.Y0 = 256.0; T.ActorZM = 1000.0; T.ZScale = 100.0; T.R16.SetNumUninitialized(129 * 129);
+				for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) { const double Yy = T.Y0 - r * 4.0; T.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 - (FMath::Abs(Yy) >= 7.0 ? 3.2 : 0.0) * 12800.0 / T.ZScale), 0, 65535)); } };
+			FCorridor Fc; Fc.Spec.StepM = 5.0;
+			Fc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-200, 0), FVector2d(200, 0) }, 1000.05)); Fc.Roads.Last().Width.FinalM = 7.0;
+			FTerrain Ft; TerrainG(Ft);
+			const HtsCorridorRoads::FFrame Fg = HtsCorridorRoads::MakeFrame(Ft);
+			const FVector3d AtG3 = Fg.GridToGame(FVector3d(0.0, 4.2, 0.0));      // the headwall spot: the left edge (3.5) + 0.7
+			FHtsFurnitureKeepOut K; K.Way = 0; K.S = 200.0; K.HalfM = 2.5; K.At = FVector2d(AtG3.X, AtG3.Y); K.bHasAt = true; K.bFullWidth = false;
+			TArray<FHtsFurnitureKeepOut> Ko = { K };
+			HtsCorridorRoads::FResult Fr; FString Fe3;
+			const bool bOk = HtsCorridorRoads::Build(Fc, Ft, Fr, Fe3, nullptr, &Ko);
+			double NearL = 1e9, NearR = 1e9; int32 Left = 0, Right = 0;
+			if (bOk) for (const auto& Cell : Fr.Cells->All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+			{
+				if (Sl.Key != HtsSlots::Parapet && Sl.Key != HtsSlots::Steel && Sl.Key != HtsSlots::Concrete) continue;
+				for (int32 Idx : Sl.Value) { const FVector3d G = Fg.GameToGrid(Cell.Value.P[Idx]); if (G.Y > 0) { ++Left; NearL = FMath::Min(NearL, FMath::Abs(G.X)); } else { ++Right; NearR = FMath::Min(NearR, FMath::Abs(G.X)); } }
+			}
+			C.Check(bOk && Left > 0 && Right > 0 && NearL > 3.25 && NearR < 1.0 && Fr.FurnitureInKeepOut == 0, FString::Printf(TEXT("K34g a one-sided gap at the left edge: the left run opens (nearest piece %.2f m), the right run stays whole (nearest %.2f m), 0 inside (%d) (%s)"), NearL, NearR, Fr.FurnitureInKeepOut, *Fe3));
+		}
 		// K34f two hairpin legs: the lower leg A at y = 0 (3 m wide), the upper leg B at y = +6 on a bench 4 m higher, the ground rising between them, so B's valley furniture faces A at 1.8 m from
 		// B's centre line = 4.2 m from A's; a headwall gap of A at its uphill edge (y = 2.2, 5 m wide) must also clear B's pieces, which stand 2.0 m from the gap's middle (the fourth template run
 		// of 31 Oct found 239 such pieces of neighbouring roads inside gaps). The gap is keyed to A (way 0): only the spatial rule can reach B
