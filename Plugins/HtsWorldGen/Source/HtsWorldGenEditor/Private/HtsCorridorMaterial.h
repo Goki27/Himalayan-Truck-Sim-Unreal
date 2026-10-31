@@ -33,4 +33,7 @@ namespace HtsCorridorMaterial
 
 	/** Converts the parent once (saved), makes or updates the corridor instance (saved). OutReport: one line per value. */
 	bool Make(FString& OutReport, FString& OutError);
+	/** G4 (31 Oct 2026): the ground as RENDERED (a BaseColor buffer read of a frame, linear), set before Make: SetAlbedo then tints the grass so the ground lands on the measured
+	 *  Kumaon target (HtsAlbedo::TintFor) instead of leaving the factors at 1. Unset: the factors stay 1 (head 31 Oct). */
+	void SetGroundRead(const TOptional<FLinearColor>& Read);
 }

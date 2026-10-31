@@ -9,6 +9,7 @@
 #include "HtsBridgeParams.h"
 #include "HtsBridgeAssembler.h"
 #include "HtsBridgeGlue.h"
+#include "HtsAlbedo.h"
 #include "Engine/StaticMesh.h"
 #include "StaticMeshAttributes.h"
 #include "MeshDescription.h"
@@ -216,6 +217,7 @@ namespace HtsCorridorTests
 #include "HtsBridgeParamsTests.inc"
 #include "HtsBridgeAssemblerTests.inc"
 #include "HtsBridgeGlueTests.inc"
+#include "HtsAlbedoTests.inc"
 
 	int32 Main(const FString& Params)
 	{
@@ -239,6 +241,7 @@ namespace HtsCorridorTests
 		BridgeParams(C);
 		BridgeAssembler(C);
 		BridgeGlue(C, Work);
+		AlbedoTint(C);
 		CorridorRoads(C, Work);
 		CorridorSquare(C, Work);
 		for (const FString& L : C.Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %s"), *L);

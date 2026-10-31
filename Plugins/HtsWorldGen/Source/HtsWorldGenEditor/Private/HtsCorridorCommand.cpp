@@ -358,7 +358,16 @@ namespace
 	/** -Task=CorridorMaterial : the 1:1 landscape material instance MI_HTS_Landscape_Corridor (HtsCorridorMaterial.h); the parent's two data samples become texture parameters once. */
 	int32 CorridorMaterialMain(const FString& Params)
 	{
-		FString Report, Err;
+		FString Report, Err, GroundRead;
+		if (FParse::Value(*Params, TEXT("GroundRead="), GroundRead, false))
+		{
+			// G4: the ground as rendered (a BaseColor buffer read, linear r,g,b): the grass tints are set so it lands on the measured Kumaon target
+			TArray<FString> C; GroundRead.ParseIntoArray(C, TEXT(","), true);
+			if (C.Num() != 3 || !C[0].IsNumeric() || !C[1].IsNumeric() || !C[2].IsNumeric()) { UE_LOG(LogHtsWorldGen, Error, TEXT("-GroundRead=r,g,b needs three linear numbers (got '%s')"), *GroundRead); return 2; }
+			const FLinearColor Rd(FCString::Atof(*C[0]), FCString::Atof(*C[1]), FCString::Atof(*C[2]), 1.f);
+			if (!(Rd.R > 0.f && Rd.G > 0.f && Rd.B > 0.f && Rd.R <= 1.f && Rd.G <= 1.f && Rd.B <= 1.f)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-GroundRead=r,g,b: every channel must be in (0, 1] (got '%s')"), *GroundRead); return 2; }
+			HtsCorridorMaterial::SetGroundRead(Rd);
+		}
 		const bool bOk = HtsCorridorMaterial::Make(Report, Err);
 		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor material: %s"), *Report);
 		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor material: %s"), *Err); return 4; }

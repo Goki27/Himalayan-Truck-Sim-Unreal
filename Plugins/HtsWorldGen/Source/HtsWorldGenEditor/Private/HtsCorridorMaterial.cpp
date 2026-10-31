@@ -1,6 +1,7 @@
 #include "HtsCorridorMaterial.h"
 
 #include "HtsGeoRef.h"
+#include "HtsAlbedo.h"
 #include "HtsWorldGenCore.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -201,6 +202,15 @@ namespace
 	// targets (albedo = Rec.709 Y of the linear base colour)
 	constexpr double MatGrassTargetY = 0.21;      // Oke, T. R. (1987) Boundary Layer Climates, 2nd ed., Table 1.1: grass long (1 m) 0.16, short (0.02 m) 0.26; the middle
 	constexpr double MatSoilTargetY = 0.20;       // Oke 1987 Table 1.1: soils from dark wet 0.05 to light dry 0.40; 0.20 = a dry light-brown hill soil, design value inside the range (head: soil about 0.15-0.25)
+	// G4 (31 Oct 2026): the ground's VISIBLE-band target, measured in CC Kumaon road photographs with measure_basecolor.ps1 (linear, sRGB decoded): wm_bageshwar_kanda_road_01.jpg (Wikimedia Commons,
+	// CC BY-SA 4.0, 24 Nov 2019): the sunlit verge straw mix r 0.48 g 0.34 b 0.18, the pine canopy green r 0.34 g 0.41 b 0.26, the sunlit asphalt Y 0.109; the sim's default date is 14 October
+	// (HtsEnvState.cpp), between the green and the straw season, so the target chromaticity is the midpoint (design value) and the luminance 0.12 is anchored on aged asphalt 0.12 (inside Oke
+	// 1987 Table 1.1's asphalt 0.05-0.20) = the verge at 1.0-1.8 x the asphalt as measured. A BaseColor buffer is visible-band: Oke's broadband grass 0.16-0.26 includes the near-infrared.
+	constexpr double MatGroundVisY = 0.12;
+	const FVector3d MatGroundChroma(0.41, 0.375, 0.22);
+	constexpr double MatTintMinK = 0.5, MatTintMaxK = 3.0;      // design: a channel is never moved beyond x 3 or under x 0.5 by one read; a clamp is reported
+	const TCHAR* const MatGroundSource = TEXT("midpoint of the straw verge and the pine green measured in wm_bageshwar_kanda_road_01.jpg, 14 Oct season; Y on aged asphalt 0.12, Oke 1987");
+	TOptional<FLinearColor> GGroundRead;
 	constexpr double MatRockMinY = 0.10, MatRockMaxY = 0.30;    // head 31 Oct (rock 0.1-0.3; granite 0.20-0.25, Engineering ToolBox via sky's report): kept when inside, pulled to 0.20 when outside
 
 	double MatY(const FLinearColor& C) { return 0.2126 * C.R + 0.7152 * C.G + 0.0722 * C.B; }
@@ -237,6 +247,8 @@ namespace
 	}
 }
 
+void HtsCorridorMaterial::SetGroundRead(const TOptional<FLinearColor>& Read) { GGroundRead = Read; }
+
 bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI, FString& OutReport, FString& OutError)
 {
 	FLinearColor Macro; FString Why;
@@ -266,9 +278,26 @@ bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI,
 	const double KRaw[4] = { Kg, Kg, Kd, Kr };
 	double K[4];
 	for (int32 i = 0; i < 4; ++i) { K[i] = 1.0; OutReport += FString::Printf(TEXT("  albedo: %s: the source read would want x %.2f; scaling off (head 31 Oct), factor 1.00\n"), MatSurfaces[i].Name, KRaw[i]); }
+		// G4 (31 Oct 2026): when the caller gives the ground as RENDERED (-GroundRead=r,g,b: look15's BaseColor buffer read of the ground beside the road, linear), the two grass tints get the
+	// per-channel multiplier that takes that read to the Kumaon target (HtsAlbedo::TintFor): luminance MatGroundVisY, chromaticity MatGroundChroma. The rendered read is used, not the texture
+	// means, because the material's output is what the frames showed (a lime cast: r 0.41 g 0.46 b 0.13); dirt and rock keep their tints until their own regions are read in a frame.
+	FLinearColor Kc(1.f, 1.f, 1.f, 1.f);
+	if (GGroundRead.IsSet())
+	{
+		FVector3d Kv;
+		Kc = HtsAlbedo::TintFor(GGroundRead.GetValue(), MatGroundVisY, MatGroundChroma, MatTintMinK, MatTintMaxK, &Kv);
+		const FLinearColor& Rd = GGroundRead.GetValue();
+		const FLinearColor Ex(Rd.R * Kc.R, Rd.G * Kc.G, Rd.B * Kc.B, 1.f);
+		const double S = Ex.R + Ex.G + Ex.B;
+		const bool bClamped = Kv.X <= MatTintMinK + 1e-9 || Kv.X >= MatTintMaxK - 1e-9 || Kv.Y <= MatTintMinK + 1e-9 || Kv.Y >= MatTintMaxK - 1e-9 || Kv.Z <= MatTintMinK + 1e-9 || Kv.Z >= MatTintMaxK - 1e-9;
+		OutReport += FString::Printf(TEXT("  albedo: ground as rendered (%.3f, %.3f, %.3f) Y %.3f -> grass tints x (%.3f, %.3f, %.3f) -> expected (%.3f, %.3f, %.3f) Y %.3f, chromaticity r %.3f g %.3f b %.3f (target Y %.2f, r %.3f g %.3f b %.3f: %s)%s\n"),
+			Rd.R, Rd.G, Rd.B, HtsAlbedo::Y709(Rd), Kc.R, Kc.G, Kc.B, Ex.R, Ex.G, Ex.B, HtsAlbedo::Y709(Ex), Ex.R / S, Ex.G / S, Ex.B / S, MatGroundVisY, MatGroundChroma.X, MatGroundChroma.Y, MatGroundChroma.Z, MatGroundSource,
+			bClamped ? TEXT(" [a channel hit the clamp: short of the target]") : TEXT(""));
+	}
 	for (int32 i = 0; i < 4; ++i)
 	{
-		const FLinearColor New(float(Tint[i].R * K[i]), float(Tint[i].G * K[i]), float(Tint[i].B * K[i]), 1.f);
+		const FLinearColor Kch = i < 2 ? Kc : FLinearColor(1.f, 1.f, 1.f, 1.f);
+		const FLinearColor New(float(Tint[i].R * K[i] * Kch.R), float(Tint[i].G * K[i] * Kch.G), float(Tint[i].B * K[i] * Kch.B), 1.f);
 		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(FName(MatSurfaces[i].TintParam)), New);
 		OutReport += FString::Printf(TEXT("  %s = (%.3f, %.3f, %.3f)  (albedo %.3f -> %.3f: x %.3f; %s)\n"), MatSurfaces[i].TintParam, New.R, New.G, New.B, Y[i], Y[i] * K[i],
 			K[i], i < 2 ? TEXT("grass mix target 0.21, Oke 1987 Table 1.1 grass 0.16-0.26") : (i == 2 ? TEXT("soil target 0.20, design value inside Oke 1987's 0.05-0.40 (head: 0.15-0.25)") : TEXT("rock kept inside 0.10-0.30, else pulled to 0.20 (head 31 Oct)")));

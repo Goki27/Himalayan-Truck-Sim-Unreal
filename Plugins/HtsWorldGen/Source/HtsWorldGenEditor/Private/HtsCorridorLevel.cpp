@@ -732,7 +732,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (Roads.IsValid() && RoadActors != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d road actors for %d cells"), RoadActors, Roads->CellCount()); return false; }
 	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
 	// R6 step 4: the bridge actors and their kit-piece instances against the file; a trace on each built deck 5 m from its start must find the road mesh, not a kit piece
-	int32 BridgeActors = 0, BridgesInFile = 0, DeckTraces = 0, KitFirst = 0, DeckOther = 0, BridgeByLabel = 0, IsmActors = 0; int64 BridgeInstances = 0; FString FirstBridgeFolder;
+	int32 BridgeActors = 0, BridgesInFile = 0, DeckTraces = 0, KitFirst = 0, DeckOther = 0, BridgeByLabel = 0, IsmActors = 0, KitNoCollision = 0; int64 BridgeInstances = 0; FString FirstBridgeFolder; TSet<const UStaticMesh*> KitSeen;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		// look15 (31 Oct 07:43) found 0 bridge actors by folder although the level had saved 74: the label and the component count are counted too, so the next run says where they went
@@ -743,7 +743,18 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		if (bIsm) ++IsmActors;
 		if (!It->GetFolderPath().ToString().StartsWith(TEXT("Bridges_Corridor"))) continue;
 		++BridgeActors;
-		for (UActorComponent* Cmp : It->GetComponents()) if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(Cmp)) BridgeInstances += I->GetInstanceCount();
+		for (UActorComponent* Cmp : It->GetComponents()) if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(Cmp))
+		{
+			BridgeInstances += I->GetInstanceCount();
+			// the kit meshes a trace can meet: a body setup with simple collision, or complex-as-simple (look15: every deck trace fell through the pieces to the landscape)
+			if (const UStaticMesh* KM = I->GetStaticMesh()) if (!KitSeen.Contains(KM))
+			{
+				KitSeen.Add(KM);
+				const UBodySetup* BS = KM->GetBodySetup();
+				const bool bCollides = BS && (BS->AggGeom.GetElementCount() > 0 || BS->CollisionTraceFlag == CTF_UseComplexAsSimple);
+				if (!bCollides) { ++KitNoCollision; if (KitNoCollision <= 3) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: the kit mesh %s has no collision a trace can meet (%d simple shapes, trace flag %d)"), *KM->GetName(), BS ? BS->AggGeom.GetElementCount() : -1, BS ? int32(BS->CollisionTraceFlag) : -1); }
+			}
+		}
 	}
 	if (BridgeByLabel != BridgeActors || IsmActors != BridgeActors) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: %d actors in the Bridges_Corridor folder, %d labelled Bridge_* (the first in folder '%s'), %d actors with instanced static mesh components"), BridgeActors, BridgeByLabel, *FirstBridgeFolder, IsmActors);
 	{
@@ -767,7 +778,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 			}
 		}
 	}
-	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"deck_traces\":%d,\"kit_first\":%d,\"deck_other\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, DeckTraces, KitFirst, DeckOther));
+	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"deck_traces\":%d,\"kit_first\":%d,\"deck_other\":%d,\"kit_meshes\":%d,\"kit_no_collision\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, DeckTraces, KitFirst, DeckOther, KitSeen.Num(), KitNoCollision));
 	if (BridgesInFile > 0 && (BridgeActors != BridgesInFile || KitFirst > 0)) { OutError = FString::Printf(TEXT("bridges: %d built in the file, %d actors in the map, %d deck traces hit a kit piece before the road"), BridgesInFile, BridgeActors, KitFirst); return false; }
 	if (Roads.IsValid() && NanBounds > 0) { OutError = FString::Printf(TEXT("road meshes: %d of %d have bounds that are not finite or still carry the fast-build flag (the cook would ship them empty or with NaN bounds)"), NanBounds, RoadActors); return false; }
 	if (!GuWhy.IsEmpty() || GuTexels == 0 || GuMismatch > 0 || (Roads.IsValid() && GuPoints == 0) || GuGrassPossible > 0) { OutError = FString::Printf(TEXT("ground use: %s%d of %d texels differ from the file, %d of %d road surface points could grow grass (over VergeBareM %.1f)"), GuWhy.IsEmpty() ? TEXT("") : *(GuWhy + TEXT("; ")), GuMismatch, GuTexels, GuGrassPossible, GuPoints, GuVergeBare); return false; }
