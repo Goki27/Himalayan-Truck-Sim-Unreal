@@ -783,7 +783,7 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		CornerRadii(Plan, Fixed, Spec.PlanToleranceM, R.CornerR);
 		// R2e (producer 31 Oct, the Kosi arch "joins the deck at an angle with a kink"): where this road meets a bridge deck end to end (two runs at the node, the other a deck longer than a
 		// culvert span) at 2-60 deg to the deck's axis, the last stretch of its plan is bent onto the axis (PlanOf): the road meets the deck straight, no junction surface, no overrun. The
-		// blend length keeps the plan within the OSM accuracy (6 m, Haklay 2010): L tan(bend) / 4 <= 6 m, at most 40 m, inside the last mapped segment and half the road; sharper joints keep G14d's pad
+		// blend length keeps the plan within the OSM accuracy (6 m, Haklay 2010): L tan(bend) / 4 <= 6 m, at most 40 m and half the road; sharper joints keep G14d's pad
 		if (!R.bBridge && !R.bTunnel && Plan.Num() >= 2)
 		{
 			const int32 RunIdx = int32(&Rn - Runs.GetData());
@@ -802,8 +802,7 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 				if (AxisIn.IsNearlyZero() || Travel.IsNearlyZero()) continue;
 				const double Bend = FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(Travel ^ AxisIn), Travel | AxisIn));
 				if (Bend < 2.0 || Bend > 60.0) continue;
-				const double SegLen = e == 0 ? (Plan[1] - Plan[0]).Size() : (Plan.Last() - Plan[Plan.Num() - 2]).Size();
-				const double L = FMath::Min(FMath::Min(40.0, 24.0 / FMath::Tan(FMath::DegreesToRadians(Bend))), FMath::Min(SegLen - 1.0, 0.5 * PlanLen));
+				const double L = FMath::Min(FMath::Min(40.0, 24.0 / FMath::Tan(FMath::DegreesToRadians(Bend))), 0.5 * PlanLen);      // R2e-2: the blend may span mapped vertices (OSM maps a node 3-4 m before many abutments: the Kosi's is 4 m); their stations clamp to the blend's start
 				if (L < 5.0) continue;
 				if (e == 0) { R.EndTangentStart = -AxisIn; R.EndBlendStartM = L; } else { R.EndTangentEnd = AxisIn; R.EndBlendEndM = L; }
 			}
