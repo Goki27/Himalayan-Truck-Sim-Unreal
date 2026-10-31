@@ -56,12 +56,12 @@ void FHtsTrafficModule::StartupModule()
 			if (UHtsTrafficSubsystem* Sys = GetSys(World)) Sys->ClearVehicles();
 		})));
 
-	Commands.Add(MakeUnique<FAutoConsoleCommandWithWorldAndArgs>(TEXT("Hts.Traffic.Pause"), TEXT("Pauses or resumes the simulation clock. Args: [0|1], toggles with none"),
+	Commands.Add(MakeUnique<FAutoConsoleCommandWithWorldAndArgs>(TEXT("Hts.Traffic.Pause"), TEXT("Pauses or resumes the simulation clock. Args: 1 = pause, 0 = resume, none = toggle"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UHtsTrafficSubsystem* Sys = GetSys(World);
 			if (!Sys) return;
-			const bool bNewPaused = Args.Num() > 0 ? FCString::Atoi(*Args[0]) == 0 : !Sys->IsPaused();
+			const bool bNewPaused = Args.Num() > 0 ? FCString::Atoi(*Args[0]) != 0 : !Sys->IsPaused(); // 1 pauses, 0 resumes (it read backwards until 31 Oct 2026)
 			Sys->SetPaused(bNewPaused);
 			UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Pause: %s"), bNewPaused ? TEXT("paused") : TEXT("running"));
 		})));

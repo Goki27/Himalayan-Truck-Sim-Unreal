@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HtsContact.h"
 #include "HtsLamps.h"
 #include "HtsTrafficGround.h"
@@ -2022,3 +2023,31 @@ bool FHtsTrafficMeetingHintReaderDoesNotWait::RunTest(const FString&)
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+// "Hts.Traffic.Pause 1" pauses, "0" resumes, no argument toggles (sky's bug report 31 Oct 2026: the argument read backwards, 1 resumed)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficPauseCommandTest, "Hts.Traffic.PauseCommandOneMeansPause", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficPauseCommandTest::RunTest(const FString& Parameters)
+{
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	auto Run = [&](const TCHAR* Cmd) { IConsoleManager::Get().ProcessUserConsoleInput(Cmd, *GLog, World); };
+	Sys->SetPaused(false);
+	Run(TEXT("Hts.Traffic.Pause 1"));
+	TestTrue(TEXT("Pause 1 pauses a running world"), Sys->IsPaused());
+	Run(TEXT("Hts.Traffic.Pause 1"));
+	TestTrue(TEXT("Pause 1 keeps a paused world paused"), Sys->IsPaused());
+	Run(TEXT("Hts.Traffic.Pause 0"));
+	TestFalse(TEXT("Pause 0 resumes"), Sys->IsPaused());
+	Run(TEXT("Hts.Traffic.Pause 0"));
+	TestFalse(TEXT("Pause 0 keeps a running world running"), Sys->IsPaused());
+	Run(TEXT("Hts.Traffic.Pause"));
+	TestTrue(TEXT("no argument toggles: running -> paused"), Sys->IsPaused());
+	Run(TEXT("Hts.Traffic.Pause"));
+	TestFalse(TEXT("no argument toggles: paused -> running"), Sys->IsPaused());
+	Run(TEXT("Hts.Traffic.Pause 2"));
+	TestTrue(TEXT("any non-zero number pauses"), Sys->IsPaused());
+	Sys->SetPaused(false);
+	return true;
+}
