@@ -4,16 +4,16 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 15:45
+Last update: Sat 31 Oct 15:55
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
 | 1 | look20 test run (level 20, famous-spots tour, roadside chain) | road | P0 | 70 % | Sat 31 Oct 17:30 | killed ~14:55 by a shell restart after the frames; stale lock released 15:02; tour + roadside chain re-run after #53, sky, env-gap |
 | 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 100 % | Sat 31 Oct 15:20 | DONE 15:02 (Result: Succeeded) |
 | 3 | Sky check: night headlights + wet ground not white | sky | P0 | 70 % | Sat 31 Oct 18:30 (was 17:15) | REOPENED: corridor night frames had the player lamps OFF (engine off); veil = traffic lights in the fog (factor 10-40); redo sky6 |
-| 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 75 % | Sat 31 Oct 22:00 | orders given 14:0x |
+| 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 90 % | Sat 31 Oct 22:00 | orders given 14:0x |
 | 5 | Kosi arch: road joint + arch shape | road + bridge-builder | P0 | 60 % | Sat 31 Oct 20:00 | kit z-fight fixed bcf0ae8e7 (arch 80 %); level-side items with road; in-game proof after the cook |
-| 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 80 % | Sat 31 Oct 20:00 | e763889df (328/328); the only gantry on the route; in game after #53 + proof frame after sky's hold; km 46.2 vs 44.8 open |
+| 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 90 % | Sat 31 Oct 20:00 | e763889df (328/328); the only gantry on the route; in game after #53 + proof frame after sky's hold; km 46.2 vs 44.8 open |
 | 7 | Traffic: 20 of 76 hairpin stand-offs → 0 | traffic | P1 | 40 % | Sat 31 Oct 21:00 | corridor graph in main (088496524) |
 | 8 | Packaged 3-bridge drive | bridge-builder | P1 | 60 % | Sat 31 Oct 19:00 | at risk: needs look20 by 17:15 (cook 1-1.5 h + drives 15 min); else look20 + 1 h 45 |
 | 9 | Kumaon trial (old map restored) | road | P1 | 50 % | Sat 31 Oct 21:00 | after look20 |
