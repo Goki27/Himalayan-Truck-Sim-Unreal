@@ -286,7 +286,15 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 		FLinearColor E;
 		UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(L.GetLens(I)->GetMaterial(0));
 		TestTrue(TEXT("the lens glows"), L.GetLens(I)->IsVisible() && M && M->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("EmissiveColor")), E));
-		TestTrue(FString::Printf(TEXT("lens %d glows a few hundred cd/m2 at most (%.0f)"), I, E.GetMax()), E.GetMax() > 1.0f && E.GetMax() <= static_cast<float>(Hts::MaxLensNits));
+		if (I == 0)
+		{
+			// a headlamp face shows its beam's intensity over its area toward the viewer (Hts::HeadlampNits, since ed206bfc1): until the first tick it is
+			// seen from straight ahead on the horizon, over the cut-off (about 200 cd over a 14 cm lens: about 13,000 cd/m2), never over hts.Lamps.LensMaxNits
+			const float Cap = IConsoleManager::Get().FindConsoleVariable(TEXT("hts.Lamps.LensMaxNits"))->GetFloat();
+			const double Want = Hts::HeadlampNits(false, Hts::DippedBeam(L.GetLampHeightM()).AimDownDeg, 0.0, 0.0, Rig.Layout.HeadLensCm, Cap);
+			TestTrue(FString::Printf(TEXT("the headlamp face glows as I / A seen from ahead (%.0f cd/m2, want %.0f, cap %.0f)"), E.GetMax(), Want, Cap), FMath::IsNearlyEqual(E.GetMax(), static_cast<float>(Want), static_cast<float>(0.01 * Want) + 1.0f) && E.GetMax() <= Cap && Want > 1000.0);
+		}
+		else TestTrue(FString::Printf(TEXT("lens %d glows a few hundred cd/m2 at most (%.0f)"), I, E.GetMax()), E.GetMax() > 1.0f && E.GetMax() <= static_cast<float>(Hts::MaxLensNits));
 	}
 	// main beam: its profile (the lobe on the horizon), its candela, drawn further
 	S.bMain = true; L.SetState(S);
