@@ -4,16 +4,16 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 17:55
+Last update: Sat 31 Oct 18:15
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
 | 1 | look20-24 test runs + famous-spots tour | road | P0 | 85 % | Sat 31 Oct 21:30 (was 20:00) | lock wait (traffic idle lock 17:20-17:37); then #58 → FurnCells full → look23 (~19:40) → look24 |
 | 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 100 % | Sat 31 Oct 15:20 | DONE 15:02 (Result: Succeeded) |
 | 3 | Sky check: night headlights + wet ground not white | sky | P0 | 100 % | Sat 31 Oct 17:15 | DONE ~16:30: beam proven with the lamp check on every frame (road in beam 0.15 cd/m², a real 5 lux dipped beam gives ~0.13) |
-| 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 90 % | Sat 31 Oct 22:00 | orders given 14:0x |
+| 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 100 % | Sat 31 Oct 22:00 | DONE except hairpin-apex blocks + apex ground (moved to #27): walls removed, P2 valley blocks in, brown road fixed, hairpin grade K33c in look23 |
 | 5 | Kosi arch: road joint + arch shape | road + bridge-builder | P0 | 65 % | Sat 31 Oct 21:30 (was 20:00) | FOUND: the whole bridge kit stood 4 m sideways since look18 (G14n 7ad3e75cc fixes); earlier seam/C20 numbers measured the kit edge; look23 re-measures |
-| 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 90 % | Sat 31 Oct 20:00 | e763889df (328/328); the only gantry on the route; in game after #53 + proof frame after sky's hold; km 46.2 vs 44.8 open |
+| 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 100 % | Sat 31 Oct 20:00 | DONE: in game, same-place frame = visual review 38; open: drains in the rock face (env-gap) |
 | 7 | Traffic: 20 of 76 hairpin stand-offs → 0 | traffic | P1 | 100 % | Sat 31 Oct 21:00 | DONE aad243c60: 74/76 through, 0 contacts; hairpin 0 covered by the entry rule (head decision) |
 | 8 | Packaged 3-bridge drive | bridge-builder | P1 | 60 % | Sat 31 Oct 21:00 (was 19:00) | waits for the truss gradient fix (#24) + road mirror + look22 |
 | 9 | Kumaon trial (old map restored) | road | P1 | 100 % | Sat 31 Oct 21:00 | DONE 16:25: 126/126 repaired, -4.3 % memory, committed; full FurnCells repair (1353) after look22 |
@@ -31,7 +31,7 @@ Last update: Sat 31 Oct 17:55
 | 24 | Truss + Bailey bridges built level while the road climbs (Tandi +5 %: asphalt 3.6 m into the portals) | bridge-builder + road | P0 | 60 % | Sat 31 Oct 17:30 | kit fixed 248deb539 (5.0 m portal headroom); road mirrors it + look22 |
 | 25 | Traffic: reverse through a junction onto a side road (forced hairpin-0 scene) | traffic | P2 | 0 % | Mon 2 Nov 18:00 | after the in-game corridor check |
 | 26 | Far-terrain horizon ring (no blue map edge at the Kosi gorge; 30 m DEM, 40 km) | road | P1 | 0 % | Sun 1 Nov 18:00 | region button R2g |
-| 27 | Canopy-corrected DEM (SRTM reads tree tops: Majkhali box cuts, pale flat ridges); ETH canopy height 10 m CC BY 4.0 | road | P0 | 0 % | Tue 3 Nov 18:00 | starts Sun after #11; then R2i junction height smoothing |
+| 27 | Canopy-corrected DEM (SRTM reads tree tops: Majkhali box cuts, pale flat ridges); ETH canopy height 10 m CC BY 4.0 | road | P0 | 0 % | Tue 3 Nov 18:00 | starts Sun after #11; then R2i junction smoothing; includes the hairpin-apex ground (outer side 4 m above the road on 23 of 39) + apex blocks |
 | 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P2 | 10 % | Mon 2 Nov | cause found 30 Oct |
 | 20 | Optimization picks (Nanite→LODs, AO half) | perf | P2 | 0 % | Mon 2 Nov | head decides (standing yes) |
 | 21 | People + animals (Mass AI) | traffic | P3 | 10 % | after the full map | research done |
