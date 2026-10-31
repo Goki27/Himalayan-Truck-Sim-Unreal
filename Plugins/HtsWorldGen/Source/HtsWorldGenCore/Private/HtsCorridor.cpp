@@ -1737,6 +1737,17 @@ void HtsCorridor::GradeProfile(FRoad& R, const FSpec& Spec)
 		{
 			const double Half = 0.5 * FMath::Max(H.RadiusM, 0.0) * FMath::DegreesToRadians(FMath::Abs(H.TurnDeg)) + Spec.HairpinTransitionM;
 			for (int32 i = 0; i < Nn; ++i) if (FMath::Abs(S[i] - H.AtM) <= Half) Caps[i] = FMath::Min(Caps[i], Spec.HairpinMaxGrade);
+			// K33c (look21 review, 31 Oct): the 30 m DEM at a hairpin's apex holds the spur or the gully the bend sits on, not the road shelf (the NH 109 hairpin above Kosi read a 1 m hump over
+			// 50 m before its apex on a 6-7 % descent: "flat after the turn"); a hairpin exists to gain height, so the heights across the bend's window (the arc, the transitions and a vertical
+			// curve on each side) run straight between the window's ends before the caps shape the bend; the envelope check below still reads the DEM (a hump beyond its tolerance relaxes the caps)
+			const double Lw = Half + VerticalCurveOf(R.Highway, Spec);
+			int32 I0 = INDEX_NONE, I1 = INDEX_NONE;
+			for (int32 i = 0; i < Nn; ++i) { if (I0 == INDEX_NONE && S[i] >= H.AtM - Lw) I0 = i; if (S[i] <= H.AtM + Lw) I1 = i; }
+			if (I0 != INDEX_NONE && I1 > I0 + 1)
+			{
+				const double Z0 = R.Centre[I0].Z, Z1 = R.Centre[I1].Z, L01 = FMath::Max(S[I1] - S[I0], 1e-9);
+				for (int32 i = I0 + 1; i < I1; ++i) R.Centre[i].Z = Z0 + (Z1 - Z0) * (S[i] - S[I0]) / L01;
+			}
 		}
 	}
 	// the envelope's deviation from the DEM may use the DEM's own uncertainty (C06's 1 x envelope per point: LE90 + 9 m x the DEM slope) and no more: a road the cap would move

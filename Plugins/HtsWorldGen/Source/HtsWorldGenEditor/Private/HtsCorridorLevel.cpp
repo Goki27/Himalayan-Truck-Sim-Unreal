@@ -1040,6 +1040,21 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		{
 			FCollisionQueryParams Qs(SCENE_QUERY_STAT(HtsDeckSeam), false);
 			const HtsCorridorRoads::FFrame Fs = FrameOf(P);      // G14i: the joints are in the network's game frame; the level stands at that plus the frame offset (look18 probed 4 m beside every node)
+			// K33c (31 Oct): the frozen terrain's height at a probe point, to tell a stale landscape from a seat that never happened (look22: the landscape read 25.7 cm above deck 684410131 at its
+			// abutment line while the template's R16 holds it 54 cm below the deck). The level's world = grid (x east, y north) with y mirrored; a probe point is network game + the frame offset
+			TArray<uint8> R16Bytes; const bool bR16 = FFileHelper::LoadFileToArray(R16Bytes, *P.R16) && R16Bytes.Num() == int64(P.Verts) * int64(P.Verts) * 2;
+			auto R16At = [&](const FVector2d& Pn) -> double
+			{
+				if (!bR16 || P.QuadM <= 0.0) return -1e30;      // (no height: the R16 missing or the point outside it)
+				const double Gx = Pn.X + Fs.OffX, Gy = -(Pn.Y + Fs.OffY);
+				const double C = (Gx - P.X0) / P.QuadM, Rw = (P.Y0 - Gy) / P.QuadM;
+				const int32 C0 = FMath::FloorToInt32(C), R0 = FMath::FloorToInt32(Rw);
+				if (C0 < 0 || R0 < 0 || C0 + 1 >= P.Verts || R0 + 1 >= P.Verts) return -1e30;      // (no height: the R16 missing or the point outside it)
+				const uint16* V = reinterpret_cast<const uint16*>(R16Bytes.GetData());
+				auto H = [&](int32 Rr, int32 Cc) { return P.ActorZM + (double(V[int64(Rr) * P.Verts + Cc]) - 32768.0) * P.ZScale / 12800.0; };
+				const double Fc = C - C0, Fr = Rw - R0;
+				return (H(R0, C0) * (1.0 - Fc) + H(R0, C0 + 1) * Fc) * (1.0 - Fr) + (H(R0 + 1, C0) * (1.0 - Fc) + H(R0 + 1, C0 + 1) * Fc) * Fr;
+			};
 			int32 Logged = 0;
 			for (const TSharedPtr<FJsonValue>& V : *Ja)
 			{
@@ -1063,7 +1078,10 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 				if (!HitZ(A2 + I2 * 0.1, Zd, Wd) || !HitZ(A2 + R2 * 0.1, Zr, Wr)) { if (++Logged <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("deck seam: deck %lld / road %lld: no surface 10 cm from the node"), DeckWay, RoadWay); continue; }
 				const double StepCm = FMath::Abs(Zd - Zr);
 				++DeckSeams; DeckSeamPads += bPad; DeckSeamWorstCm = FMath::Max(DeckSeamWorstCm, StepCm);
-				if (StepCm > 2.0) { ++DeckSeamsOver; if (++Logged <= 30) UE_LOG(LogHtsWorldGen, Log, TEXT("deck seam: deck %lld / road %lld (bend %.0f deg%s): %.1f cm step at the abutment line (%s %.0f cm | %s %.0f cm)"), DeckWay, RoadWay, Bend, bPad ? TEXT(", pad") : TEXT(""), StepCm, *Wd, Zd, *Wr, Zr); }
+				FString LsNote;      // K33c: a landscape hit against the frozen R16 there
+				if (Wd.Contains(TEXT("Landscape"))) { const double Rz = R16At(A2 + I2 * 0.1); if (Rz > -1e29) LsNote += FString::Printf(TEXT("; deck side: the landscape %+.1f cm against the frozen R16"), Zd - Rz * 100.0); }
+				if (Wr.Contains(TEXT("Landscape"))) { const double Rz = R16At(A2 + R2 * 0.1); if (Rz > -1e29) LsNote += FString::Printf(TEXT("; road side: the landscape %+.1f cm against the frozen R16"), Zr - Rz * 100.0); }
+				if (StepCm > 2.0) { ++DeckSeamsOver; if (++Logged <= 30) UE_LOG(LogHtsWorldGen, Log, TEXT("deck seam: deck %lld / road %lld (bend %.0f deg%s): %.1f cm step at the abutment line (%s %.0f cm | %s %.0f cm)%s"), DeckWay, RoadWay, Bend, bPad ? TEXT(", pad") : TEXT(""), StepCm, *Wd, Zd, *Wr, Zr, *LsNote); }
 				else if (bPad && ++Logged <= 30) UE_LOG(LogHtsWorldGen, Log, TEXT("deck seam: deck %lld / road %lld (bend %.0f deg, pad): %.1f cm, flush"), DeckWay, RoadWay, Bend, StepCm);
 			}
 		}

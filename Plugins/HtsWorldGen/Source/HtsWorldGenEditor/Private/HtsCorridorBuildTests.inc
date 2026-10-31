@@ -387,6 +387,34 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 			C.Check(Found.Num() == 1 && InBend <= 0.03 && Steepest <= 0.07 + 1e-6, FString::Printf(TEXT("K33 the hairpin: %d found, the grade through its middle 20 m %.2f %% (1 in 40 = 2.5 %%, the vertical curves blend a little), steepest on the road %.2f %%"), Found.Num(), 100.0 * InBend, 100.0 * Steepest));
 			C.Check(MaxStep <= 0.02, FString::Printf(TEXT("K33 the vertical curves: no grade change over 2 %% between consecutive 5 m segments on a 50 km/h road (largest %.2f %%; Table 6.13: 30 m curves)"), 100.0 * MaxStep));
 		}
+		// K33c (look21 review 31 Oct, "flat after the hairpin turn": the NH 109 hairpin above Kosi read +2.4 % for 50 m before its apex on a 6-7 % descent): the 30 m DEM at a hairpin's apex
+		// holds the spur or the gully the bend sits on, not the road shelf, so the DEM profile humps or dips there; a hairpin exists to gain height, so the road climbs through it monotonically.
+		// GradeProfile runs the heights straight across the bend's window (the arc, its transitions and a vertical curve on each side) before the caps: a trunk descending 6 % with a +8 m
+		// DEM hump at the apex (the NH 109 hairpin above Kosi: the DEM 10 m above its chord at the apex, the built profile kept +3.4 m of it and reversed) keeps no local extremum inside the window, 1 in 40 through the bend, at most 7 % anywhere
+		{
+			HtsCorridor::FRoad Hr; Hr.Highway = TEXT("trunk"); Hr.Width.FinalM = 7.0;
+			TArray<FVector2d> Plan;
+			for (double x = -120.0; x <= 0.0; x += 5.0) Plan.Add(FVector2d(x, 0.0));
+			for (double a = -75.0; a <= 90.0; a += 15.0) Plan.Add(FVector2d(15.0 * FMath::Cos(FMath::DegreesToRadians(a)), 15.0 + 15.0 * FMath::Sin(FMath::DegreesToRadians(a))));
+			for (double x = -5.0; x >= -120.0; x -= 5.0) Plan.Add(FVector2d(x, 30.0));
+			TArray<FVector2d> Dense; HtsCorridor::Densify(Plan, 5.0, Dense);
+			TArray<double> Sa; double Sacc = 0.0;
+			for (int32 i = 0; i < Dense.Num(); ++i) { if (i > 0) Sacc += (Dense[i] - Dense[i - 1]).Size(); Sa.Add(Sacc); }
+			TArray<FHairpin> Found0; { TArray<FVector3d> Flat3; for (const FVector2d& P : Dense) Flat3.Add(FVector3d(P.X, P.Y, 0.0)); FindHairpins(Flat3, 120.0, 60.0, Found0); }
+			const double Apex = Found0.Num() ? Found0[0].AtM : 0.5 * Sacc;
+			for (int32 i = 0; i < Dense.Num(); ++i) { const double Z = 1000.0 - 0.06 * Sa[i] + 8.0 * FMath::Exp(-FMath::Square((Sa[i] - Apex) / 30.0)); Hr.Centre.Add(FVector3d(Dense[i].X, Dense[i].Y, Z)); Hr.DemZ.Add(Z); Hr.DemSlope.Add(0.06); }
+			GradeProfile(Hr, Gs);
+			const double Half = Found0.Num() ? 0.5 * Found0[0].RadiusM * FMath::DegreesToRadians(FMath::Abs(Found0[0].TurnDeg)) + Gs.HairpinTransitionM : 0.0, Lw = Half + Gs.VerticalCurveMainM;
+			int32 Turns = 0; double InBend = 0.0, Steepest = 0.0, LastDz = 0.0, HumpM = 0.0;
+			for (int32 i = 1; i < Hr.Centre.Num(); ++i)
+			{
+				const double Ds = FMath::Max(Sa[i] - Sa[i - 1], 1e-9), Dz = Hr.Centre[i].Z - Hr.Centre[i - 1].Z, G = FMath::Abs(Dz) / Ds;
+				Steepest = FMath::Max(Steepest, G);
+				if (FMath::Abs(Sa[i] - Apex) <= 10.0) InBend = FMath::Max(InBend, G);
+				if (Sa[i - 1] >= Apex - Lw && Sa[i] <= Apex + Lw) { if (FMath::Abs(Dz) > 1e-3 && FMath::Abs(LastDz) > 1e-3 && Dz * LastDz < 0.0) ++Turns; if (FMath::Abs(Dz) > 1e-3) LastDz = Dz; HumpM = FMath::Max(HumpM, Hr.Centre[i].Z - (1000.0 - 0.06 * Sa[i])); }
+			}
+			C.Check(Found0.Num() == 1 && Turns == 0 && HumpM <= (0.06 - Gs.HairpinMaxGrade) * Half + 0.3 && InBend <= 0.03 && Steepest <= 0.07 + 1e-6, FString::Printf(TEXT("K33c a hairpin on a DEM hump: no local extremum inside the bend's window of +-%.0f m (%d grade reversals) and the profile within the cap's own deficit of the 6 %% line there (at most %.2f m above it, allowed %.2f = (6 %% - 2.5 %%) x the bend's half length + 0.3 m for the vertical curves; the cap kept half the hump before: 4.73 m), 1 in 40 through the bend (%.2f %%), steepest %.2f %%"), Lw, Turns, HumpM, (0.06 - Gs.HairpinMaxGrade) * Half + 0.3, 100.0 * InBend, 100.0 * Steepest));
+		}
 		// a 40 m deck whose DEM ends differ by 7.52 m (the Kosi deck, 18.8 %): the low end rises to the 5 % cap, the deck stays straight; a bore (no cap) keeps its ends
 		TArray<FVector3d> Deck; for (int32 i = 0; i <= 8; ++i) Deck.Add(FVector3d(i * 5.0, 0.0, 1146.89 - 7.52 * i / 8.0));
 		TArray<FVector3d> Bore = Deck;
