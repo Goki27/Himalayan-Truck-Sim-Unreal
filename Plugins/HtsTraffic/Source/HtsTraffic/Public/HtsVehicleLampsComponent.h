@@ -37,6 +37,8 @@ public:
 	void SetState(const Hts::LampState& State);
 	/** hts.Lamps.Player: -1 automatic (default), 0 always dark, 1 headlamps always on. */
 	static int32 LampMode();
+	/** The headlamp lights that burn now (visible, with a candela): logged as a LAMPSTATE line at every change, which the night camera scripts check at each capture. */
+	int32 HeadLitCount() const;
 
 	const Hts::LampState& GetState() const { return Shown; }
 	USpotLightComponent* GetHeadLight(int32 Side) const { return Head.IsValidIndex(Side) ? Head[Side].Get() : nullptr; } // 0 left, 1 right: the whole beam

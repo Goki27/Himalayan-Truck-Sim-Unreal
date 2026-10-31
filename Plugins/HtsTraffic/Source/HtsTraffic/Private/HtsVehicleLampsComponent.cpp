@@ -91,6 +91,13 @@ int32 UHtsVehicleLampsComponent::LampMode()
 	return CVarHtsLampsPlayer.GetValueOnGameThread();
 }
 
+int32 UHtsVehicleLampsComponent::HeadLitCount() const
+{
+	int32 Lit = 0;
+	for (const USpotLightComponent* H : Head) if (H && H->IsVisible() && H->Intensity > 0.f) ++Lit;
+	return Lit;
+}
+
 USpotLightComponent* UHtsVehicleLampsComponent::MakeSignal(const double* At, const FVector& Out, const FLinearColor& Colour, Hts::SignalLampKind Kind)
 {
 	const Hts::SpotBeam B = Hts::SignalSpot(Kind);
@@ -276,6 +283,9 @@ void UHtsVehicleLampsComponent::SetState(const Hts::LampState& Wanted)
 				LensMaterial[I]->SetVectorParameterValue(TEXT("EmissiveColor"), GHeadWhite * static_cast<float>(Hts::HeadlampNits(S.bMain, Hts::DippedBeam(HeadHeightM).AimDownDeg, 0.0, 0.0, HeadLensCm, CVarHtsLampsLensMaxNits.GetValueOnGameThread())));
 		}
 		SetComponentTickEnabled(bOn);
+		// one line at every change: a night capture meant with the beam on must come after "lit 2 of 2" (31 Oct: the corridor frames were shot with the lamps off)
+		UE_LOG(LogTemp, Log, TEXT("LAMPSTATE headlamps lit %d of %d, %s beam, %.0f cd, hts.Lamps.Player %d"), HeadLitCount(), Head.Num(), S.bMain ? TEXT("main") : TEXT("dipped"),
+			Head.Num() > 0 && Head[0] ? Head[0]->Intensity : 0.f, LampMode());
 	}
 	if (bRearChange)
 	{

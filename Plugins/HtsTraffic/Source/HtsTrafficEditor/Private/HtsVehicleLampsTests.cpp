@@ -200,9 +200,11 @@ bool FHtsPlayerLampsTest::RunTest(const FString&)
 	for (int32 I = 0; I < 2; ++I) TestFalse(TEXT("switched off: headlamp dark"), L.GetHeadLight(I)->IsVisible());
 	for (int32 I = 0; I < 8; ++I) TestFalse(TEXT("switched off: lens dark"), L.GetLens(I)->IsVisible());
 	TestFalse(TEXT("switched off: rear dark"), L.GetRearLight(0)->IsVisible());
+	TestEqual(TEXT("switched off: no headlamp counts as lit (the LAMPSTATE log line)"), L.HeadLitCount(), 0);
 	Switch->Set(1, ECVF_SetByCode);                                   // forced on: the headlamps and position lamps burn by day too
 	L.SetState(Hts::LampState());
 	TestTrue(TEXT("forced on: headlamps lit by day"), L.GetHeadLight(0)->IsVisible() && L.GetRearLight(0)->IsVisible());
+	TestEqual(TEXT("forced on: both headlamps count as lit (the LAMPSTATE log line)"), L.HeadLitCount(), 2);
 	Switch->Set(-1, ECVF_SetByCode);                                  // automatic for the rest
 	L.SetState(Hts::LampState());
 
