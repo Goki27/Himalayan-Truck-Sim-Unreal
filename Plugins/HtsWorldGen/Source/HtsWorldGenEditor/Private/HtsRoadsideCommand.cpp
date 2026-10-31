@@ -7,6 +7,7 @@
 #include "HtsWorldGenCommandlet.h"
 #include "HtsWorldGenCore.h"
 
+#include "Algo/BinarySearch.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
@@ -251,13 +252,23 @@ namespace
 			const TArray<FTransform>* G = Got.Find(M.Key);
 			const int32 N = G ? G->Num() : 0;
 			if (N != M.Value.Num()) { ++Failed; UE_LOG(LogHtsWorldGen, Error, TEXT("roadside check: %s: %d in the map, %d in the file"), *M.Key, N, M.Value.Num()); continue; }
-			// every file instance has a map instance within 1 cm (sorted by x; the sets are small per mesh)
+			// every file instance has a map instance within 1 cm
 			TArray<FVector> A, B;
 			for (const FTransform& T : M.Value) A.Add(T.GetLocation());
 			for (const FTransform& T : *G) B.Add(T.GetLocation());
-			auto ByX = [](const FVector& L, const FVector& R) { return L.X < R.X || (L.X == R.X && L.Y < R.Y); };
+			// matched in 3D, each map instance once, searched in the 1 cm x window: pairing two sorted lists mis-paired a board's letters stacked at one x, y
+			// (the "k" of "km" on every line; main run 31 Oct: 3 false fails)
+			auto ByX = [](const FVector& L, const FVector& R) { return L.X < R.X; };
 			A.Sort(ByX); B.Sort(ByX);
-			for (int32 i = 0; i < A.Num(); ++i) { ++Checked; if (FVector::Dist(A[i], B[i]) > 1.0) { ++Failed; UE_LOG(LogHtsWorldGen, Error, TEXT("roadside check: %s at %s is at %s in the map"), *M.Key, *A[i].ToString(), *B[i].ToString()); break; } }
+			TArray<bool> Used; Used.SetNumZeroed(B.Num());
+			for (const FVector& P : A)
+			{
+				int32 j = Algo::LowerBound(B, FVector(P.X - 1.0, 0.0, 0.0), ByX);
+				bool bHit = false;
+				for (; j < B.Num() && B[j].X <= P.X + 1.0; ++j) if (!Used[j] && FVector::Dist(P, B[j]) <= 1.0) { Used[j] = bHit = true; break; }
+				if (bHit) ++Checked;   // "placed as in the file" counts the matched ones
+				else { ++Failed; UE_LOG(LogHtsWorldGen, Error, TEXT("roadside check: %s at %s has no map instance within 1 cm"), *M.Key, *P.ToString()); break; }
+			}
 		}
 		// collision: every roadside component blocks (a barrier must stop a truck) and every mesh has collision geometry. The live trace test runs in the editor (frames script):
 		// a commandlet never ticks, and its traces reached 3 of 43 stones' instance bodies

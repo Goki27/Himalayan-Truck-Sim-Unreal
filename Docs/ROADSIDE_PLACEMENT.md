@@ -202,7 +202,24 @@ NH 109 (`chainage/NH109.json`):
 | Corridor A (old route-only build `ar_roads`) | Tested: 59,845 pieces, audit 0 failed; the UE task's output is byte-identical to the standalone run |
 | Private copy HtsDevInfra: level, spawn, check | Tested: 59,845 / 59,845 in place, 6,670 components block; live editor traces 43 / 43 km stones at 66 / 108 cm (IRC:8 660 / 1075 mm) |
 | Frames next to the photos of the same stretches | Done in the private copy (`claude_temp/env_gap/place/ue/sheets`). The copy renders the ground as snow (no game module); the pieces render correctly |
-| Main map | Not done: waits for road's R2 (graph and surfaces final), then under the editor lock |
+| Main map | Done 31 Oct, see "Main run (31 Oct)" |
+
+## Main run (31 Oct)
+
+- **Run:** `BOARDS=1 bash claude_temp/env_gap/place/ue/run_main_roadside.sh` on road's frozen `ar_square_level`, main binaries 8471d33ff, under the editor lock as env-gap.
+  Road's corridor rebuilds re-run it with `NOLOCK=1 NOIMPORT=1` (Docs/RUNBOOK_ROADS.md section K).
+- **Imports:** 34 sign plates and chevrons (`-Replace`), 0 failed; the 43 lettered NH109 km stones, 0 failed.
+- **Roadside:** 386,321 pieces, 17,913 skipped, audit 0 failed, 26.7 s. Boards of the sign stage: 6 direction, 4 town (259 board parts).
+- **RoadsideLevel:** 386,580 instances of 119 meshes in 4,850 cell actors, saved.
+- **CheckRoadsideLevel:** 386,535 of 386,580 matched, 3 failed. All 3 were false: a board's letters stack at one x, y (the "k" and "m" of "km" on each line, two arrows),
+  and the check paired two lists sorted by x, y, so stacked letters swapped partners. Fixed in this commit: each file instance is matched in 3D to an unused map
+  instance within 1 cm, searched in the 1 cm x window; "placed" counts matches only. Proven in the private copy: corridor A 50,470 / 50,470, 0 failed;
+  the same file with one letter moved 2 cm: 1 failed. Main's check passes after the next editor rebuild.
+- **In the main editor (frames run):** all 259 board parts matched in 3D within 1 cm; live traces hit all 43 km stones (top 66 / 108 cm, IRC:8 660 / 1075 mm).
+- **Frames:** `claude_temp/env_gap/place/ue/frames_main`, sheets beside the CC photos in `.../sheets_main` (`frames_main.sh`).
+  - g1_dir "Ranikhet 39 km / Baburkhol 28 km" beside the Kakrighat gantry (the photo the destinations were read from); g1_town bilingual "RANIKHET / ALT. 1800 m".
+  - km107_close: 87E / Ranikhet 5, as the wm_ranikhet_1 stone.
+  - Seen, not the kit: the editor capture renders the ground and the road surface white (snow-like) on main too; the yellow / black walls at the hairpin are not kit pieces (none within 40 m of that shot).
 
 ## Density: as built (default) or code
 
