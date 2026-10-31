@@ -1,9 +1,9 @@
 """Bridge kit (Blender 5.2, headless):
-  "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python make_bridge_kit.py -- [<out_dir>] [--no-export] [--golden <dir>] [--render <dir>]
+  "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python make_bridge_kit.py -- [<out_dir>] [--no-export [--blend]] [--golden <dir>] [--render <dir>]
 Builds every piece twice (clean, _Old), the Geometry Nodes generators (one group per bridge type, + _Old), saves hts_bridge_kit.blend, exports the
 FBX pieces + bridge_kit_manifest.json (hts_infra conventions, as the roadside kit) and, with --golden, the instance lists of the example bridges.
 Tests: check_bridge_kit.py, break_bridge_kit.py (run_tests.sh). Numbers: bridge_params.DIMS. Doc: Docs/BRIDGE_KIT.md."""
-import bpy, json, math, os, sys, tempfile
+import bpy, json, math, os, re, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import bridge_pieces as BPc
 import bridge_params as BP
@@ -88,6 +88,11 @@ def external_pieces():
                 coll.objects.link(o); o.name = n; ob = o
             if ob is not None:      # bake the import transform into the mesh: Object Info 'Original' ignores it
                 ob.data.transform(ob.matrix_basis); ob.matrix_basis.identity()
+                for slot in ob.material_slots:      # the FBX brings its own M_HTS_Infra_* copies (Name.001): use the kit's material, drop the copy (31 Oct)
+                    m = slot.material; base = re.sub(r'\.\d{3}$', '', m.name) if m else None
+                    if m and base != m.name and bpy.data.materials.get(base):
+                        slot.material = bpy.data.materials[base]
+                        if m.users == 0: bpy.data.materials.remove(m)
         if ob is not None: out[n] = ob
     lc = bpy.context.view_layer.layer_collection.children.get('HTS_Bridge_External')
     if lc: lc.exclude = True
@@ -269,6 +274,8 @@ if __name__ == '__main__':
     opts = [a for a in argv if a.startswith('--')]
     out = next((a for a in argv if not a.startswith('--') and argv[argv.index(a) - 1] not in ('--golden', '--render')), OUT_DEFAULT)
     man = build_all(out, export='--no-export' not in opts)
+    if '--no-export' in opts and '--blend' in opts:          # the .blend alone, into <out_dir> (31 Oct: a new file while the old one is open in the producer's Blender)
+        os.makedirs(out, exist_ok=True); save_blend(os.path.join(out, BLEND_NAME))
     print('KIT', man['piece_count'], 'pieces', man['tris_total'], 'triangles', 'groups', man['groups'])
     for flag in ('--golden', '--render'):
         if flag in argv:

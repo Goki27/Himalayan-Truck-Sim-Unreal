@@ -467,6 +467,21 @@ Per bridge: `claude_temp/bridges/ue/hulls_per_bridge.tsv`. The largest share is 
   - a break test: an RCC deck with `DrawWear` 0 is caught as a 56 mm step.
 - **Totals:** params 64, kit 714, break 42.
 
+
+**The saved .blend (31 Oct, producer review):**
+- The `_Old` node groups are the weathered twins of each generator. A demo uses one when its parameter file says weathering > 0.5: Kosi (1923), the SP:13 arch, the 80 m jhula and the 45.7 m truss.
+- **Real defects in the file saved at 08:46:**
+  - it predated the asphalt change e4e37fb5b (RCC and truss demos off their golden lists);
+  - env-gap's 2 FBX pieces brought duplicate materials (`M_HTS_Infra_Concrete.001` and others). `external_pieces()` now maps them onto the kit's own materials.
+- `make_bridge_kit.py -- <dir> --no-export --blend` writes the .blend alone.
+- `check_bridge_blend.py` tests a saved file:
+  - no `Name.001` duplicates;
+  - each generator and its `_Old` twin with the same inputs;
+  - each demo on the group its weathering picks, and each demo making its golden list (1 cm);
+  - asphalt on by default.
+- `run_tests.sh` builds and checks a fresh .blend: 58 tests, and the old file fails 5 of them.
+- The current file is `assets/bridges/hts_bridge_kit_2026-10-31.blend`.
+
 ## 9. Source table (generated from `bridge_params.DIMS`)
 
 Tags:
