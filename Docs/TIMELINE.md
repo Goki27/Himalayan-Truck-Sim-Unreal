@@ -4,15 +4,15 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 17:25
+Last update: Sat 31 Oct 17:55
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
-| 1 | look20-24 test runs + famous-spots tour | road | P0 | 90 % | Sat 31 Oct 20:00 (was 17:30) | look22 done (15 of 16 sheets, seams 6 of 143 > 2 cm); look23 (hairpin + VIL asphalt) ~18:40, look24 (bridges) ~20:00 |
+| 1 | look20-24 test runs + famous-spots tour | road | P0 | 85 % | Sat 31 Oct 21:30 (was 20:00) | lock wait (traffic idle lock 17:20-17:37); then #58 → FurnCells full → look23 (~19:40) → look24 |
 | 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 100 % | Sat 31 Oct 15:20 | DONE 15:02 (Result: Succeeded) |
 | 3 | Sky check: night headlights + wet ground not white | sky | P0 | 100 % | Sat 31 Oct 17:15 | DONE ~16:30: beam proven with the lamp check on every frame (road in beam 0.15 cd/m², a real 5 lux dipped beam gives ~0.13) |
 | 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 90 % | Sat 31 Oct 22:00 | orders given 14:0x |
-| 5 | Kosi arch: road joint + arch shape | road + bridge-builder | P0 | 60 % | Sat 31 Oct 20:00 | kit z-fight fixed bcf0ae8e7 (arch 80 %); level-side items with road; in-game proof after the cook |
+| 5 | Kosi arch: road joint + arch shape | road + bridge-builder | P0 | 65 % | Sat 31 Oct 21:30 (was 20:00) | FOUND: the whole bridge kit stood 4 m sideways since look18 (G14n 7ad3e75cc fixes); earlier seam/C20 numbers measured the kit edge; look23 re-measures |
 | 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 90 % | Sat 31 Oct 20:00 | e763889df (328/328); the only gantry on the route; in game after #53 + proof frame after sky's hold; km 46.2 vs 44.8 open |
 | 7 | Traffic: 20 of 76 hairpin stand-offs → 0 | traffic | P1 | 100 % | Sat 31 Oct 21:00 | DONE aad243c60: 74/76 through, 0 contacts; hairpin 0 covered by the entry rule (head decision) |
 | 8 | Packaged 3-bridge drive | bridge-builder | P1 | 60 % | Sat 31 Oct 21:00 (was 19:00) | waits for the truss gradient fix (#24) + road mirror + look22 |
