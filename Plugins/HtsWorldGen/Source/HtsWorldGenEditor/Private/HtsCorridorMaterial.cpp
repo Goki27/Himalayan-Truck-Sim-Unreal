@@ -171,6 +171,14 @@ bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 	}
 	for (const FMatTex& W : MatData)
 	{
+		// G5c (look16, 31 Oct 08:33): a material run AFTER the level had set the build's ground-use texture wiped it back to no-data, so the grass layer collapsed to bare ground and the
+		// tints could change nothing; a real texture already on the instance (CreateCorridorLevel's T_<map>_GroundUse) is kept
+		UTexture* Cur = nullptr;
+		if (!bNew && MI->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(W.Param)), Cur) && Cur && Cur != NoData[W.Param] && !Cur->GetName().StartsWith(TEXT("T_HTS_NoData")))
+		{
+			OutReport += FString::Printf(TEXT("  %s kept: %s (set by the level step)\n"), W.Param, *Cur->GetPathName());
+			continue;
+		}
 		MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(W.Param)), NoData[W.Param]);
 		OutReport += FString::Printf(TEXT("  %s = T_HTS_NoData_%s, zero in every channel  (%s)\n"), W.Param, W.Param, MatNoGround);
 	}
@@ -211,6 +219,8 @@ namespace
 	constexpr double MatTintMinK = 0.5, MatTintMaxK = 3.0;      // design: a channel is never moved beyond x 3 or under x 0.5 by one read; a clamp is reported
 	const TCHAR* const MatGroundSource = TEXT("midpoint of the straw verge and the pine green measured in wm_bageshwar_kanda_road_01.jpg, 14 Oct season; Y on aged asphalt 0.12, Oke 1987");
 	TOptional<FLinearColor> GGroundRead;
+	struct FGroundTarget { double Y; FVector3d Chroma; FString Source; };
+	TOptional<FGroundTarget> GGroundTarget;
 	constexpr double MatRockMinY = 0.10, MatRockMaxY = 0.30;    // head 31 Oct (rock 0.1-0.3; granite 0.20-0.25, Engineering ToolBox via sky's report): kept when inside, pulled to 0.20 when outside
 
 	double MatY(const FLinearColor& C) { return 0.2126 * C.R + 0.7152 * C.G + 0.0722 * C.B; }
@@ -248,6 +258,7 @@ namespace
 }
 
 void HtsCorridorMaterial::SetGroundRead(const TOptional<FLinearColor>& Read) { GGroundRead = Read; }
+void HtsCorridorMaterial::SetGroundTarget(double Y, const FVector3d& Chroma, const FString& Source) { GGroundTarget = FGroundTarget{ Y, Chroma, Source }; }
 
 bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI, FString& OutReport, FString& OutError)
 {
@@ -285,19 +296,26 @@ bool HtsCorridorMaterial::SetAlbedo(UMaterial* M, UMaterialInstanceConstant* MI,
 	if (GGroundRead.IsSet())
 	{
 		FVector3d Kv;
-		Kc = HtsAlbedo::TintFor(GGroundRead.GetValue(), MatGroundVisY, MatGroundChroma, MatTintMinK, MatTintMaxK, &Kv);
+		const double TgtY = GGroundTarget.IsSet() ? GGroundTarget->Y : MatGroundVisY;
+		const FVector3d TgtChroma = GGroundTarget.IsSet() ? GGroundTarget->Chroma : MatGroundChroma;
+		const FString TgtSource = GGroundTarget.IsSet() ? GGroundTarget->Source : FString(MatGroundSource);
+		Kc = HtsAlbedo::TintFor(GGroundRead.GetValue(), TgtY, TgtChroma, MatTintMinK, MatTintMaxK, &Kv);
 		const FLinearColor& Rd = GGroundRead.GetValue();
 		const FLinearColor Ex(Rd.R * Kc.R, Rd.G * Kc.G, Rd.B * Kc.B, 1.f);
 		const double S = Ex.R + Ex.G + Ex.B;
 		const bool bClamped = Kv.X <= MatTintMinK + 1e-9 || Kv.X >= MatTintMaxK - 1e-9 || Kv.Y <= MatTintMinK + 1e-9 || Kv.Y >= MatTintMaxK - 1e-9 || Kv.Z <= MatTintMinK + 1e-9 || Kv.Z >= MatTintMaxK - 1e-9;
 		OutReport += FString::Printf(TEXT("  albedo: ground as rendered (%.3f, %.3f, %.3f) Y %.3f -> grass tints x (%.3f, %.3f, %.3f) -> expected (%.3f, %.3f, %.3f) Y %.3f, chromaticity r %.3f g %.3f b %.3f (target Y %.2f, r %.3f g %.3f b %.3f: %s)%s\n"),
-			Rd.R, Rd.G, Rd.B, HtsAlbedo::Y709(Rd), Kc.R, Kc.G, Kc.B, Ex.R, Ex.G, Ex.B, HtsAlbedo::Y709(Ex), Ex.R / S, Ex.G / S, Ex.B / S, MatGroundVisY, MatGroundChroma.X, MatGroundChroma.Y, MatGroundChroma.Z, MatGroundSource,
+			Rd.R, Rd.G, Rd.B, HtsAlbedo::Y709(Rd), Kc.R, Kc.G, Kc.B, Ex.R, Ex.G, Ex.B, HtsAlbedo::Y709(Ex), Ex.R / S, Ex.G / S, Ex.B / S, TgtY, TgtChroma.X, TgtChroma.Y, TgtChroma.Z, *TgtSource,
 			bClamped ? TEXT(" [a channel hit the clamp: short of the target]") : TEXT(""));
 	}
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const FLinearColor Kch = i < 2 ? Kc : FLinearColor(1.f, 1.f, 1.f, 1.f);
-		const FLinearColor New(float(Tint[i].R * K[i] * Kch.R), float(Tint[i].G * K[i] * Kch.G), float(Tint[i].B * K[i] * Kch.B), 1.f);
+		// G5: a ground read describes the ground as rendered with the instance's CURRENT tints, so the multiplier applies to those (a second pass converges); without a read the
+		// instance goes back to the parent's defaults
+		FLinearColor Base = Tint[i];
+		if (GGroundRead.IsSet() && i < 2) { FLinearColor Cur; if (MI->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(MatSurfaces[i].TintParam)), Cur)) Base = Cur; }
+		const FLinearColor New(float(Base.R * K[i] * Kch.R), float(Base.G * K[i] * Kch.G), float(Base.B * K[i] * Kch.B), 1.f);
 		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(FName(MatSurfaces[i].TintParam)), New);
 		OutReport += FString::Printf(TEXT("  %s = (%.3f, %.3f, %.3f)  (albedo %.3f -> %.3f: x %.3f; %s)\n"), MatSurfaces[i].TintParam, New.R, New.G, New.B, Y[i], Y[i] * K[i],
 			K[i], i < 2 ? TEXT("grass mix target 0.21, Oke 1987 Table 1.1 grass 0.16-0.26") : (i == 2 ? TEXT("soil target 0.20, design value inside Oke 1987's 0.05-0.40 (head: 0.15-0.25)") : TEXT("rock kept inside 0.10-0.30, else pulled to 0.20 (head 31 Oct)")));

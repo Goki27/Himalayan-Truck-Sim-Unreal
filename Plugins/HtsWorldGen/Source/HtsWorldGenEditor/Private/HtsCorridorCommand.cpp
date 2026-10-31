@@ -368,6 +368,17 @@ namespace
 			if (!(Rd.R > 0.f && Rd.G > 0.f && Rd.B > 0.f && Rd.R <= 1.f && Rd.G <= 1.f && Rd.B <= 1.f)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-GroundRead=r,g,b: every channel must be in (0, 1] (got '%s')"), *GroundRead); return 2; }
 			HtsCorridorMaterial::SetGroundRead(Rd);
 		}
+		FString GroundTarget;
+		if (FParse::Value(*Params, TEXT("GroundTarget="), GroundTarget, false))
+		{
+			// G5 (head 31 Oct): the target as an argument, Y,r,g[,b] (luminance, chromaticity fractions; b = 1 - r - g when left out), so a re-measured target needs no rebuild
+			TArray<FString> C; GroundTarget.ParseIntoArray(C, TEXT(","), true);
+			for (const FString& S : C) if (!S.IsNumeric()) { UE_LOG(LogHtsWorldGen, Error, TEXT("-GroundTarget=Y,r,g[,b] needs numbers (got \'%s\')"), *GroundTarget); return 2; }
+			if (C.Num() != 3 && C.Num() != 4) { UE_LOG(LogHtsWorldGen, Error, TEXT("-GroundTarget=Y,r,g[,b] needs three or four numbers (got \'%s\')"), *GroundTarget); return 2; }
+			const double Ty = FCString::Atod(*C[0]), Tr = FCString::Atod(*C[1]), Tg = FCString::Atod(*C[2]), Tb = C.Num() == 4 ? FCString::Atod(*C[3]) : 1.0 - Tr - Tg;
+			if (!(Ty > 0.0 && Ty <= 1.0 && Tr >= 0.0 && Tg >= 0.0 && Tb >= 0.0 && Tr + Tg + Tb > 0.5 && Tr + Tg + Tb < 1.5)) { UE_LOG(LogHtsWorldGen, Error, TEXT("-GroundTarget: Y in (0, 1], fractions >= 0 summing near 1 (got \'%s\')"), *GroundTarget); return 2; }
+			HtsCorridorMaterial::SetGroundTarget(Ty, FVector3d(Tr, Tg, Tb), FString::Printf(TEXT("-GroundTarget=%s (the caller\'s measurement)"), *GroundTarget));
+		}
 		const bool bOk = HtsCorridorMaterial::Make(Report, Err);
 		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor material: %s"), *Report);
 		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor material: %s"), *Err); return 4; }
@@ -479,7 +490,7 @@ namespace
 			if (!SM) { ++Bad; UE_LOG(LogHtsWorldGen, Warning, TEXT("mesh bounds: %s did not load"), *Assets[i].GetObjectPathString()); continue; }
 			const FBoxSphereBounds Bnd = SM->GetBounds();
 			const bool bFinite = !Bnd.ContainsNaN() && FMath::IsFinite(Bnd.SphereRadius) && Bnd.BoxExtent.GetAbsMax() < 1.0e7 && Bnd.SphereRadius > 0.0;
-			if (bReportAll) UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds all: %s: extent %s, radius %g, fast build %d, finite %d"), *SM->GetPathName(), *Bnd.BoxExtent.ToString(), Bnd.SphereRadius, SM->bDoFastBuild ? 1 : 0, bFinite ? 1 : 0);
+			if (bReportAll) UE_LOG(LogHtsWorldGen, Log, TEXT("mesh bounds all: %s: extent %s, radius %g, fast build %d, finite %d, bytes %lld, full uv %d"), *SM->GetPathName(), *Bnd.BoxExtent.ToString(), Bnd.SphereRadius, SM->bDoFastBuild ? 1 : 0, bFinite ? 1 : 0, (long long)SM->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal), SM->GetNumSourceModels() > 0 && SM->GetSourceModel(0).BuildSettings.bUseFullPrecisionUVs ? 1 : 0);
 			if (SM->bDoFastBuild) ++Fast;
 			if (!bFinite) ++NotFinite;
 			if (bFinite && !SM->bDoFastBuild) continue;

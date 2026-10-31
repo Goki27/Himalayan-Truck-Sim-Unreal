@@ -36,4 +36,6 @@ namespace HtsCorridorMaterial
 	/** G4 (31 Oct 2026): the ground as RENDERED (a BaseColor buffer read of a frame, linear), set before Make: SetAlbedo then tints the grass so the ground lands on the measured
 	 *  Kumaon target (HtsAlbedo::TintFor) instead of leaving the factors at 1. Unset: the factors stay 1 (head 31 Oct). */
 	void SetGroundRead(const TOptional<FLinearColor>& Read);
+	/** G5: the target as given by the caller (-GroundTarget=Y,r,g[,b]); unset: the measured constants of 31 Oct (SetAlbedo). */
+	void SetGroundTarget(double Y, const FVector3d& Chroma, const FString& Source);
 }

@@ -732,7 +732,7 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (Roads.IsValid() && RoadActors != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d road actors for %d cells"), RoadActors, Roads->CellCount()); return false; }
 	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
 	// R6 step 4: the bridge actors and their kit-piece instances against the file; a trace on each built deck 5 m from its start must find the road mesh, not a kit piece
-	int32 BridgeActors = 0, BridgesInFile = 0, DeckTraces = 0, KitFirst = 0, DeckOther = 0, BridgeByLabel = 0, IsmActors = 0, KitNoCollision = 0; int64 BridgeInstances = 0; FString FirstBridgeFolder; TSet<const UStaticMesh*> KitSeen;
+	int32 BridgeActors = 0, BridgesInFile = 0, DeckTraces = 0, KitFirst = 0, DeckOther = 0, BridgeByLabel = 0, IsmActors = 0, KitNoCollision = 0, DeckKitOk = 0, DeckKitOff = 0, DeckRoad = 0; double DeckWorstCm = 0.0; int64 BridgeInstances = 0; FString FirstBridgeFolder; TSet<const UStaticMesh*> KitSeen;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		// look15 (31 Oct 07:43) found 0 bridge actors by folder although the level had saved 74: the label and the component count are counted too, so the next run says where they went
@@ -766,20 +766,31 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 			{
 				if (!B.bBuilt) continue;
 				++BridgesInFile;
+				// C20 (head 31 Oct 08:4x): 1.5 m along the deck (inside every span), from 3 m above the road profile 13 m down: the FIRST hit must be a kit piece within 0.3 m of the profile
+				// (the deck top is the road surface by the bridge frame: HtsBridgeAssembler.h). Bridge ways carry no road mesh since R6, so a road hit means the trace is past a short span,
+				// and the landscape or nothing means the kit blocks nothing (no collision: look15). Until every bridge passes, the corridor is not drivable and the check says so.
 				const double Yaw = FMath::DegreesToRadians(B.YawDeg);
-				const FVector At = B.OriginCm + FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0) * 500.0;
+				const FVector At = B.OriginCm + FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0) * 150.0;
 				FHitResult Hit;
 				++DeckTraces;
-				if (!World->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 100.0), At - FVector(0, 0, 2000.0), ECC_Visibility, Qb)) { if (++DeckOther <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the deck trace at (%.0f, %.0f, %.0f) cm (origin %s, yaw %.1f) hit nothing"), B.Way, At.X, At.Y, At.Z, *B.OriginCm.ToString(), B.YawDeg); continue; }
+				if (!World->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 300.0), At - FVector(0, 0, 1000.0), ECC_Visibility, Qb)) { if (++DeckOther <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the deck trace at (%.0f, %.0f, %.0f) cm (origin %s, yaw %.1f) hit nothing"), B.Way, At.X, At.Y, At.Z, *B.OriginCm.ToString(), B.YawDeg); continue; }
 				const AActor* A = Hit.GetActor();
 				const FString Folder = A ? A->GetFolderPath().ToString() : FString();
-				if (Folder.StartsWith(TEXT("Bridges_Corridor"))) { if (++KitFirst <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the trace 5 m along the deck hit the kit piece actor %s first, not the road mesh"), B.Way, *A->GetActorNameOrLabel()); }
-				else if (!Folder.StartsWith(TEXT("Roads_Corridor"))) { if (++DeckOther <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the deck trace at (%.0f, %.0f, %.0f) cm hit %s (%s) at z %.0f, not the road mesh"), B.Way, At.X, At.Y, At.Z, A ? *A->GetActorNameOrLabel() : TEXT("?"), A ? *A->GetClass()->GetName() : TEXT("?"), Hit.ImpactPoint.Z); }
+				const double DzCm = Hit.ImpactPoint.Z - At.Z;
+				if (Folder.StartsWith(TEXT("Bridges_Corridor")))
+				{
+					++KitFirst;
+					DeckWorstCm = FMath::Max(DeckWorstCm, FMath::Abs(DzCm));
+					if (FMath::Abs(DzCm) <= 30.0) ++DeckKitOk;
+					else if (++DeckKitOff <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the deck piece %s is %.0f cm from the road profile at (%.0f, %.0f) (limit 30)"), B.Way, *A->GetActorNameOrLabel(), DzCm, At.X, At.Y);
+				}
+				else if (Folder.StartsWith(TEXT("Roads_Corridor"))) { if (++DeckRoad <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the deck trace at (%.0f, %.0f) hit the road mesh %s at %.0f cm from the profile, no kit piece above it"), B.Way, At.X, At.Y, *A->GetActorNameOrLabel(), DzCm); }
+				else { if (++DeckOther <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the deck trace at (%.0f, %.0f, %.0f) cm hit %s (%s) at z %.0f, not a kit piece"), B.Way, At.X, At.Y, At.Z, A ? *A->GetActorNameOrLabel() : TEXT("?"), A ? *A->GetClass()->GetName() : TEXT("?"), Hit.ImpactPoint.Z); }
 			}
 		}
 	}
-	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"deck_traces\":%d,\"kit_first\":%d,\"deck_other\":%d,\"kit_meshes\":%d,\"kit_no_collision\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, DeckTraces, KitFirst, DeckOther, KitSeen.Num(), KitNoCollision));
-	if (BridgesInFile > 0 && (BridgeActors != BridgesInFile || KitFirst > 0)) { OutError = FString::Printf(TEXT("bridges: %d built in the file, %d actors in the map, %d deck traces hit a kit piece before the road"), BridgesInFile, BridgeActors, KitFirst); return false; }
+	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"deck_traces\":%d,\"deck_kit_ok\":%d,\"deck_kit_off\":%d,\"deck_road\":%d,\"deck_other\":%d,\"deck_worst_cm\":%.1f,\"kit_meshes\":%d,\"kit_no_collision\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, DeckTraces, DeckKitOk, DeckKitOff, DeckRoad, DeckOther, DeckWorstCm, KitSeen.Num(), KitNoCollision));
+	if (BridgesInFile > 0 && (BridgeActors != BridgesInFile || DeckKitOk != BridgesInFile)) { OutError = FString::Printf(TEXT("bridges (C20): %d built in the file, %d actors in the map, %d of %d deck traces meet a kit piece within 30 cm of the road profile (%d off, %d road, %d other; %d of %d kit meshes have no collision): the corridor is not drivable across its bridges"), BridgesInFile, BridgeActors, DeckKitOk, DeckTraces, DeckKitOff, DeckRoad, DeckOther, KitNoCollision, KitSeen.Num()); return false; }
 	if (Roads.IsValid() && NanBounds > 0) { OutError = FString::Printf(TEXT("road meshes: %d of %d have bounds that are not finite or still carry the fast-build flag (the cook would ship them empty or with NaN bounds)"), NanBounds, RoadActors); return false; }
 	if (!GuWhy.IsEmpty() || GuTexels == 0 || GuMismatch > 0 || (Roads.IsValid() && GuPoints == 0) || GuGrassPossible > 0) { OutError = FString::Printf(TEXT("ground use: %s%d of %d texels differ from the file, %d of %d road surface points could grow grass (over VergeBareM %.1f)"), GuWhy.IsEmpty() ? TEXT("") : *(GuWhy + TEXT("; ")), GuMismatch, GuTexels, GuGrassPossible, GuPoints, GuVergeBare); return false; }
 	return true;
