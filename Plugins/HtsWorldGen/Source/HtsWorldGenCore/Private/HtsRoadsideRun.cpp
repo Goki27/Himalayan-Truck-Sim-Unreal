@@ -39,7 +39,10 @@ namespace HtsRoadside
 		// G1: the direction boards, town entry boards and route shields of the sign stage, on the corridor at 1:1 (into <Out>/signs)
 		if (!A.SignsRoot.empty())
 		{
-			if (!RunBoards(G, In.Zones, In.Ground, A.SignsRoot, A.SignsOsm, A.Out + "/signs", O.Boards, O.Log, A.SignsOverrides)) return Fail("signs: " + O.Boards.Error);
+			// the corridor's real destinations: the given file, else <root>/Data/Furniture/RoadsideKit/signs/<graph name>_overrides.json
+			const std::string Ov = !A.SignsOverrides.empty() ? A.SignsOverrides : CorridorOverridesFile(A.SignsRoot, G.Name);
+			if (!Ov.empty()) O.Log.push_back("signs: corridor overrides " + Ov);
+			if (!RunBoards(G, In.Zones, In.Ground, A.SignsRoot, A.SignsOsm, A.Out + "/signs", O.Boards, O.Log, Ov)) return Fail("signs: " + O.Boards.Error);
 			{ std::string Man, E2; if (!HtsSigns::ReadFile(O.Boards.Manifest, Man) || !AddBoards(In, Man, E2)) return Fail("signs manifest " + O.Boards.Manifest + ": " + E2); }
 			O.Log.push_back("signs: " + std::to_string(O.Boards.Dir) + " direction, " + std::to_string(O.Boards.Town) + " town, " + std::to_string(O.Boards.Route) + " route boards, " + std::to_string(O.Boards.Unplaced)
 				+ " unplaced, audit " + std::to_string(O.Boards.AuditFailed) + " failed (" + std::to_string(O.Boards.AuditCritical) + " critical)");

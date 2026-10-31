@@ -65,6 +65,7 @@ namespace HtsRoadside
 		if (!HtsSigns::ParseJson(JsonText.data(), JsonText.size(), Doc, Error)) return false;
 		if (Doc.Num("schema", 0) != 2) { Error = "not a graph v2 (schema 2)"; return false; }
 		Out = Graph();
+		Out.Name = Doc.Str("name");
 		if (const JValue* G = Doc.Get("grid")) { Out.Lat0 = G->Num("lat0", 0); Out.Lon0 = G->Num("lon0", 0); Out.K0 = G->Num("k0", 1); }
 		const JValue* Roads = Doc.Get("roads");
 		if (!Roads || Roads->K != JValue::Kind::Arr) { Error = "graph without roads"; return false; }

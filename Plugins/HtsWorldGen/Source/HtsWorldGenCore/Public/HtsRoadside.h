@@ -159,6 +159,7 @@ namespace HtsRoadside
 
 	struct Graph
 	{
+		std::string Name;                 // graph v2 "name" (the corridor: almora_ranikhet)
 		std::vector<Road> Roads;
 		std::vector<Junction> Junctions;
 		std::vector<std::vector<std::pair<int64_t, double>>> Vertices;   // per road: OSM node id, s
@@ -180,6 +181,8 @@ namespace HtsRoadside
 	HTSWORLDGENCORE_API bool AddBoards(Input& In, const std::string& ManifestJson, std::string& Error);
 	/** G1: one instance file {mesh: [[x, y, z, yaw, sx, sy, sz]]} from two (the roadside's and the sign stage's: their meshes differ). */
 	HTSWORLDGENCORE_API std::string MergeInstances(const std::string& A, const std::string& B);
+	/** G1: <Root>/Data/Furniture/RoadsideKit/signs/<Name>_overrides.json when it exists (the corridor's real destinations), else empty. */
+	HTSWORLDGENCORE_API std::string CorridorOverridesFile(const std::string& Root, const std::string& Name);
 	/** The road class of the sign stage / HtsRoadClasses (0 NH, 1 SH, 2 MDR, 3 ODR, 4 village, 5 track; -1 none) from an OSM highway value. */
 	HTSWORLDGENCORE_API int SignsClass(const std::string& Highway);
 	/** Overpass JSON (pois.json / places.json of the OSM layers): highway=bus_stop, place=village / hamlet, amenity=place_of_worship nodes (or way centres), into G's grid; appends. */

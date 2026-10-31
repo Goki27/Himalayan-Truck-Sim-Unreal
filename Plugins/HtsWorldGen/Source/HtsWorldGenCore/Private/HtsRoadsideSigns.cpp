@@ -266,4 +266,12 @@ namespace HtsRoadside
 		if (bEmptyB) return A;
 		return Head + (bEmptyA ? "" : ",") + Inner + "}\n";
 	}
+
+	std::string CorridorOverridesFile(const std::string& Root, const std::string& Name)
+	{
+		if (Name.empty() || Root.empty()) return std::string();
+		const std::string F = Root + "/Data/Furniture/RoadsideKit/signs/" + Name + "_overrides.json";
+		std::error_code Ec;
+		return std::filesystem::exists(HtsSigns::Path8(F), Ec) ? F : std::string();
+	}
 }

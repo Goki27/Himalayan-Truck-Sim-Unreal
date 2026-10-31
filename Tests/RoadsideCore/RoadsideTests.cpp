@@ -732,6 +732,15 @@ namespace
 		T.Check(Man.find("kosi") == std::string::npos, "G1 boards: no lower-case name on a board");
 		std::string RegOv; HtsSigns::ReadFile(Root + "/Data/Regions/uttarakhand/signs_overrides.json", RegOv);
 		T.Check(RegOv.find("Kosi") == std::string::npos, "G1 boards: the region's own overrides file is untouched (the merge is a copy in the output)");
+		// the corridor's overrides are found by the graph's name (graph v2 "name"), so no run tool needs an argument for them
+		const std::string Found = CorridorOverridesFile(Root, "almora_ranikhet");
+		T.Check(!Found.empty() && Found.find("Data/Furniture/RoadsideKit/signs/almora_ranikhet_overrides.json") != std::string::npos && CorridorOverridesFile(Root, "nowhere").empty() && CorridorOverridesFile(Root, "").empty(),
+			"G1: the corridor overrides file by the graph's name (none for an unknown or empty name)");
+		{
+			Graph Gn; std::string E3;
+			const bool bOk2 = LoadGraphV2(R"({"schema":2,"name":"almora_ranikhet","roads":[{"way":1,"highway":"trunk","samples":[[0,0,0,1000,3.5],[10,10,0,1000,3.5]]}]})", Gn, E3);
+			T.Check(bOk2 && Gn.Name == "almora_ranikhet", "G1: graph v2's name is read (" + E3 + ")");
+		}
 	}
 
 	/** G1 step 4: the boards of the sign stage stand where it put them; the roadside pieces give way to them (fixed obstacles), they are not roadside output, and
