@@ -772,7 +772,68 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 		TArray<FBridgePlacement> Br; FString Be;
 		if (!RoadsDir.IsEmpty() && FPaths::FileExists(RoadsDir / TEXT("bridge_instances.json")) && ReadBridgeInstances(RoadsDir / TEXT("bridge_instances.json"), Br, Be))
 		{
+			// G11: the road profile along every way from corridor.json beside the template (its "derived.centre" = the processed centreline in the grid frame, z = the profile), in the game frame
+			// in cm; the probe takes its height from it at the chainage, so a sloping deck is read against the road it continues (look16e: 147 of 222 probes had read the start's height)
+			TMap<int64, TArray<FVector3d>> WayProfileCm;
+			{
+				const HtsCorridorRoads::FFrame Frame = FrameOf(P);
+				const FString CorridorJson = FPaths::GetPath(RoadsDir) / TEXT("corridor.json");
+				FString Js; TSharedPtr<FJsonObject> Root;
+				if (FFileHelper::LoadFileToString(Js, *CorridorJson)) { const TSharedRef<TJsonReader<>> Rd = TJsonReaderFactory<>::Create(Js); FJsonSerializer::Deserialize(Rd, Root); }
+				const TArray<TSharedPtr<FJsonValue>>* RoadsArr = nullptr;
+				if (Root.IsValid() && Root->TryGetArrayField(TEXT("roads"), RoadsArr))
+				{
+					for (const TSharedPtr<FJsonValue>& Rv : *RoadsArr)
+					{
+						const TSharedPtr<FJsonObject>* Ro = nullptr; const TSharedPtr<FJsonObject>* Src = nullptr; const TSharedPtr<FJsonObject>* Der = nullptr;
+						if (!Rv.IsValid() || !Rv->TryGetObject(Ro) || !(*Ro)->TryGetObjectField(TEXT("source"), Src) || !(*Ro)->TryGetObjectField(TEXT("derived"), Der)) continue;
+						int64 WayId = 0; const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
+						if (!(*Src)->TryGetNumberField(TEXT("way"), WayId) || !(*Der)->TryGetArrayField(TEXT("centre"), Pts)) continue;
+						TArray<FVector3d>& Line = WayProfileCm.Add(WayId);
+						for (const TSharedPtr<FJsonValue>& Pv : *Pts)
+						{
+							const TArray<TSharedPtr<FJsonValue>>* Xyz = nullptr;
+							if (!Pv.IsValid() || !Pv->TryGetArray(Xyz) || Xyz->Num() < 3) continue;
+							Line.Add(Frame.GridToGame(FVector3d((*Xyz)[0]->AsNumber(), (*Xyz)[1]->AsNumber(), (*Xyz)[2]->AsNumber())) * 100.0);
+						}
+					}
+				}
+				else UE_LOG(LogHtsWorldGen, Warning, TEXT("bridge check: %s has no road profiles: the probes take the bridge start's height at every chainage"), *CorridorJson);
+			}
+			// the profile's z at a 2D chainage from the way's first point, or the start's z when the way is unknown
+			auto ProfileZ = [&WayProfileCm](int64 WayId, double ChainCm, double StartZ) -> double
+			{
+				const TArray<FVector3d>* Line = WayProfileCm.Find(WayId);
+				if (!Line || Line->Num() < 2) return StartZ;
+				double Acc = 0.0;
+				for (int32 i = 0; i + 1 < Line->Num(); ++i)
+				{
+					const double Seg = FVector2d::Distance(FVector2d((*Line)[i].X, (*Line)[i].Y), FVector2d((*Line)[i + 1].X, (*Line)[i + 1].Y));
+					if (Acc + Seg >= ChainCm || i + 2 == Line->Num()) { const double T = Seg > 1e-6 ? FMath::Clamp((ChainCm - Acc) / Seg, 0.0, 1.0) : 0.0; return (*Line)[i].Z + ((*Line)[i + 1].Z - (*Line)[i].Z) * T; }
+					Acc += Seg;
+				}
+				return Line->Last().Z;
+			};
 			FCollisionQueryParams Qb(SCENE_QUERY_STAT(HtsBridgeCheck), false);      // simple traces, as the truck's wheel / ground / contact queries (HtsTruckPawn.cpp): a complex one drops between the Bailey chess planks
+				// G9b / G11: the shape around a probe that met the wrong thing: a 5 x 5 grid of traces, 2 m pitch, along (rows) and across (columns) the deck; each cell = the first hit's offset
+			// from the probe's height in cm (r road cell, k kit piece, o other, - nothing): a flat plateau = a pad at a junction's mean height, a wedge = a strip end cap or a miter
+			auto Grid = [World, &Qb](int64 WayId, const FVector& At, const FVector& Dir)
+			{
+				const FVector Across(-Dir.Y, Dir.X, 0.0);
+				for (int32 Ia = -2; Ia <= 2; ++Ia)
+				{
+					FString Row;
+					for (int32 Ic = -2; Ic <= 2; ++Ic)
+					{
+						const FVector G = At + Dir * (Ia * 200.0) + Across * (Ic * 200.0);
+						FHitResult Hg;
+						if (!World->LineTraceSingleByChannel(Hg, G + FVector(0, 0, 300.0), G - FVector(0, 0, 1000.0), ECC_Visibility, Qb)) { Row += TEXT("    -   "); continue; }
+						const AActor* Ag = Hg.GetActor(); const FString Fg = Ag ? Ag->GetFolderPath().ToString() : FString();
+						Row += FString::Printf(TEXT(" %c%+5.0f "), Fg.StartsWith(TEXT("Roads_Corridor")) ? TEXT('r') : (Fg.StartsWith(TEXT("Bridges_Corridor")) ? TEXT('k') : TEXT('o')), Hg.ImpactPoint.Z - At.Z);
+					}
+					UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: grid along %+d m: %s"), WayId, Ia * 2, *Row);
+				}
+			};
 			for (const FBridgePlacement& B : Br)
 			{
 				if (!B.bBuilt) continue;
@@ -782,12 +843,23 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 				// that carries a road mesh is driven on that mesh). The G5 probe 1.5 m along could fall on an abutment: look16d met the landscape there on 5 bridges.
 				const double Yaw = FMath::DegreesToRadians(B.YawDeg);
 				const FVector Dir(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0);
-				double LenCm = 0.0;
-				for (const FBridgeInstance& In : B.Instances) LenCm = FMath::Max(LenCm, FVector::DotProduct(In.Xf.GetLocation() - B.OriginCm, Dir));
+				// G11b (bridge-builder): the probes span the DRIVE SURFACE's extent along the deck (the pieces a wheel rolls on), not every instance: a box culvert's cells cover 3.64-5.64 m
+				// of a 9 m way and the rest is embankment, where a landscape hit is right; wing walls and aprons reach past the deck on every type
+				double LoCm = TNumericLimits<double>::Max(), HiCm = -TNumericLimits<double>::Max(), AllHiCm = 0.0;
+				for (const FBridgeInstance& In : B.Instances)
+				{
+					const double Ch = FVector::DotProduct(In.Xf.GetLocation() - B.OriginCm, Dir);
+					AllHiCm = FMath::Max(AllHiCm, Ch);
+					if (In.Piece.Contains(TEXT("DeckWear")) || In.Piece.Contains(TEXT("DeckSlab")) || In.Piece.Contains(TEXT("SolidSlab")) || In.Piece.Contains(TEXT("BoxCell")) || In.Piece.Contains(TEXT("WalkDeck")) || In.Piece.Contains(TEXT("CauseSlab")) || In.Piece.Contains(TEXT("CauseVent")))
+					{ LoCm = FMath::Min(LoCm, Ch); HiCm = FMath::Max(HiCm, Ch); }
+				}
+				if (HiCm < LoCm) { LoCm = 0.0; HiCm = AllHiCm; }      // no drive piece known by name: every instance, as before
+				const double LenCm = HiCm - LoCm;
 				TArray<double> Fr; if (LenCm < 600.0) Fr.Add(0.5); else { Fr.Add(0.25); Fr.Add(0.5); Fr.Add(0.75); }
 				for (const double F : Fr)
 				{
-					const FVector At = B.OriginCm + Dir * (LenCm * F);
+					FVector At = B.OriginCm + Dir * (LoCm + LenCm * F);
+					At.Z = ProfileZ(B.Way, LoCm + LenCm * F, B.OriginCm.Z);
 					FHitResult Hit;
 					++DeckTraces;
 					if (!World->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 300.0), At - FVector(0, 0, 1000.0), ECC_Visibility, Qb)) { if (++DeckOther <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the probe at %.0f %% of the %.0f m deck, (%.0f, %.0f, %.0f) cm, hit nothing"), B.Way, F * 100.0, LenCm / 100.0, At.X, At.Y, At.Z); continue; }
@@ -802,25 +874,10 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 						else if (++DeckKitOff <= 6)
 						{
 							UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: %s %s is %.0f cm from the road profile at %.0f %% of the %.0f m deck (limit 30)"), B.Way, bKit ? TEXT("the deck piece") : TEXT("the road cell"), *A->GetActorNameOrLabel(), DzCm, F * 100.0, LenCm / 100.0);
-							// G9b: the shape of the raised surface: a 5 x 5 grid of traces, 2 m pitch, along (rows) and across (columns) the deck; each cell = the first hit's offset from the profile in cm
-							// (r = road cell, k = kit piece, o = other, - = nothing); a flat plateau = a junction pad at the mean height, a wedge = a strip end cap or miter
-							const FVector Across(-Dir.Y, Dir.X, 0.0);
-							for (int32 Ia = -2; Ia <= 2; ++Ia)
-							{
-								FString Row;
-								for (int32 Ic = -2; Ic <= 2; ++Ic)
-								{
-									const FVector G = At + Dir * (Ia * 200.0) + Across * (Ic * 200.0);
-									FHitResult Hg;
-									if (!World->LineTraceSingleByChannel(Hg, G + FVector(0, 0, 300.0), G - FVector(0, 0, 1000.0), ECC_Visibility, Qb)) { Row += TEXT("    -   "); continue; }
-									const AActor* Ag = Hg.GetActor(); const FString Fg = Ag ? Ag->GetFolderPath().ToString() : FString();
-									Row += FString::Printf(TEXT(" %c%+5.0f "), Fg.StartsWith(TEXT("Roads_Corridor")) ? TEXT('r') : (Fg.StartsWith(TEXT("Bridges_Corridor")) ? TEXT('k') : TEXT('o')), Hg.ImpactPoint.Z - At.Z);
-								}
-								UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: grid along %+d m: %s"), B.Way, Ia * 2, *Row);
-							}
+							Grid(B.Way, At, Dir);
 						}
 					}
-					else if (++DeckOther <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the probe at %.0f %% of the %.0f m deck hit %s (%s) at z %.0f (%.0f cm from the profile), not a kit piece or a road cell"), B.Way, F * 100.0, LenCm / 100.0, A ? *A->GetActorNameOrLabel() : TEXT("?"), A ? *A->GetClass()->GetName() : TEXT("?"), Hit.ImpactPoint.Z, DzCm);
+					else if (++DeckOther <= 6) { UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the probe at %.0f %% of the %.0f m deck hit %s (%s) at z %.0f (%.0f cm from the profile), not a kit piece or a road cell"), B.Way, F * 100.0, LenCm / 100.0, A ? *A->GetActorNameOrLabel() : TEXT("?"), A ? *A->GetClass()->GetName() : TEXT("?"), Hit.ImpactPoint.Z, DzCm); Grid(B.Way, At, Dir); }
 				}
 			}
 		}
