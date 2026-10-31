@@ -1,0 +1,19 @@
+{
+ "_note": "Sign-stage overrides of the Almora-Ranikhet corridor (env-gap G1, 31 Oct 2026), merged over Data/Regions/uttarakhand/signs_overrides.json for the corridor run only. Real places only: OSM place=village nodes within 150 m of the NH 109 route (OSM layers of 27 Oct, (c) OpenStreetMap contributors, ODbL). importance 2 for the route villages: the stage names an exit's nearest place of importance 2 and a village (3) only where nothing better lies on the exit, which on this route never happens; the NH 109 gantry at Kakrighat (photo below) names Kausani, a village-rank place in the region file, beside the district HQs, so real boards do name small places as the next destination (a judgment on that photo). Ranikhet importance 1: the far destination of the route's boards, as the gantry names far towns. No Hindi: OSM has no name:hi for them and no photo shows their Devanagari board spelling, so their boards stay English where the rest is not bilingual. Board text in the CC photos: wm_nh_109_at_kakrighat.jpg (NH 109 gantry 'Almora 23 / Kausani 74 / Bageshwar 101': Almora, already a city; Kausani and Bageshwar lie outside the square). Left out: kathpuriya (OSM place=hamlet, 18 m from the route, no photo).",
+ "importance": {
+  "Baburkhol": 2,
+  "Majkhali": 2,
+  "Kosi": 2,
+  "Ghinghari Khal": 2,
+  "Kalika": 2,
+  "Ranikhet": 1
+ },
+ "sources": {
+  "Baburkhol": "OSM node 342106057, place=village, name 'baburkhol', 7 m from the route",
+  "Majkhali": "OSM node 342106071, place=village, name 'Majkhali', 7 m from the route",
+  "Kosi": "OSM node 7899272652, place=village, name 'kosi', 39 m from the route",
+  "Ghinghari Khal": "OSM node 342105474, place=village, name 'Ghinghari Khal', 49 m from the route",
+  "Kalika": "OSM node 342105488, place=village, name 'Kalika', 101 m from the route",
+  "Ranikhet": "OSM node 342104586, place=town (population 18886); far destination by the Kakrighat gantry photo (wm_nh_109_at_kakrighat.jpg names far towns)"
+ }
+}

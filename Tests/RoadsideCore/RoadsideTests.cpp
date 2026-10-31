@@ -716,14 +716,22 @@ namespace
 		// four towns at the far ends (Overpass JSON as the OSM layers): lat = lat0 + y / 110574, lon = lon0 + x / (111320 cos lat0)
 		const double MLon = 111320.0 * std::cos(29.64 * kPi / 180.0);
 		auto Pl = [&](int Id, const char* Name, double X, double Y) { char B[256]; std::snprintf(B, sizeof(B), "{\"type\": \"node\", \"id\": %d, \"lat\": %.7f, \"lon\": %.7f, \"tags\": {\"place\": \"town\", \"name\": \"%s\"}}", Id, 29.64 + Y / 110574.0, 79.55 + X / MLon, Name); return std::string(B); };
-		HtsSigns::WriteFile(Tmp + "/osm/places.json", "{\"elements\": [" + Pl(1, "Alpha", -3900, 60) + ", " + Pl(2, "Bravo", 3900, 60) + ", " + Pl(3, "Charlie", 60, 3900) + ", " + Pl(4, "Delta", 60, -3900) + "]}\n");
+		// a village on the SH, mapped in lower case; the corridor overrides (real: OSM place=village on the route) make it a destination. The stage names a village (importance 3)
+		// only where no town lies on that exit: the northern exit leads to the village alone
+		std::string Vil = Pl(5, "kosi", 60, 1500); const size_t Tp = Vil.find("\"town\""); Vil.replace(Tp, 6, "\"village\"");
+		HtsSigns::WriteFile(Tmp + "/osm/places.json", "{\"elements\": [" + Pl(1, "Alpha", -3900, 60) + ", " + Pl(2, "Bravo", 3900, 60) + ", " + Pl(4, "Delta", 60, -3900) + ", " + Vil + "]}\n");
+		HtsSigns::WriteFile(Tmp + "/corridor_overrides.json", "{\"importance\": {\"Kosi\": 3}, \"sources\": {\"Kosi\": \"test\"}}\n");
 		BoardsOut Bo; std::vector<std::string> Log;
-		const bool bOk = RunBoards(Gv, {}, [](double, double) { return 1000.0 - 0.45; }, Root, Tmp + "/osm", Tmp + "/signs", Bo, Log);
+		const bool bOk = RunBoards(Gv, {}, [](double, double) { return 1000.0 - 0.45; }, Root, Tmp + "/osm", Tmp + "/signs", Bo, Log, Tmp + "/corridor_overrides.json");
 		T.Check(bOk && Bo.Error.empty(), "G1 boards: the sign stage runs on the corridor (" + Bo.Error + ")");
 		T.Check(Bo.Dir >= 2, "G1 boards: direction boards before the NH / SH junction (" + std::to_string(Bo.Dir) + ")");
 		T.Check(Bo.AuditCritical == 0, "G1 boards: the stage's audit finds nothing critical (" + std::to_string(Bo.AuditCritical) + ")");
 		std::string Man; bool bKm = HtsSigns::ReadFile(Bo.Manifest, Man) && Man.find("Bravo 4 km") != std::string::npos;
 		T.Check(bKm || Man.find("Bravo 3 km") != std::string::npos, "G1 boards: km at 1:1 (Bravo is ~3.9 km from the junction: 'Bravo 4 km', not 19 times that)");
+		T.Check(Man.find("\"Kosi 2 km\"") != std::string::npos || Man.find("\"Kosi 1 km\"") != std::string::npos, "G1 boards: the corridor overrides make the village a destination, its lower-case OSM name capitalised ('Kosi')");
+		T.Check(Man.find("kosi") == std::string::npos, "G1 boards: no lower-case name on a board");
+		std::string RegOv; HtsSigns::ReadFile(Root + "/Data/Regions/uttarakhand/signs_overrides.json", RegOv);
+		T.Check(RegOv.find("Kosi") == std::string::npos, "G1 boards: the region's own overrides file is untouched (the merge is a copy in the output)");
 	}
 
 	/** G1 step 4: the boards of the sign stage stand where it put them; the roadside pieces give way to them (fixed obstacles), they are not roadside output, and

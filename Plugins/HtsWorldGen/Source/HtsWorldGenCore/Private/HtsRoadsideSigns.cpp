@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 
 #include <algorithm>
 #include <cmath>
@@ -119,6 +120,66 @@ namespace HtsRoadside
 
 	namespace
 	{
+		/** An OSM name typed all in lower case ("kosi", "riyuni malli") as a board prints it: each word's first letter in capitals (formatting, not a new name). Mixed case stays. */
+		std::string BdBoardName(const std::string& N)
+		{
+			bool bUpper = false; for (char Ch : N) if (Ch >= 'A' && Ch <= 'Z') bUpper = true;
+			if (bUpper) return N;
+			std::string O = N; bool bStart = true;
+			for (char& Ch : O) { if (bStart && Ch >= 'a' && Ch <= 'z') Ch = static_cast<char>(Ch - 'a' + 'A'); bStart = Ch == ' ' || Ch == '-' || Ch == '('; }
+			return O;
+		}
+		/** The region's overrides and the corridor's (Data/Furniture/RoadsideKit/signs/*_overrides.json: real places only, each with its source) as one file; the corridor's win. */
+		bool BdMergeOverrides(const std::string& RegionFile, const std::string& CorridorFile, const std::string& OutFile, std::string& Error)
+		{
+			HtsSigns::JValue A, Bc; std::string Ta, Tb, E;
+			if (!HtsSigns::ReadFile(RegionFile, Ta) || !HtsSigns::ParseJson(Ta.data(), Ta.size(), A, E)) A = HtsSigns::JValue::Object();
+			if (!CorridorFile.empty() && (!HtsSigns::ReadFile(CorridorFile, Tb) || !HtsSigns::ParseJson(Tb.data(), Tb.size(), Bc, E))) { Error = "corridor overrides " + CorridorFile + ": " + E; return false; }
+			std::string O = "{\"_note\": \"env-gap G1: the region's sign overrides and the corridor's (the corridor's win)\"";
+			for (const char* Key : { "importance", "hindi" })
+			{
+				std::map<std::string, const HtsSigns::JValue*> M;
+				if (const HtsSigns::JValue* V = A.Get(Key)) for (const auto& Kv : V->O) M[Kv.first] = &Kv.second;
+				if (const HtsSigns::JValue* V = Bc.Get(Key)) for (const auto& Kv : V->O) M[Kv.first] = &Kv.second;
+				O += std::string(", \"") + Key + "\": {"; bool bFirst = true;
+				for (const auto& [K, V] : M) { O += bFirst ? "" : ", "; bFirst = false; HtsSigns::AppendString(O, K); O += ": "; if (V->K == HtsSigns::JValue::Kind::Num) O += std::to_string(static_cast<long long>(V->N)); else HtsSigns::AppendString(O, V->S); }
+				O += "}";
+			}
+			O += ", \"skip\": [";
+			bool bFirst = true;
+			for (const HtsSigns::JValue* Src : { &A, &Bc }) if (const HtsSigns::JValue* V = Src->Get("skip")) for (const HtsSigns::JValue& N : V->A) { O += bFirst ? "" : ", "; bFirst = false; HtsSigns::AppendString(O, N.S); }
+			O += "]}\n";
+			if (!HtsSigns::WriteFile(OutFile, O)) { Error = "cannot write " + OutFile; return false; }
+			return true;
+		}
+		/** places.json of the OSM folder with board spellings (BdBoardName), into the output's own OSM folder; the admin files beside it. */
+		bool BdPlaces(const std::string& OsmDir, const std::string& OutOsm, std::string& Error)
+		{
+			std::error_code Ec; std::filesystem::create_directories(HtsSigns::Path8(OutOsm), Ec);
+			std::string Text, E; HtsSigns::JValue Doc;
+			if (!HtsSigns::ReadFile(OsmDir + "/places.json", Text) || !HtsSigns::ParseJson(Text.data(), Text.size(), Doc, E)) { Error = "places " + OsmDir + "/places.json: " + E; return false; }
+			const HtsSigns::JValue* El = Doc.Get("elements");
+			std::string O = "{\"elements\": [";
+			bool bFirst = true;
+			if (El) for (const HtsSigns::JValue& X : El->A)
+			{
+				const HtsSigns::JValue* Tg = X.Get("tags"); if (!Tg || Tg->Str("place").empty()) continue;
+				char Ll[96]; std::snprintf(Ll, sizeof(Ll), "\"lat\": %.7f, \"lon\": %.7f", X.Num("lat", 0), X.Num("lon", 0));
+				O += bFirst ? "\n" : ",\n"; bFirst = false;
+				O += "{\"type\": \"node\", \"id\": " + std::to_string(static_cast<long long>(X.Num("id", 0))) + ", " + Ll + ", \"tags\": {";
+				bool bT = true;
+				for (const auto& [K, V] : Tg->O) { if (V.K != HtsSigns::JValue::Kind::Str) continue; O += bT ? "" : ", "; bT = false; HtsSigns::AppendString(O, K); O += ": "; HtsSigns::AppendString(O, K == "name" ? BdBoardName(V.S) : V.S); }
+				O += "}}";
+			}
+			O += "\n]}\n";
+			if (!HtsSigns::WriteFile(OutOsm + "/places.json", O)) { Error = "cannot write " + OutOsm + "/places.json"; return false; }
+			for (const auto& De : std::filesystem::directory_iterator(HtsSigns::Path8(OsmDir), Ec))
+			{
+				const std::string Nm = HtsSigns::Utf8Of(De.path().filename());
+				if (Nm.rfind("admin", 0) == 0 && Nm.size() > 5 && Nm.substr(Nm.size() - 5) == ".json") std::filesystem::copy_file(De.path(), HtsSigns::Path8(OutOsm + "/" + Nm), std::filesystem::copy_options::overwrite_existing, Ec);
+			}
+			return true;
+		}
 		/** The districts of the project's region (its regions.json entry): the sign stage takes a place named like its district as the district HQ. */
 		std::string BdDistricts(const std::string& RegionsFile, const std::string& Region)
 		{
@@ -133,7 +194,7 @@ namespace HtsRoadside
 		}
 	}
 
-	bool RunBoards(const Graph& G, const std::vector<Zone>& Zones, const std::function<double(double, double)>& GroundGrid, const std::string& Root, const std::string& OsmDir, const std::string& OutDir, BoardsOut& Out, std::vector<std::string>& Log)
+	bool RunBoards(const Graph& G, const std::vector<Zone>& Zones, const std::function<double(double, double)>& GroundGrid, const std::string& Root, const std::string& OsmDir, const std::string& OutDir, BoardsOut& Out, std::vector<std::string>& Log, const std::string& CorridorOverrides)
 	{
 		Out = BoardsOut();
 		std::error_code Ec;
@@ -152,9 +213,12 @@ namespace HtsRoadside
 		// the Hindi word cache is copied: the stage adds words to it, and the project's own cache is not ours to write
 		const std::string Cache = OutDir + "/hindi_cache.json";
 		if (!std::filesystem::exists(HtsSigns::Path8(Cache))) std::filesystem::copy_file(HtsSigns::Path8(Root + "/Data/Regions/uttarakhand/hindi_cache.json"), HtsSigns::Path8(Cache), Ec);
+		// the destinations: OSM places with their board spellings, the region's overrides plus the corridor's (real places only, each with its source)
+		const std::string OsmOut = OutDir + "/osm", OvFile = OutDir + "/signs_overrides.json";
+		if (!BdPlaces(OsmDir, OsmOut, Out.Error) || !BdMergeOverrides(Root + "/Data/Regions/uttarakhand/signs_overrides.json", CorridorOverrides, OvFile, Out.Error)) return false;
 		HtsSigns::Options O;
-		O.Region = "corridor"; O.RegionsJson = RegFile; O.NetFile = NetFile; O.OsmDir = OsmDir; O.OutDir = OutDir;
-		O.KitDir = Root + "/Data/Furniture/SignKit"; O.OverridesFile = Root + "/Data/Regions/uttarakhand/signs_overrides.json";
+		O.Region = "corridor"; O.RegionsJson = RegFile; O.NetFile = NetFile; O.OsmDir = OsmOut; O.OutDir = OutDir;
+		O.KitDir = Root + "/Data/Furniture/SignKit"; O.OverridesFile = OvFile;
 		O.HindiCacheFile = Cache; O.ShapeScript = Root + "/Tools/blender/hindi_outlines.ps1";
 		O.GroundFn = [GroundGrid](double X, double Y) { return GroundGrid(X, -Y); };   // the stage's y runs south
 		O.MatchRefs = false;   // the graph carries the OSM refs
