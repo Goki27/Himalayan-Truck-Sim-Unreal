@@ -4,7 +4,7 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 16:50
+Last update: Sat 31 Oct 17:15
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
@@ -28,7 +28,7 @@ Last update: Sat 31 Oct 16:50
 | 18 | Bridge generator node cleanup (readable graphs) | bridge-builder | P2 | 90 % | Sun 1 Nov 10:00 (was Sat 21:00) | graph files change with the truss fix |
 | 22 | Bridge stone finish: irregular courses + stains instead of a tile grid (image 12) | bridge-builder + env-gap | P1 | 0 % | Sun 1 Nov 14:00 | starts after the packaged drive |
 | 23 | Light balance: overcast ground too bright vs the sky (0.37 vs ~0.06 linear), night ground lighter than the photo | sky | P1 | 88 % | Sun 1 Nov 18:00 | LIGHTING.md item 9 |
-| 24 | Truss + Bailey bridges built level while the road climbs (Tandi +5 %: asphalt 3.6 m into the portals) | bridge-builder + road | P0 | 0 % | Sat 31 Oct 17:30 | kit fix tests-first, then road mirrors it in HtsBridgeAssembler + look22 |
+| 24 | Truss + Bailey bridges built level while the road climbs (Tandi +5 %: asphalt 3.6 m into the portals) | bridge-builder + road | P0 | 60 % | Sat 31 Oct 17:30 | kit fixed 248deb539 (5.0 m portal headroom); road mirrors it + look22 |
 | 25 | Traffic: reverse through a junction onto a side road (forced hairpin-0 scene) | traffic | P2 | 0 % | Mon 2 Nov 18:00 | after the in-game corridor check |
 | 26 | Far-terrain horizon ring (no blue map edge at the Kosi gorge; 30 m DEM, 40 km) | road | P1 | 0 % | Sun 1 Nov 18:00 | region button R2g |
 | 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P2 | 10 % | Mon 2 Nov | cause found 30 Oct |
