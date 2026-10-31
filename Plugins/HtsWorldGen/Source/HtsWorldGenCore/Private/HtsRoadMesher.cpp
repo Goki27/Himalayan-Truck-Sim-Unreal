@@ -907,18 +907,21 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 			const double NT = Tt.Size();
 			if (NT < 0.5) { Corners.Add(MakeTuple(i, bAtStart, Other[0].Strip, bA2, HtsXy(P))); continue; }       // a hairpin: the two roads turn back on each other
 			Tt /= NT;
+			const bool bMitre = FVector2d::DotProduct(Tt, IntoA) > 0.5;      // the bisector within 60 deg of both roads: a joint; else a corner. G14h: judged BEFORE the deck line replaces Tt
+			                                                                     // (judged after it, a deck / road bend over 60 deg read as a corner when the road strip came first: the two overruns of template #9)
 			if (Options.bDeckLineJoints && St.bBridge != O.bBridge && !Net.Roads[i].bTunnel && !Net.Roads[Other[0].Strip].bTunnel)
 			{
 				// G14 (corridor): the deck keeps its line; the plain road's end is cut on the deck's own start / end line, where the kit's abutment stands, as long as the bend stays under about 45 deg
 				// (a sharper joint keeps the bisector: the road's end cross-section would stretch by 1 / cos). IntoA runs along this strip into the node, -IntoB along the other out of it, the same sense.
 				const bool bDeckA = St.bBridge;
 				const FVector2d Td = bDeckA ? IntoA : -IntoB;          // the deck's direction through the node
-				const FVector2d Tr = bDeckA ? -IntoB : IntoA;          // the plain road's
-				const FHtsStrip& Rd = bDeckA ? O : St;
-				const double BendDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(Td, Tr), -1.0, 1.0)));
-				if (BendDeg <= DeckLineMaxTurnDeg(Options, Rd.Length, Rd.Hw)) Tt = Td;
+				// G14g: one decision, the network's (HtsCorridorRoads::ToNetwork): a joint too sharp for the rule is a bDeckPad junction here, keeps the bisector and gets a pad cut on the deck line;
+				// every other deck / road joint takes the deck line (this strip is already cut back, so a limit from its own length would disagree with the network's)
+				bool bPadHere = false;
+				for (const FHtsJunction& Jn : Net.Junctions) if (Jn.bDeckPad && FVector2d::Distance(FVector2d(Jn.X, Jn.Y), HtsXy(P)) <= 1.5) { bPadHere = true; break; }
+				if (!bPadHere) Tt = Td;
 			}
-			if (FVector2d::DotProduct(Tt, IntoA) > 0.5)
+			if (bMitre)
 			{
 				St.SetEndTangent(bAtStart, bAtStart ? -Tt : Tt);
 				O.SetEndTangent(bA2, bA2 ? Tt : -Tt);

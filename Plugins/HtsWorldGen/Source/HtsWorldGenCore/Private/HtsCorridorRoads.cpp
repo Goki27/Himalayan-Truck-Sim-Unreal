@@ -296,7 +296,8 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 					Jd.RoadOut = FVector2d(Rn1.X - Rn.X, Rn1.Y - Rn.Y).GetSafeNormal();
 					Jd.BendDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(Jd.Into, -Jd.RoadOut), -1.0, 1.0)));      // 0 = straight through
 					double RoadLen = 0.0; for (int32 k = 1; k < Rd.Pts.Num(); ++k) RoadLen += FVector2d(Rd.Pts[k].X - Rd.Pts[k - 1].X, Rd.Pts[k].Y - Rd.Pts[k - 1].Y).Size();
-					Jd.bPad = Jd.BendDeg > FHtsRoadMesher::DeckLineMaxTurnDeg(MesherOptions(), RoadLen, 0.5 * Rd.Width);
+					// G14g: the ONE decision for this joint (the mesher follows it): the limit on the piece less the cut-backs a junction surface may take at each end (CoreR 3 m), so the strip the mesher turns is never shorter than assumed
+					Jd.bPad = Jd.BendDeg > FHtsRoadMesher::DeckLineMaxTurnDeg(MesherOptions(), FMath::Max(3.0, RoadLen - 6.0), 0.5 * Rd.Width);
 					if (Jd.bPad)
 					{
 						// too sharp for the deck-line rule: a junction surface fills the corner (the pad builder cuts it on the deck line and the strips back under it)
