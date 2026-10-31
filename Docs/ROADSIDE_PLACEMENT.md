@@ -220,6 +220,15 @@ NH 109 (`chainage/NH109.json`):
   - g1_dir "Ranikhet 39 km / Baburkhol 28 km" beside the Kakrighat gantry (the photo the destinations were read from); g1_town bilingual "RANIKHET / ALT. 1800 m".
   - km107_close: 87E / Ranikhet 5, as the wm_ranikhet_1 stone.
   - Seen, not the kit: the editor capture renders the ground and the road surface white (snow-like) on main too; the yellow / black walls at the hairpin are not kit pieces (none within 40 m of that shot).
+- **Cause of the white:** MPC_HTS_Weather's eight altitude-band vectors (Wet / Puddle / Snow / Ice Low / High) were saved as FLinearColor::Black, alpha 1 = 1 m of snow and full ice
+  at the 1,500 m band, in every world without HtsSkyWeatherActor (the editor, commandlets). Sky fixed the saved defaults (b07bf3660); the frame runner also sets all 19 scalars
+  to a clear day, the bands to 0 and CameraAltitudeM per shot (runtime only).
+- **Re-run after road's look17 (11:11-11:14, inside road's lock, on ar_square_level17):** road's CreateCorridorLevel re-creates the map, so every corridor build of road's ends
+  with `NOLOCK=1 NOIMPORT=1 BOARDS=1 bash run_main_roadside.sh <frozen dir>` (head's rule, 31 Oct). Roadside 386,321, audit 0; 386,580 instances;
+  CheckRoadsideLevel 386,580 of 386,580, 0 failed (the 3D check in main).
+- **Frames again (11:16, `frames_main.sh ar_square_level17`):** the white gate (`white_gate.py`: a frame fails when more than 25 % of its lower 40 % reads above 0.8 in all channels;
+  the white set failed 14 of 15 at 53-88 %, seven CC photos pass at 0.1-17 %) passes all 15 at 0-2.3 %. Boards 259 / 259 in 3D, stones 43 / 43 traced. Grey asphalt, earth verges.
+  Seen, not the kit: the far slopes render a flat yellow-green (the photos: pine forest, brown grass).
 
 ## Density: as built (default) or code
 
