@@ -162,9 +162,14 @@ float g = saturate(Ground.x);
 // wet film
 base *= lerp(1.0, 0.62, saturate(W));
 rough = lerp(rough, min(rough, lerp(0.25, 0.6, g)), saturate(W));
-// puddles: where the noise is low and the ground lies flat
+// puddles: the low spots of a flat road hold water: PuddleMaxAreaShare (0.15) of it when they are full (P 1), where the noise is lowest; the threshold comes
+// from the noise's own distribution (HtsEnv::PuddleThresholdTable), so the area is the share (31 Oct: P * 1.15 covered 80-95 % of the road at P 0.72)
 float flatness = smoothstep(0.90, 0.985, N.z);
-float pm = saturate((P * 1.15 - n) * 6.0) * flatness * (1.0 - g);
+float pt[31] = { 0.0186, 0.1800, 0.2111, 0.2326, 0.2495, 0.2637, 0.2759, 0.2869, 0.2969, 0.3061, 0.3148, 0.3230, 0.3307, 0.3381, 0.3452, 0.3520, 0.3585, 0.3648, 0.3709, 0.3768, 0.3826, 0.3883, 0.3938, 0.3992, 0.4045, 0.4097, 0.4149, 0.4200, 0.4249, 0.4299, 0.4348 };
+float ps = saturate(P) * (0.15 / 0.01);
+int pk = min((int)ps, 29);
+float thr = lerp(pt[pk], pt[pk + 1], ps - pk);
+float pm = saturate((thr - n) * 20.0) * step(0.0001, P) * flatness * (1.0 - g);
 base *= lerp(1.0, 0.45, pm);
 rough = lerp(rough, 0.03, pm);
 // black ice: smooth and cold

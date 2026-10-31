@@ -1,6 +1,7 @@
 #include "HtsTest.h"
 
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <string>
 
@@ -61,7 +62,24 @@ HTS_TEST(EnvWetLook_TheMaterialFunctionUsesTheSameNumbers)
 	HTS_CHECK(Has("base *= lerp(1.0, 0.62, saturate(W));"));
 	HTS_CHECK(Has("float g = saturate(Ground.x);"));
 	HTS_CHECK(Has("rough = lerp(rough, min(rough, lerp(0.25, 0.6, g)), saturate(W));"));
-	HTS_CHECK(Has("float pm = saturate((P * 1.15 - n) * 6.0) * flatness * (1.0 - g);"));
+	// the puddle area (EnvWetLook_PuddlesCoverTheirShareOfAFlatRoad): the noise, the threshold table, the share and the edge of the core
+	for (const char* Line : { "float2 q = WP.xy * 0.01;", "float2 ip = floor(q * 0.35);", "float2 ip2 = floor(q * 1.9);", "float a0 = frac(sin(dot(ip, float2(127.1, 311.7))) * 43758.5453);",
+			 "float a1 = frac(sin(dot(ip2, float2(269.5, 183.3))) * 43758.5453);", "float n = 0.65 * n1 + 0.35 * n2;" })
+		HTS_CHECK_MSG(Has(Line), std::string("the HLSL noise: ") + Line);
+	std::string Table = "float pt[" + std::to_string(PuddleTableSteps + 1) + "] = { ";
+	for (int K = 0; K <= PuddleTableSteps; ++K)
+	{
+		char B[24];
+		std::snprintf(B, sizeof B, "%.4f", PuddleThresholdTable[K]);
+		Table += std::string(K ? ", " : "") + B;
+	}
+	Table += " };";
+	HTS_CHECK_MSG(Has(Table), "the HLSL table must read: " + Table);
+	HTS_CHECK(Has("float ps = saturate(P) * (0.15 / 0.01);"));
+	HTS_CHECK(Has("int pk = min((int)ps, 29);"));
+	HTS_CHECK(Has("float thr = lerp(pt[pk], pt[pk + 1], ps - pk);"));
+	HTS_CHECK(Has("float pm = saturate((thr - n) * 20.0) * step(0.0001, P) * flatness * (1.0 - g);"));
+	HTS_CHECK_EQ(PuddleMaxAreaShare, 0.15); HTS_CHECK_EQ(PuddleTableStep, 0.01); HTS_CHECK_EQ(PuddleTableSteps, 30); HTS_CHECK_EQ(PuddleEdgeSharpness, 20.0);
 	HTS_CHECK(Has("base *= lerp(1.0, 0.45, pm);"));
 	HTS_CHECK(Has("rough = lerp(rough, 0.03, pm);"));
 	HTS_CHECK_NEAR(1.0 - WetAlbedoDrop, 0.62, 1e-12);
@@ -89,4 +107,66 @@ HTS_TEST(EnvWetLook_NaturalGroundDarkensButIsNoMirror)
 	// a Ground that is not a number counts as road (the function's default)
 	const WetLook N = WetFilmLook(1.0, 1.0, 0.85, std::numeric_limits<double>::quiet_NaN());
 	HTS_CHECK_EQ(N.Roughness, Old.Roughness);
+}
+
+// 31 Oct (visual review sheet 14, TIMELINE #23): under OvercastWet the road read silvery: the puddle mask, P x 1.15 against the noise, covered 80-95 % of a
+// flat road at a puddle state of 0.72. The puddle state is how full the road's low spots are (the weather core's fill, 0 .. 1); full, the water covers
+// PuddleMaxAreaShare of a flat road (ruts and low spots: a minority of the surface, D), and the threshold comes from the noise's own distribution
+// (PuddleThresholdTable) so that the area is that share.
+namespace
+{
+	// the mean of a mask over a large stretch of flat road (a grid that does not line up with the noise cells)
+	template <typename F> double MeanOverRoad(F Mask)
+	{
+		double Sum = 0.0;
+		int N = 0;
+		for (int I = 0; I < 400; ++I)
+			for (int J = 0; J < 400; ++J)
+			{
+				Sum += Mask(PuddleNoise(123457.0 + I * 37.3, -98765.0 + J * 41.9));   // cm: 149 m x 168 m
+				++N;
+			}
+		return Sum / N;
+	}
+}
+
+HTS_TEST(EnvWetLook_PuddlesCoverTheirShareOfAFlatRoad)
+{
+	HTS_CHECK(PuddleMaxAreaShare > 0.0 && PuddleMaxAreaShare <= 0.25);   // a minority of the surface
+	// the bug, measured with the shader's noise: the old mask at the review's puddle state
+	const double Old = MeanOverRoad([](double N) { return std::min(1.0, std::max(0.0, (0.72 * 1.15 - N) * 6.0)); });
+	HTS_CHECK_MSG(Old > 0.75, "the old mask covered " + std::to_string(Old));
+	for (double P = 0.0; P <= 1.0001; P += 0.1)
+	{
+		const double Area = MeanOverRoad([P](double N) { return PuddleMask(P, N); });
+		HTS_CHECK_MSG(std::fabs(Area - PuddleMaxAreaShare * P) < 0.006, "puddle state " + std::to_string(P) + ": water on " + std::to_string(Area) + " of the road");
+	}
+	HTS_CHECK_EQ(MeanOverRoad([](double N) { return PuddleMask(0.0, N); }), 0.0);   // no puddle state: no water anywhere
+	// the noise is the shader's: 0 .. 1 and spread
+	double Lo = 1.0, Hi = 0.0;
+	for (int I = 0; I < 2000; ++I)
+	{
+		const double N = PuddleNoise(I * 53.1, I * -17.7);
+		Lo = std::min(Lo, N);
+		Hi = std::max(Hi, N);
+	}
+	HTS_CHECK(Lo >= 0.0 && Hi <= 1.0 && Hi - Lo > 0.5);
+	// the table rises (a bigger share needs a higher threshold) and reaches past the full share
+	for (int K = 1; K <= PuddleTableSteps; ++K) HTS_CHECK(PuddleThresholdTable[K] > PuddleThresholdTable[K - 1]);
+	HTS_CHECK(PuddleTableSteps * PuddleTableStep >= PuddleMaxAreaShare);
+}
+
+HTS_TEST(EnvWetLook_PuddleBreakAttempts)
+{
+	const double Nan = std::numeric_limits<double>::quiet_NaN(), Inf = std::numeric_limits<double>::infinity();
+	for (double P : { Nan, -1.0, -Inf, 0.0, 0.00005 }) HTS_CHECK_EQ(PuddleMask(P, 0.0), 0.0);   // no state: no water
+	for (double P : { 2.0, Inf }) HTS_CHECK_EQ(PuddleMask(P, 0.3), PuddleMask(1.0, 0.3));      // over full is full
+	for (double N : { Nan, Inf, -Inf }) HTS_CHECK_EQ(PuddleMask(1.0, N), 0.0);                  // a broken noise draws no water
+	for (double X : { 0.0, -1e9, 1e9, 3.3e6 })
+	{
+		const double N = PuddleNoise(X, -X);
+		HTS_CHECK(std::isfinite(N) && N >= 0.0 && N <= 1.0);
+	}
+	HTS_CHECK_EQ(PuddleNoise(Nan, 0.0), 1.0);   // dry
+	HTS_CHECK(std::isfinite(PuddleThreshold(Nan)) && PuddleThreshold(-1.0) == PuddleThreshold(0.0) && PuddleThreshold(9.0) == PuddleThresholdTable[PuddleTableSteps]);
 }

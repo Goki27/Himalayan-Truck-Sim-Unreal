@@ -49,4 +49,56 @@ namespace HtsEnv
 		L.Roughness += (PuddleRoughness - L.Roughness) * P;   // the shader lerps toward it
 		return L;
 	}
+
+	// Where the puddles are (31 Oct, visual review sheet 14: the mask P x 1.15 against the noise covered 80-95 % of a flat road at P 0.72, a silvery road).
+	// The puddle state P (0 .. 1, HtsEnvState) is how full the road's low spots are; full, the water covers PuddleMaxAreaShare of a flat road. D (risk):
+	// no published ponding-area share of a road was found (31 Oct search: distress manuals record ruts and depressions as areas, a ponding share is to be
+	// measured by LiDAR or photogrammetry); the low spots are ruts in the two wheel paths and depressions, a minority of the surface, and the monsoon
+	// reference photos show a road dark and wet all over with no standing water seen at a distance.
+	constexpr double PuddleMaxAreaShare = 0.15;
+	constexpr double PuddleEdgeSharpness = 20.0;    // D: the mask's edge band, 1/20 of the noise range
+	constexpr int PuddleTableSteps = 30;
+	constexpr double PuddleTableStep = 0.01;        // the table runs over a share of 0 .. 0.3
+	// the noise threshold whose mask covers a share K x PuddleTableStep of a flat road, from the noise's own distribution (claude_temp/sky_p5/puddle_table.cpp,
+	// 1 million samples; EnvWetLook_PuddlesCoverTheirShareOfAFlatRoad checks it); the HLSL carries the same numbers
+	constexpr double PuddleThresholdTable[PuddleTableSteps + 1] = { 0.0186, 0.1800, 0.2111, 0.2326, 0.2495, 0.2637, 0.2759, 0.2869, 0.2969, 0.3061, 0.3148, 0.3230, 0.3307, 0.3381, 0.3452, 0.3520, 0.3585, 0.3648, 0.3709, 0.3768, 0.3826, 0.3883, 0.3938, 0.3992, 0.4045, 0.4097, 0.4149, 0.4200, 0.4249, 0.4299, 0.4348 };
+
+	namespace WetLookDetail
+	{
+		inline double Hash(double X, double Y, double Kx, double Ky) { const double V = std::sin(X * Kx + Y * Ky) * 43758.5453; return V - std::floor(V); }
+		inline double ValueNoise(double X, double Y, double Kx, double Ky)
+		{
+			const double Ix = std::floor(X), Iy = std::floor(Y);
+			double Fx = X - Ix, Fy = Y - Iy;
+			Fx = Fx * Fx * (3.0 - 2.0 * Fx);
+			Fy = Fy * Fy * (3.0 - 2.0 * Fy);
+			const double A = Hash(Ix, Iy, Kx, Ky), B = Hash(Ix + 1.0, Iy, Kx, Ky), C = Hash(Ix, Iy + 1.0, Kx, Ky), D = Hash(Ix + 1.0, Iy + 1.0, Kx, Ky);
+			return (A + (B - A) * Fx) + ((C + (D - C) * Fx) - (A + (B - A) * Fx)) * Fy;
+		}
+	}
+
+	/** The material function's puddle noise at a world position (cm), 0 .. 1: two octaves of value noise, cells of 2.9 m and 0.53 m (the HLSL's). Not a number: 1 (dry). */
+	inline double PuddleNoise(double Xcm, double Ycm)
+	{
+		if (!std::isfinite(Xcm) || !std::isfinite(Ycm)) return 1.0;
+		const double Qx = Xcm * 0.01, Qy = Ycm * 0.01;
+		const double N1 = WetLookDetail::ValueNoise(Qx * 0.35, Qy * 0.35, 127.1, 311.7), N2 = WetLookDetail::ValueNoise(Qx * 1.9, Qy * 1.9, 269.5, 183.3);
+		return std::min(1.0, std::max(0.0, 0.65 * N1 + 0.35 * N2));
+	}
+
+	/** The noise threshold under which the water covers Share of a flat road (PuddleThresholdTable, linear between its steps; Share cut to the table). */
+	inline double PuddleThreshold(double Share)
+	{
+		const double S = std::isfinite(Share) ? std::min(PuddleTableSteps * PuddleTableStep, std::max(0.0, Share)) / PuddleTableStep : 0.0;
+		const int K = std::min(static_cast<int>(S), PuddleTableSteps - 1);
+		return PuddleThresholdTable[K] + (PuddleThresholdTable[K + 1] - PuddleThresholdTable[K]) * (S - K);
+	}
+
+	/** The puddle mask of a flat road pixel (0 .. 1, before flatness and Ground) at puddle state P and noise N: water on PuddleMaxAreaShare x P of the road. */
+	inline double PuddleMask(double P, double N)
+	{
+		const double Fill = std::isnan(P) ? 0.0 : std::min(1.0, std::max(0.0, P));   // over full is full (the HLSL saturate)
+		if (Fill < 0.0001 || !std::isfinite(N)) return 0.0;
+		return WetLookDetail::Unit((PuddleThreshold(PuddleMaxAreaShare * Fill) - N) * PuddleEdgeSharpness);
+	}
 }
