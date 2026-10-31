@@ -243,6 +243,7 @@ namespace HtsCorridorTests
 		BridgeGlue(C, Work);
 		AlbedoTint(C);
 		CorridorRoads(C, Work);
+		CorridorBridges(C, Work);
 		CorridorSquare(C, Work);
 		for (const FString& L : C.Lines) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %s"), *L);
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor self test: %d checks, %d failed: %s"), C.Run, C.Failed, C.Failed == 0 ? TEXT("PASS") : TEXT("FAIL"));

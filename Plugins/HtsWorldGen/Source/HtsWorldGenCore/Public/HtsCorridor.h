@@ -45,6 +45,8 @@ namespace HtsCorridor
 		double HairpinMaxGrade = 0.025;   // inside a hairpin bend on the numbered classes, cl. 6.10.1(e): 1 in 40 ...
 		double HairpinTransitionM = 15.0; // ... over the bend plus its transition curves, cl. 6.10.1(d)
 		double DeckMaxGrade = 0.05;       // bridge decks: the lower end is raised to this
+		TSet<int64> LevelDeckWays;        // G14 (31 Oct): bridge ways whose deck is level by design (the register's masonry arches, HtsBridgeGlue::LevelDeckWays; the bridge-builder: an arch frame has no gradient):
+		                                  // the profile over them is level at the higher end (LevelDeck), the approaches pinned to it (JoinHeights); bridge:structure=arch in the tags does the same
 		double VerticalCurveMainM = 30.0; // Table 6.13 at 50 km/h (NH / SH ruling design speed in mountainous terrain, Table 6.4): a grade change is spread over at least this
 		double VerticalCurveMdrM = 20.0;  // 40 km/h (MDR)
 		double VerticalCurveMinorM = 15.0;// up to 35 km/h (ODR / VR); tracks none
@@ -91,9 +93,11 @@ namespace HtsCorridor
 		TArray<double> DemZ;              // DEM height at each processed point (before the height smoothing)
 		TArray<double> DemSlope;          // the DEM's own slope (tan) at each processed point, central differences over +-15 m (the SRTM post spacing): C06's envelope
 		TArray<double> DemEdgeL, DemEdgeR;    // the natural ground (DEM) at the left / right carriageway edge of each processed point: walls, parapets and W-beam key on it minus the road (graph v2 gl / gr)
+		double GradeCap = 0.0;            // G14c: the grade cap GradeProfile graded this road with (the class / terrain cap times GradeRelax): the cone a pinned end is graded with
 		double GradeRelax = 1.0;          // GL1: the factor the road's grade cap was relaxed by so that the profile stays inside the DEM's own envelope (1 = the class cap held)
 		bool bOnRoute = false;
 		bool bBridge = false, bTunnel = false, bOneway = false;
+		bool bLevelDeck = false;          // G14c: a deck level by design (Spec.LevelDeckWays / bridge:structure=arch): LevelDeckHeight and the pinned approaches run after every profile
 		int32 Lanes = 1;                  // graph lanes (both directions)
 		TArray<FEdgeRun> EdgeL, EdgeR;    // EdgeKinds of the processed centreline
 		double LengthM() const;          // 3D length of the processed centreline
@@ -109,6 +113,12 @@ namespace HtsCorridor
 		double TurnDeg = 0.0;             // heading change within WindowM
 		double RadiusM = 0.0;             // smallest radius of the centreline at the apex (3-point fit over 10 m chords)
 	};
+
+	/** G14c: one approach of a level deck: the road, the shared node, the pin (dz = the level height minus the road's own height there), the road's own grade away from the node (+ = climbing
+	 *  away), the cap it is graded with, and the blend the pin takes: |dz| / (cap + own grade when the pin raises the node, cap - own grade when it lowers it). */
+	struct FDeckApproach { int64 Way = 0; int64 Node = 0; double OwnZ = 0.0, OwnGrade = 0.0, CapGrade = 0.0, DzM = 0.0, BlendM = 0.0; };
+	/** G14c: a deck levelled by design (a masonry arch): its chord ends, the height chosen (LevelDeckHeight) and why, the approaches pinned to it. */
+	struct FDeckLevel { int64 Way = 0; double Z0 = 0.0, Z1 = 0.0, HeightM = 0.0; FString Rule; TArray<FDeckApproach> Approaches; };
 
 	struct FCorridor
 	{
@@ -126,6 +136,8 @@ namespace HtsCorridor
 		double JoinMaxM = 0.0;            // ... and the largest move
 		double JoinMaxGrade = 0.0;        // ... and the steepest grade a correction adds (m/m)
 		int32 DecksCapped = 0;             // GL1: bridge decks whose lower end was raised to DeckMaxGrade (the DEM averaged the gorge under it)
+		int32 DecksLevelled = 0;           // G14: bridge decks levelled by design (Spec.LevelDeckWays or bridge:structure=arch)
+		TArray<FDeckLevel> DeckLevels;     // G14c: ... each with its height, rule and pinned approaches (the Kosi report)
 	};
 
 	/**
@@ -196,6 +208,20 @@ namespace HtsCorridor
 	/** A deck or a bore runs straight between its ends (the DEM shows the valley or the hill, not the structure); with MaxGrade > 0 a deck steeper than it has its lower end raised
 	 *  to the cap (the DEM's posts average the gorge under that end): true when it did. */
 	HTSWORLDGENCORE_API bool DeckProfile(TArray<FVector3d>& Pts, double MaxGrade);
+
+	/** G14: a deck that is level by design (a masonry arch): every point at HeightM. */
+	HTSWORLDGENCORE_API void LevelDeck(TArray<FVector3d>& Pts, double HeightM);
+
+	/** G14c: the level height of such a deck (head 31 Oct): the MEAN of its two chord ends (each approach takes about half the DEM's step), the higher end and then the lower end only
+	 *  when a mean-height approach could not take its pin within the limits: IRC:52-2019 Table 6.12 (mountainous terrain: ruling 5 %, exceptional 7 %) and cl. 6.9.1.6 (an exceptional
+	 *  stretch at most 100 m), tried as ruling first (any blend), then exceptional (a blend of at most 100 m), per candidate; the approach's cap is its own class cap when that is lower.
+	 *  Fills each approach's DzM and BlendM for the height chosen; OutRule names the candidate and the limit used ("mean, ruling 5 %" ...), with RISK when none fits. Design value until a
+	 *  Kosi photo or survey (Docs/BRIDGE_KIT.md R1 / R2). */
+	HTSWORLDGENCORE_API double LevelDeckHeight(double Z0, double Z1, TArray<FDeckApproach>& Approaches, FString& OutRule);
+
+	/** G14c: an approach pinned to a deck BEFORE it is graded: its end set to HeightM, every point brought inside the cone |z - HeightM| <= MaxGrade x distance from that end, then the
+	 *  Lipschitz envelope (GradeLimit) so the whole road stays within MaxGrade; the end stays exactly at HeightM (no step at the abutment). Returns the cone's reach |dz| / MaxGrade in metres. */
+	HTSWORLDGENCORE_API double PinEndGrade(TArray<FVector3d>& Pts, bool bAtStart, double HeightM, double MaxGrade);
 
 	/** The numbered classes (NH / SH / MDR: trunk, primary, secondary, tertiary and their links) and the tracks (track, service). */
 	inline bool IsMainClass(const FString& Highway) { return Highway.StartsWith(TEXT("trunk")) || Highway.StartsWith(TEXT("primary")) || Highway.StartsWith(TEXT("secondary")) || Highway.StartsWith(TEXT("tertiary")); }

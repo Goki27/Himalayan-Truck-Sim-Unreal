@@ -63,6 +63,7 @@ namespace
 	bool IsStructureJoint(const FHtsRoadNetwork& Net, const FHtsJunction& J)
 	{
 		if (J.Arms.Num() != 2 || J.bDeadEnd) return false;
+		if (J.bDeckPad) return false;      // G14e (corridor): a sharp deck / road joint gets a junction surface, cut on the deck line by the pad builder
 		const int32 Ia = Net.FindRoad(J.Arms[0].Uid), Ib = Net.FindRoad(J.Arms[1].Uid);
 		if (Ia == INDEX_NONE || Ib == INDEX_NONE || Ia == Ib) return false;
 		const FHtsRoad &A = Net.Roads[Ia], &B = Net.Roads[Ib];
@@ -796,6 +797,13 @@ int32 FHtsRoadMesher::FlagSpanPads(const FHtsRoadNetwork& Net, TArray<FHtsPadHul
 	return Flagged;
 }
 
+double FHtsRoadMesher::DeckLineMaxTurnDeg(const FHtsMesherOptions& Options, double LengthM, double Hw)
+{
+	const double Blend = FMath::Max(1.0, FMath::Min(5.0, LengthM / 3.0));      // FHtsStrip::SetEndTangent's own blend
+	const double FoldDeg = FMath::RadiansToDegrees(0.8 * Blend / FMath::Max(Hw, 0.5));
+	return FMath::Min(FoldDeg, Options.DeckLineMaxBendDeg);
+}
+
 bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& Stats, FHtsRoadNetwork* OutPrepared, TArray<FHtsPadHull>* OutPadHulls, FHtsMeshedStrips* OutStrips)
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -899,6 +907,17 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 			const double NT = Tt.Size();
 			if (NT < 0.5) { Corners.Add(MakeTuple(i, bAtStart, Other[0].Strip, bA2, HtsXy(P))); continue; }       // a hairpin: the two roads turn back on each other
 			Tt /= NT;
+			if (Options.bDeckLineJoints && St.bBridge != O.bBridge && !Net.Roads[i].bTunnel && !Net.Roads[Other[0].Strip].bTunnel)
+			{
+				// G14 (corridor): the deck keeps its line; the plain road's end is cut on the deck's own start / end line, where the kit's abutment stands, as long as the bend stays under about 45 deg
+				// (a sharper joint keeps the bisector: the road's end cross-section would stretch by 1 / cos). IntoA runs along this strip into the node, -IntoB along the other out of it, the same sense.
+				const bool bDeckA = St.bBridge;
+				const FVector2d Td = bDeckA ? IntoA : -IntoB;          // the deck's direction through the node
+				const FVector2d Tr = bDeckA ? -IntoB : IntoA;          // the plain road's
+				const FHtsStrip& Rd = bDeckA ? O : St;
+				const double BendDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(Td, Tr), -1.0, 1.0)));
+				if (BendDeg <= DeckLineMaxTurnDeg(Options, Rd.Length, Rd.Hw)) Tt = Td;
+			}
 			if (FVector2d::DotProduct(Tt, IntoA) > 0.5)
 			{
 				St.SetEndTangent(bAtStart, bAtStart ? -Tt : Tt);

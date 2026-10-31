@@ -347,8 +347,14 @@ namespace
 		P.Provenance.Add(TEXT("end"), TEXT("corridor: the road's last processed point"));
 		P.Provenance.Add(TEXT("gradient"), TEXT("corridor: the deck ends (GL1 capped decks at 5 %)"));
 		P.Provenance.Add(TEXT("skew_deg"), B.Course != INDEX_NONE ? TEXT("corridor: the course direction at the crossing") : TEXT("design: 0 (no course)"));
-		if (B.Course != INDEX_NONE && FMath::IsFinite(B.DeckAboveBedRawM) && FMath::Abs(B.DeckAboveBedRawM - P.DeckTopAboveBedM) > 0.5)
-			B.Notes.Add(FString::Printf(TEXT("deck_top_above_bed_m %.2f kept from the file; the corridor's water puts the bed %.2f m under the deck (clearance %.2f m + depth): the 30 m DEM cannot resolve the gorge (BRIDGE_KIT.md section 4)"), P.DeckTopAboveBedM, B.DeckAboveBedRawM, B.ClearM));
+		// G14c (bridge-builder 31 Oct): the deck height over the bed comes from the corridor (the level deck minus the water bed: clearance + depth), not the file: the arch's rise, springings and
+		// wings hang from it. RISK (Docs/BRIDGE_KIT.md section 4): the 30 m DEM cannot resolve the gorge, the water surface under the Kosi is the DEM's
+		if (B.Course != INDEX_NONE && FMath::IsFinite(B.DeckAboveBedRawM) && B.DeckAboveBedRawM > 0.0)
+		{
+			if (FMath::Abs(B.DeckAboveBedRawM - P.DeckTopAboveBedM) > 0.05) B.Notes.Add(FString::Printf(TEXT("deck_top_above_bed_m %.2f from the corridor (the deck minus the water bed: clearance %.2f m + depth); the file said %.2f"), B.DeckAboveBedRawM, B.ClearM, P.DeckTopAboveBedM));
+			P.DeckTopAboveBedM = B.DeckAboveBedRawM;
+			P.Provenance.Add(TEXT("deck_top_above_bed_m"), TEXT("corridor: the deck minus the water bed (clearance + the course depth, design); the file's value replaced (bridge-builder 31 Oct: the rise, springings and wings hang from it); RISK: the 30 m DEM under the gorge"));
+		}
 	}
 
 	/** One bridge road into its record. Idx = the indices of this road's crossings in Bridges. */
@@ -444,18 +450,41 @@ namespace
 	}
 }
 
-const TCHAR* HtsBridgeGlue::RegisterFile(int64 Way)
+namespace
 {
 	struct FBgReg { int64 Way; const TCHAR* File; };
-	static const FBgReg Table[] = { { 357309432, TEXT("kosi_357309432.json") } };     // PWD Uttarakhand register, NH 109 Ch 79.615 (Docs/BRIDGE_KIT.md section 4); more rows as the register is read
-	for (const FBgReg& R : Table) if (R.Way == Way) return R.File;
+	const FBgReg BgRegister[] = { { 357309432, TEXT("kosi_357309432.json") } };     // PWD Uttarakhand register, NH 109 Ch 79.615 (Docs/BRIDGE_KIT.md section 4); more rows as the register is read
+}
+
+const TCHAR* HtsBridgeGlue::RegisterFile(int64 Way)
+{
+	for (const FBgReg& R : BgRegister) if (R.Way == Way) return R.File;
 	return nullptr;
+}
+
+bool HtsBridgeGlue::IsCulvertSpan(double ChordM)
+{
+	return !FMath::IsFinite(ChordM) || ChordM <= CulvertMaxM;
+}
+
+void HtsBridgeGlue::LevelDeckWays(const FString& DataDir, TSet<int64>& Out, TArray<FString>* OutNotes)
+{
+	for (const FBgReg& R : BgRegister)
+	{
+		HtsBridgeParams::FBridgeParams P; TArray<FString> Errs;
+		if (!HtsBridgeParams::LoadFile(DataDir / R.File, P, Errs))
+		{
+			if (OutNotes) OutNotes->Add(FString::Printf(TEXT("register: way %lld: %s not read (%s): its deck profile follows the table"), R.Way, R.File, Errs.Num() ? *Errs[0] : TEXT("?")));
+			continue;
+		}
+		if (P.Type == TEXT("masonry_arch")) Out.Add(R.Way);
+	}
 }
 
 void HtsBridgeGlue::TypeOf(double LengthM, const FString& CourseKind, bool bCourse, FString& OutType, TArray<double>& OutSpans)
 {
 	OutSpans.Reset();
-	if (!FMath::IsFinite(LengthM) || LengthM <= CulvertMaxM) { OutType = TEXT("box_culvert"); OutSpans.Add(LengthM); return; }
+	if (IsCulvertSpan(LengthM)) { OutType = TEXT("box_culvert"); OutSpans.Add(LengthM); return; }
 	if (LengthM <= SlabMaxM) { OutType = TEXT("rcc_slab"); OutSpans.Add(LengthM); return; }
 	if (LengthM <= TrussFromM || (bCourse && CourseKind != TEXT("river")))
 	{

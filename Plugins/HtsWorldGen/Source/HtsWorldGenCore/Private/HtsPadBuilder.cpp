@@ -1360,6 +1360,93 @@ namespace
 		Out.bOk = true;
 		return true;
 	}
+	/** G14d (corridor, bDeckLineJoints): a junction surface that touches a deck is cut on the deck's own start / end line, where the kit's abutment stands: the pad's triangles and its skirt
+	 *  keep the side away from the deck (a cut edge interpolates position, normal and uv), and the outline (the carve's ground plan) is cut the same way. Off (the 19:1 maps): the pad is the end
+	 *  of the deck as before. */
+	void PadClipAtDeckLines(FPadResult& R, const FHtsJunction& J, const FHtsRoadNetwork& Net)
+	{
+		// every deck end within the pad's reach whose axis band holds the pad's centre (an arm of the junction, or an abutment a few metres from it): the line through that end
+		struct FDeckEnd { FVector2d Node, Into; };
+		TArray<FDeckEnd> Lines;
+		const FVector2d Jc(J.X, J.Y);
+		const double Reach = J.R + 0.5 * J.W + 6.0;
+		for (const FHtsRoad& D : Net.Roads)
+		{
+			if (!D.bBridge || D.bTunnel || D.Pts.Num() < 2) continue;
+			for (int32 e = 0; e < 2; ++e)
+			{
+				const FVector3d& P0 = e == 0 ? D.Pts[0] : D.Pts.Last();
+				const FVector3d& P1 = e == 0 ? D.Pts[1] : D.Pts[D.Pts.Num() - 2];
+				const FVector2d Node = HtsXy(P0);
+				if (FVector2d::Distance(Node, Jc) > Reach) continue;
+				const FVector2d Into = (HtsXy(P1) - Node).GetSafeNormal();
+				if (Into.IsNearlyZero()) continue;
+				const FVector2d Q = Jc - Node;
+				if (FMath::Abs(Q.X * Into.Y - Q.Y * Into.X) > 0.5 * D.Width + J.R) continue;      // the pad's centre off the deck's axis band: beside the abutment, not over it
+				Lines.Add({ Node, Into });
+			}
+		}
+		for (const FDeckEnd& Ln : Lines)
+		{
+			const FVector2d Node = Ln.Node, Into = Ln.Into;
+			auto Over = [&](const FVector2d& Q) { return FVector2d::DotProduct(Q - Node, Into) - 0.01; };      // > 0: over the deck
+			auto ClipBatch = [&](FHtsMeshBatch& B)
+			{
+				FHtsMeshBatch O;
+				TMap<int32, int32> Keep;
+				auto Take = [&](int32 i) -> int32
+				{
+					if (const int32* k = Keep.Find(i)) return *k;
+					const int32 n = O.P.Num();
+					O.P.Add(B.P[i]); if (B.N.IsValidIndex(i)) O.N.Add(B.N[i]); if (B.UV.IsValidIndex(i)) O.UV.Add(B.UV[i]); if (B.C.IsValidIndex(i)) O.C.Add(B.C[i]);
+					Keep.Add(i, n); return n;
+				};
+				auto Cut = [&](int32 a, int32 b) -> int32
+				{
+					const double Da = Over(HtsXy(B.P[a])), Db = Over(HtsXy(B.P[b]));
+					const double T = FMath::Clamp(Da / (Da - Db), 0.0, 1.0);
+					const int32 n = O.P.Num();
+					O.P.Add(FMath::Lerp(B.P[a], B.P[b], T));
+					if (B.N.IsValidIndex(a) && B.N.IsValidIndex(b)) O.N.Add(FMath::Lerp(B.N[a], B.N[b], float(T)).GetSafeNormal());
+					if (B.UV.IsValidIndex(a) && B.UV.IsValidIndex(b)) O.UV.Add(FMath::Lerp(B.UV[a], B.UV[b], float(T)));
+					if (B.C.IsValidIndex(a) && B.C.IsValidIndex(b)) O.C.Add(T < 0.5 ? B.C[a] : B.C[b]);
+					return n;
+				};
+				bool bAny = false;
+				for (const FIntVector& Tr : B.Tris)
+				{
+					const int32 V[3] = { Tr.X, Tr.Y, Tr.Z };
+					double Dd[3]; int32 In = 0;
+					for (int32 k = 0; k < 3; ++k) { Dd[k] = Over(HtsXy(B.P[V[k]])); if (Dd[k] <= 0.0) ++In; }
+					if (In == 3) { O.Tris.Add(FIntVector(Take(V[0]), Take(V[1]), Take(V[2]))); continue; }
+					bAny = true;
+					if (In == 0) continue;
+					TArray<int32, TInlineAllocator<4>> Poly;      // Sutherland-Hodgman on the triangle: the kept side, 3 or 4 corners, fanned
+					for (int32 k = 0; k < 3; ++k)
+					{
+						const int32 a = V[k], b = V[(k + 1) % 3];
+						const bool bA = Dd[k] <= 0.0, bB = Dd[(k + 1) % 3] <= 0.0;
+						if (bA) Poly.Add(Take(a));
+						if (bA != bB) Poly.Add(Cut(a, b));
+					}
+					for (int32 k = 1; k + 1 < Poly.Num(); ++k) O.Tris.Add(FIntVector(Poly[0], Poly[k], Poly[k + 1]));
+				}
+				if (bAny) B = MoveTemp(O);
+			};
+			ClipBatch(R.Pad);
+			ClipBatch(R.Skirt);
+			TArray<FVector2d> Ring;
+			const int32 n = R.Hull.Pts.Num();
+			for (int32 i = 0; i < n; ++i)
+			{
+				const FVector2d& Pa = R.Hull.Pts[i]; const FVector2d& Pb = R.Hull.Pts[(i + 1) % n];
+				const double Da = Over(Pa), Db = Over(Pb);
+				if (Da <= 0.0) Ring.Add(Pa);
+				if ((Da <= 0.0) != (Db <= 0.0)) Ring.Add(FMath::Lerp(Pa, Pb, FMath::Clamp(Da / (Da - Db), 0.0, 1.0)));
+			}
+			if (Ring.Num() >= 3) R.Hull.Pts = MoveTemp(Ring);
+		}
+	}
 }
 
 void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunction>& Junctions, const FHtsGeoRef& Geo, const TArray<FHtsStrip>& Strips, const TArray<double>& CutStart, const TArray<double>& CutEnd,
@@ -1619,7 +1706,8 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 			if (R.Why == 8 || R.Why == 9)       // (9: inside the pads of higher rank, they pave its ground and its arms' ends)
 			{
 				for (uint64 K : R.ArmKeys) OutCovered.Add(K);
-				if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) { FillHullArms(R.Hull, Junctions[Ji], Net); OutHulls->Add(R.Hull); }
+				if (Options.bDeckLineJoints) PadClipAtDeckLines(R, Junctions[Ji], Net);
+		if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) { FillHullArms(R.Hull, Junctions[Ji], Net); OutHulls->Add(R.Hull); }
 			}
 			Stats.PadNotes.Add({ FVector2d(Junctions[Ji].X, Junctions[Ji].Y), R.Why, Junctions[Ji].Arms.Num(), Junctions[Ji].bDeadEnd });
 			continue;
@@ -1631,6 +1719,7 @@ void FHtsPadBuilder::BuildAll(const FHtsRoadNetwork& Net, const TArray<FHtsJunct
 		Stats.PadWallTris += R.WallTris;
 		if (R.Mode > 0 && Reported < 30) { ++Reported; UE_LOG(LogHtsWorldGen, Log, TEXT("pad at (%.1f, %.1f): outline needed mode %d"), R.At.X, R.At.Y, R.Mode); }
 		for (uint64 K : R.ArmKeys) OutCovered.Add(K);
+		if (Options.bDeckLineJoints) PadClipAtDeckLines(R, Junctions[Ji], Net);
 		if (OutHulls && R.Hull.Pts.Num() >= 3 && !R.bPortal) { FillHullArms(R.Hull, Junctions[Ji], Net); OutHulls->Add(R.Hull); }
 		Stats.PadTris += OutCells.Add(R.Key, R.Pad, R.Slot);
 		if (R.Skirt.Tris.Num() > 0) Stats.PadTris += OutCells.Add(R.Key, R.Skirt, HtsSlots::Skirt);

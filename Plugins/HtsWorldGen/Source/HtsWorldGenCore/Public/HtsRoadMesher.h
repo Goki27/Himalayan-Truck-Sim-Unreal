@@ -61,6 +61,9 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	bool bSanitize = true;                   // the data is made safe first (points that are not numbers, duplicate ids, missing roads in junction arms)
 	bool bDeadEnds = true;                   // a road that still ends in the open gets a turning area (pad with one arm) instead of a tapered tip
 	bool bFreeEnds = true;                   // a free end (no pad, no other road end) gets a tip (lanes, tracks: narrowed to a point) or a cap (highways: a rounded bulb); false: the strip simply ends (the 1:1 corridor: a road ends where its data ends)
+	bool bDeckLineJoints = false;            // G14 (corridor): a joint of a deck and a plain road cuts the road's end on the deck's own start line (perpendicular to the deck, where the kit's abutment
+	                                         // stands), not on the bisector; the deck keeps its tangent: no road mesh over a deck's footprint. Off = the 19:1 mitre (Kumaon unchanged)
+	double DeckLineMaxBendDeg = 70.0;        // ... for bends up to this, and only while the road's own end blend can turn that far without folding (DeckLineMaxTurnDeg); past it the bisector stays
 	const FHtsCarveInputs* Water = nullptr;       // lakes and rivers: a road that crosses one becomes a deck (and the OSM bridges, FHtsCarveInputs::OsmBridges)
 	FHtsOsmBridgeOptions OsmBridges;         // a road that an OSM bridge lies on becomes a deck over the stretch
 	FHtsOsmTunnelOptions OsmTunnels;         // a road that an OSM tunnel lies on becomes a tunnel over the stretch where a hill stands over it (register row I105)
@@ -194,5 +197,8 @@ public:
 	/** Marks the pads that are the end of a deck and lie above a lower road within the reach of their fill (the embankment would bury that road): they span instead. Returns how many. */
 	static int32 FlagSpanPads(const FHtsRoadNetwork& Net, TArray<FHtsPadHull>& Hulls);
 
+	/** G14b: the largest bend (degrees) at which a deck / plain-road joint cuts the road's end on the deck's own line: the road's end blend (SetEndTangent: 1-5 m by its length) must
+	 *  turn the cross-sections by the whole bend without folding (Hw * turn <= 0.8 * blend), and never more than Options.DeckLineMaxBendDeg. */
+	static double DeckLineMaxTurnDeg(const FHtsMesherOptions& Options, double LengthM, double Hw);
 	static bool Build(const FHtsRoadNetwork& Net, const FHtsGeoRef& Geo, const FHtsHeightField* Ground, const FHtsMesherOptions& Options, FHtsMeshCells& OutCells, FHtsMesherStats& OutStats, FHtsRoadNetwork* OutPrepared = nullptr, TArray<FHtsPadHull>* OutPadHulls = nullptr, FHtsMeshedStrips* OutStrips = nullptr);
 };

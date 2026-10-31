@@ -1,4 +1,5 @@
 #include "HtsCorridorRoads.h"
+#include "HtsBridgeGlue.h"
 
 #include "HtsHeightField.h"
 #include "HtsWorldGenCore.h"
@@ -240,6 +241,14 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 			P.bBridge = R.bBridge;
 			P.bTunnel = R.bTunnel;
 			P.Structure = R.bBridge ? TEXT("osm") : (R.bTunnel ? TEXT("tunnel") : TEXT(""));
+			// G14: a bridge way of a culvert span (the glue builds a box culvert there) is a plain road piece: meshed, carved and seated like any road, so the road surface continues over the culvert
+			// (head 31 Oct); the kit's box and headwalls sit under and beside it. Only span bridges leave the ground to the carve and the deck to the kit.
+			if (R.bBridge && !R.bTunnel && R.Centre.Num() >= 2 && HtsBridgeGlue::IsCulvertSpan(FVector2d(R.Centre.Last().X - R.Centre[0].X, R.Centre.Last().Y - R.Centre[0].Y).Size()))
+			{
+				P.bBridge = false; P.Structure = TEXT("");
+				const int64 WayId = R.Source ? R.Source->Id : 0;
+				if (!Stats.CulvertWays.Contains(WayId)) { ++Stats.Culverts; Stats.CulvertWays.Add(WayId); }
+			}
 			if (R.Source)
 			{
 				P.WayId = R.Source->Id;
@@ -266,7 +275,44 @@ void HtsCorridorRoads::ToNetwork(const HtsCorridor::FCorridor& C, const FFrame& 
 	for (int64 Nd : Nodes)
 	{
 		const TArray<int32>& L = ByNode[Nd];
-		if (L.Num() == 2) { ++Stats.Joints; continue; }
+		if (L.Num() == 2)
+		{
+			++Stats.Joints;
+			// G14e: a deck / plain-road joint is recorded with its bend (the deck's direction into the deck against the road's direction away from the node, by the pieces' end chords: the one
+			// measure the mesher, the detection and the check share); too sharp for the deck-line rule, it becomes a junction with a pad (green step)
+			const int32 Ra = Out.FindRoad(Ends[L[0]].Uid), Rb = Out.FindRoad(Ends[L[1]].Uid);
+			if (Ra != INDEX_NONE && Rb != INDEX_NONE && Out.Roads[Ra].bBridge != Out.Roads[Rb].bBridge && !Out.Roads[Ra].bTunnel && !Out.Roads[Rb].bTunnel)
+			{
+				const bool bDeckA = Out.Roads[Ra].bBridge;
+				const FHtsRoad& D = Out.Roads[bDeckA ? Ra : Rb]; const FHtsRoad& Rd = Out.Roads[bDeckA ? Rb : Ra];
+				const int32 Ds = Ends[L[bDeckA ? 0 : 1]].Side, Rs = Ends[L[bDeckA ? 1 : 0]].Side;
+				if (D.Pts.Num() >= 2 && Rd.Pts.Num() >= 2)
+				{
+					FDeckJoint Jd; Jd.Node = Nd; Jd.DeckWay = D.WayId; Jd.RoadWay = Rd.WayId;
+					const FVector3d& Dn = Ds == 0 ? D.Pts[0] : D.Pts.Last(); const FVector3d& Dn1 = Ds == 0 ? D.Pts[1] : D.Pts[D.Pts.Num() - 2];
+					const FVector3d& Rn = Rs == 0 ? Rd.Pts[0] : Rd.Pts.Last(); const FVector3d& Rn1 = Rs == 0 ? Rd.Pts[1] : Rd.Pts[Rd.Pts.Num() - 2];
+					Jd.At = FVector2d(Dn.X, Dn.Y);
+					Jd.Into = FVector2d(Dn1.X - Dn.X, Dn1.Y - Dn.Y).GetSafeNormal();
+					Jd.RoadOut = FVector2d(Rn1.X - Rn.X, Rn1.Y - Rn.Y).GetSafeNormal();
+					Jd.BendDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(Jd.Into, -Jd.RoadOut), -1.0, 1.0)));      // 0 = straight through
+					double RoadLen = 0.0; for (int32 k = 1; k < Rd.Pts.Num(); ++k) RoadLen += FVector2d(Rd.Pts[k].X - Rd.Pts[k - 1].X, Rd.Pts[k].Y - Rd.Pts[k - 1].Y).Size();
+					Jd.bPad = Jd.BendDeg > FHtsRoadMesher::DeckLineMaxTurnDeg(MesherOptions(), RoadLen, 0.5 * Rd.Width);
+					if (Jd.bPad)
+					{
+						// too sharp for the deck-line rule: a junction surface fills the corner (the pad builder cuts it on the deck line and the strips back under it)
+						FHtsJunction J;
+						J.X = Dn.X; J.Y = Dn.Y; J.Z = Dn.Z;
+						J.R = 2.5; J.CoreR = 3.0; J.Cls = FMath::Min(D.Cls, Rd.Cls); J.W = FMath::Max(D.Width, Rd.Width);
+						J.Arms.Add({ Ends[L[0]].Uid, Ends[L[0]].Side }); J.Arms.Add({ Ends[L[1]].Uid, Ends[L[1]].Side });
+						J.bDeckPad = true;
+						Out.Junctions.Add(MoveTemp(J));
+						++Stats.DeckPads;
+					}
+					Stats.DeckJoints.Add(Jd);
+				}
+			}
+			continue;
+		}
 		if (L.Num() < 3) continue;
 		FHtsJunction J;
 		const FHtsRoad& R0 = Out.Roads[Out.FindRoad(Ends[L[0]].Uid)];
@@ -325,6 +371,8 @@ FHtsMesherOptions HtsCorridorRoads::MesherOptions()
 	O.bSkipPreparation = true;          // nothing moved, merged, widened, rounded or lengthened
 	O.bDeadEnds = false;                // no turning area that the data does not have
 	O.bFreeEnds = false;                // no tip (narrowing) or cap (bulb) at a free end
+	O.bDeckLineJoints = true;           // G14: a plain road meets a deck on the deck's own start line (the kit's abutment stands there), not on the bisector: no road mesh over a deck's footprint
+	O.DeckLineMaxBendDeg = 70.0;        // G14b: ... for bends up to 70 deg and while the road's end blend can turn that far without folding (DeckLineMaxTurnDeg); the square has 7 joints over 75 deg (the road turns onto the bridge at the abutment node): the bisector stays there, the overrun is named sharp
 	O.bPadPaths = false;                // a junction is the union of its roads plus the kerb returns, no paved turning paths
 	O.bPadWedge = false;
 	O.bApexes = false;
@@ -405,6 +453,7 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 	Out.Cells = MakeUnique<FHtsMeshCells>(Geo);
 	const FHtsHeightField Ground(Geo, TArray<float>(Carved));
 	FHtsRoadMesher::Build(Out.Net, Geo, &Ground, MO, *Out.Cells, Out.Mesh, nullptr, nullptr, &Out.Strips);
+	Out.DeckOverruns = DeckOverruns(Out, Out.DeckOverrunWorstM, Out.DeckOverrunNames, Out.DeckOverrunsSharp);      // G14: no plain road mesh and no junction surface over a deck's footprint
 	// 3b. the roadside furniture on the final strips (barriers on the valley side, breast walls on the hill side, never on a road), merged into the road cells under its own slots
 	{
 		FHtsMeshCells Furniture(Geo);
@@ -485,6 +534,89 @@ bool HtsCorridorRoads::Build(const HtsCorridor::FCorridor& C, const HtsCorridor:
 	return true;
 }
 
+int32 HtsCorridorRoads::DeckOverruns(const FResult& R, double& OutWorstM, TArray<FString>& OutNames, int32& OutSharp)
+{
+	OutWorstM = 0.0; OutNames.Reset(); OutSharp = 0;
+	constexpr double Tol = 0.01;
+	struct FOver { double Depth; FString Name; bool bSharp; };
+	TArray<FOver> L;
+	const TArray<FHtsStrip>& Strips = R.Strips.Strips;
+	auto WayOf = [&](int32 i) -> int64 { return R.Net.Roads.IsValidIndex(i) ? R.Net.Roads[i].WayId : 0; };
+	for (int32 d = 0; d < Strips.Num(); ++d)
+	{
+		const FHtsStrip& Sd = Strips[d];
+		if (!Sd.bBridge || Sd.Stations() < 2 || Sd.Columns() < 2) continue;
+		const FVector2d A(Sd.P[0].X, Sd.P[0].Y), B(Sd.P.Last().X, Sd.P.Last().Y);
+		const FVector2d D = B - A; const double Len = D.Size();
+		if (Len < 1e-6) continue;
+		const FVector2d U = D / Len, N(-U.Y, U.X);
+		const double Hw = Sd.Hw;
+		auto Reach = [&](const FVector2d& P) -> double      // how far inside the footprint, from the nearer deck end; 0 = outside
+		{
+			const FVector2d Q = P - A;
+			const double Sa = FVector2d::DotProduct(Q, U), Ta = FVector2d::DotProduct(Q, N);
+			if (Sa <= Tol || Sa >= Len - Tol || FMath::Abs(Ta) >= Hw - Tol) return 0.0;
+			return FMath::Min(Sa, Len - Sa);
+		};
+		for (int32 i = 0; i < Strips.Num(); ++i)
+		{
+			const FHtsStrip& Si = Strips[i];
+			if (i == d || Si.bBridge || Si.Stations() < 1) continue;
+			double Worst = 0.0;
+			for (int32 s = 0; s < Si.Stations(); ++s) for (int32 c = 0; c < Si.Columns(); ++c) { const FVector3d V = Si.Vert(s, c); Worst = FMath::Max(Worst, Reach(FVector2d(V.X, V.Y))); }
+			if (Worst > 0.0)
+			{
+				// the bend at the shared node: the road's natural direction through the node against the deck's axis, in one travel sense (the station centres are untouched by the mitre)
+				double BendDeg = 0.0;
+				if (Si.Stations() >= 2)
+				{
+					const FVector2d S0(Si.P[0].X, Si.P[0].Y), S1(Si.P.Last().X, Si.P.Last().Y);
+					const FVector2d RoadIn[2] = { -(FVector2d(Si.P[1].X, Si.P[1].Y) - S0).GetSafeNormal(), (S1 - FVector2d(Si.P[Si.Stations() - 2].X, Si.P[Si.Stations() - 2].Y)).GetSafeNormal() };   // arriving at the node from the road's start (backwards along it) / at its end
+					const FVector2d RoadEnds[2] = { S0, S1 }, DeckEnds[2] = { A, B }, DeckOut[2] = { U, -U };     // the deck's direction continuing the travel: toward its far end (+U from its start, -U from its end); G14d: was mirrored
+					double Best = 1.5; FVector2d Road = FVector2d::ZeroVector, Deck = FVector2d::ZeroVector;
+					for (int32 e = 0; e < 2; ++e) for (int32 r = 0; r < 2; ++r) { const double Dd = FVector2d::Distance(DeckEnds[e], RoadEnds[r]); if (Dd < Best) { Best = Dd; Road = RoadIn[r]; Deck = DeckOut[e]; } }
+					if (Best < 1.5) BendDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2d::DotProduct(Road, Deck), -1.0, 1.0)));
+				}
+				bool bSharp = false;      // G14e: the joint's own record decides (one measure: the network's), a padded joint is the sharp class
+				for (const FDeckJoint& Jd : R.NetStats.DeckJoints) if (Jd.DeckWay == WayOf(d) && Jd.RoadWay == WayOf(i)) { bSharp = Jd.bPad; if (FMath::Abs(BendDeg) < 1e-9) BendDeg = Jd.BendDeg; break; }
+				L.Add({ Worst, FString::Printf(TEXT("way %lld over deck %lld by %.2f m (bend %.0f deg%s)"), WayOf(i), WayOf(d), Worst, BendDeg, bSharp ? TEXT(": a corner at the abutment, the bisector stays") : TEXT("")), bSharp });
+			}
+		}
+		for (int32 p = 0; p < R.Pads.Num(); ++p)
+		{
+			double Worst = 0.0;
+			for (const auto& Pp : R.Pads[p].Pts) Worst = FMath::Max(Worst, Reach(FVector2d(Pp.X, Pp.Y)));
+			if (Worst > 0.0) L.Add({ Worst, FString::Printf(TEXT("pad %d over deck %lld by %.2f m"), p, WayOf(d), Worst), false });
+		}
+	}
+	L.Sort([](const FOver& X, const FOver& Y) { return X.Depth > Y.Depth; });
+	for (int32 k = 0; k < L.Num(); ++k) { OutWorstM = FMath::Max(OutWorstM, L[k].Depth); OutSharp += L[k].bSharp; if (k < 20) OutNames.Add(L[k].Name); }
+	return L.Num();
+}
+
+bool HtsCorridorRoads::SaveDeckJoints(const FResult& R, const FString& File, FString& OutError)
+{
+	FString O = TEXT("{\"schema\":\"hts_deck_joints/1\",\"frame\":\"game metres (x east, y south); into = the deck\\u0027s direction into the deck from the node, road_out = the road\\u0027s direction away from the node\",\"joints\":[");
+	for (int32 i = 0; i < R.NetStats.DeckJoints.Num(); ++i)
+	{
+		const FDeckJoint& J = R.NetStats.DeckJoints[i];
+		O += FString::Printf(TEXT("%s\n{\"node\":%lld,\"deck_way\":%lld,\"road_way\":%lld,\"bend_deg\":%.1f,\"pad\":%s,\"at\":[%.3f,%.3f],\"into\":[%.6f,%.6f],\"road_out\":[%.6f,%.6f]}"), i ? TEXT(",") : TEXT(""), J.Node, J.DeckWay, J.RoadWay, J.BendDeg, J.bPad ? TEXT("true") : TEXT("false"), J.At.X, J.At.Y, J.Into.X, J.Into.Y, J.RoadOut.X, J.RoadOut.Y);
+	}
+	O += TEXT("]}\n");
+	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
+	return true;
+}
+
+namespace
+{
+	FString RdsQuotedList(const TArray<FString>& L)
+	{
+		FString O;
+		for (int32 i = 0; i < L.Num(); ++i) O += FString::Printf(TEXT("%s\"%s\""), i ? TEXT(",") : TEXT(""), *L[i].Replace(TEXT("\""), TEXT("'")));
+		return O;
+	}
+}
+
 FString HtsCorridorRoads::Report(const FResult& R)
 {
 	const FHtsMesherStats& M = R.Mesh;
@@ -492,12 +624,12 @@ FString HtsCorridorRoads::Report(const FResult& R)
 	return FString::Printf(TEXT("{\"offset_m\":[%.3f,%.3f],\"pieces\":%d,\"junctions\":%d,\"joints\":%d,\"skipped\":%d,\"strips\":%d,\"stations\":%d,\"width_worst_m\":%.4f,\"narrowed_stations\":%d,")
 		TEXT("\"buried_worst_m\":%.3f,\"pads\":%d,\"pads_built\":%d,\"bridges\":%d,\"tunnels\":%d,\"tips\":%d,\"dead_end_pads\":%d,\"widened\":%d,\"tight_spots\":%d,\"triangles\":%d,\"cells\":%d,")
 		TEXT("\"carve_roads\":%d,\"carve_moved_max_m\":%.2f,\"carve_moved_over_05\":%lld,\"seat_lowered\":%lld,\"seat_max_m\":%.2f,\"terrain_min_m\":%.2f,\"terrain_max_m\":%.2f,")
-		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,\"furniture\":\"%s\",\"furniture_triangles\":%d,\"furniture_on_road\":%d,\"furniture_in_keepout\":%d,")
+		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,\"furniture\":\"%s\",\"furniture_triangles\":%d,\"furniture_on_road\":%d,\"furniture_in_keepout\":%d,\"culvert_ways\":%d,\"deck_joints\":%d,\"deck_pads\":%d,\"deck_overruns\":%d,\"deck_overruns_sharp\":%d,\"deck_overrun_worst_m\":%.2f,\"deck_overrun_names\":[%s],")
 		TEXT("\"ground_use\":{\"size\":%d,\"texel_m\":%.3f,\"road_texels\":%lld,\"bare_texels\":%lld},\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, drain / parapet band %.1f m at road level beyond the shoulder (1.5 / 1.0 / 0.75 / 0.5 m by class, IRC:52 Table 6.2), cut wedge 1:%.2f (faces 53-63 deg), fill 1:%.2f (SP:73 4.2.3.2), faces up to 50 m; barriers: fill >= 3 m (SP:73 9.7.1), curves R <= 450 m NH/SH + 20 m, R <= 150 m + 100 m, runs >= 50 m (IRC:119)\"}"),
 		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
 		R.BuriedWorstM, M.Pads, M.PadsBuilt, M.Bridges, M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
 		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax,
-		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, *R.FurnitureStats.ToString().Replace(TEXT("\""), TEXT("'")), R.FurnitureTriangles, R.FurnitureOnRoad, R.FurnitureInKeepOut, R.GroundUse.Size, R.GroundUse.TexelM, R.GroundUse.RoadTexels, R.GroundUse.BareTexels, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
+		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, *R.FurnitureStats.ToString().Replace(TEXT("\""), TEXT("'")), R.FurnitureTriangles, R.FurnitureOnRoad, R.FurnitureInKeepOut, R.NetStats.Culverts, R.NetStats.DeckJoints.Num(), R.NetStats.DeckPads, R.DeckOverruns, R.DeckOverrunsSharp, R.DeckOverrunWorstM, *RdsQuotedList(R.DeckOverrunNames), R.GroundUse.Size, R.GroundUse.TexelM, R.GroundUse.RoadTexels, R.GroundUse.BareTexels, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
 }
 
 void HtsCorridorRoads::MeshEdges(const HtsCorridor::FCorridor& C, const FResult& R, TArray<TArray<FVector2d>>& Out)

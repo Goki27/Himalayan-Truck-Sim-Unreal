@@ -397,6 +397,49 @@ void CorridorBuildSynthetic(FChecks& C, const FString& Work, const FString& Cata
 		TArray<FVector3d> One = { FVector3d(0, 0, 5) }, Two = { FVector3d(0, 0, 0), FVector3d(10, 0, 5) };
 		GradeLimit(One, 0.08); GradeLimit(Two, 0.08); DeckProfile(One, 0.05); GradeLimit(Two, 0.0); TArray<double> Short = { 0.05 }; GradeLimit(Two, Short);
 		C.Check(One.Num() == 1 && Two.Num() == 2 && FMath::IsNearlyEqual(Two[1].Z - Two[0].Z, 0.8), TEXT("K33 break: one point, two points (a 50 % step becomes 8 %), a zero cap and a cap array of the wrong length are handled"));
+		// K39 (G14 / G14c, 31 Oct): a masonry arch is level by design (bridge-builder b1509329f). The height: the MEAN of the chord ends (head 10:55), the higher / lower end only when a
+		// mean-height approach could not take its pin within IRC:52-2019 Table 6.12 (ruling 5 %, exceptional 7 %) and cl. 6.9.1.6 (exceptional at most 100 m). The Kosi: chord ends 1146.89 / 1144.93
+		// (GL1 capped at 5 %), the west approach climbs away at 5 %, the east one falls away at 5 %: the mean 1145.91 puts 0.98 m on each, which neither can take at the ruling 5 % (5 + 5 = 10 %)
+		// but both can at 7 % over 0.98 / (7 - 5) % = 49 m (design value until a photo or survey, BRIDGE_KIT.md R1 / R2)
+		TArray<FVector3d> Arch; for (int32 i = 0; i <= 8; ++i) Arch.Add(FVector3d(i * 5.0, 0.0, 1146.89 - 1.96 * i / 8.0));
+		LevelDeck(Arch, 1145.91);
+		bool bLevel = Arch.Num() == 9; for (const FVector3d& P : Arch) bLevel &= FMath::IsNearlyEqual(P.Z, 1145.91, 1e-9);
+		C.Check(bLevel, FString::Printf(TEXT("K39 the Kosi deck levelled at the height given: every point 1145.91 (got %.2f / %.2f / %.2f)"), Arch[0].Z, Arch[4].Z, Arch.Last().Z));
+		{
+			TArray<FDeckApproach> Ap; FString Rule;
+			FDeckApproach W; W.Way = 1; W.Node = 11; W.OwnZ = 1146.89; W.OwnGrade = 0.05; W.CapGrade = 0.07;
+			FDeckApproach E; E.Way = 2; E.Node = 12; E.OwnZ = 1144.93; E.OwnGrade = -0.05; E.CapGrade = 0.07;
+			Ap = { W, E };
+			const double H = LevelDeckHeight(1146.89, 1144.93, Ap, Rule);
+			C.Check(FMath::IsNearlyEqual(H, 1145.91, 1e-9) && Rule.StartsWith(TEXT("mean")) && Rule.Contains(TEXT("7 %")) && Ap.Num() == 2 && FMath::IsNearlyEqual(Ap[0].DzM, -0.98, 1e-9) && FMath::IsNearlyEqual(Ap[1].DzM, 0.98, 1e-9) && FMath::IsNearlyEqual(Ap[0].BlendM, 49.0, 0.01) && FMath::IsNearlyEqual(Ap[1].BlendM, 49.0, 0.01),
+				FString::Printf(TEXT("K39 the Kosi: the mean 1145.91 at the exceptional 7 %%, 49 m of blend on each approach (got %.2f, '%s', pins %+.2f / %+.2f, blends %.1f / %.1f)"), H, *Rule, Ap.Num() > 1 ? Ap[0].DzM : 0.0, Ap.Num() > 1 ? Ap[1].DzM : 0.0, Ap.Num() > 1 ? Ap[0].BlendM : 0.0, Ap.Num() > 1 ? Ap[1].BlendM : 0.0));
+			// the east approach already falls away at the cap (7 %): it cannot take a raised node at all, so the mean and the higher end are out; the lower end puts 1.96 m on the west approach: 98 m at 7 %
+			E.OwnGrade = -0.07; Ap = { W, E };
+			const double H2 = LevelDeckHeight(1146.89, 1144.93, Ap, Rule);
+			C.Check(FMath::IsNearlyEqual(H2, 1144.93, 1e-9) && Rule.StartsWith(TEXT("lower")) && FMath::IsNearlyEqual(Ap[0].BlendM, 98.0, 0.01) && FMath::IsNearlyEqual(Ap[1].DzM, 0.0, 1e-9), FString::Printf(TEXT("K39 an east approach at the cap: the lower end, 98 m on the west (got %.2f, '%s', blends %.1f / %.1f)"), H2, *Rule, Ap[0].BlendM, Ap[1].BlendM));
+			// flat approaches take the mean at the ruling 5 %: 0.98 / 0.05 = 19.6 m each
+			W.OwnGrade = 0.0; E.OwnGrade = 0.0; Ap = { W, E };
+			const double H3 = LevelDeckHeight(1146.89, 1144.93, Ap, Rule);
+			C.Check(FMath::IsNearlyEqual(H3, 1145.91, 1e-9) && Rule.StartsWith(TEXT("mean")) && Rule.Contains(TEXT("ruling")) && FMath::IsNearlyEqual(Ap[0].BlendM, 19.6, 0.01) && FMath::IsNearlyEqual(Ap[1].BlendM, 19.6, 0.01), FString::Printf(TEXT("K39 flat approaches: the mean at the ruling 5 %%, 19.6 m each (got %.2f, '%s')"), H3, *Rule));
+			// break: no approach at all (an arch between two other structures): the mean, said so
+			TArray<FDeckApproach> None;
+			const double H4 = LevelDeckHeight(10.0, 12.0, None, Rule);
+			C.Check(FMath::IsNearlyEqual(H4, 11.0, 1e-12) && Rule.StartsWith(TEXT("mean")), FString::Printf(TEXT("K39 break: no approach: the mean (got %.2f, '%s')"), H4, *Rule));
+		}
+		{
+			// the pin before grading: a flat 100 m road at 100 m, its start pinned 1.4 m up at a 7 % cap: the cone reaches 20 m, the points inside it rise to the cone, the rest stay, no step
+			TArray<FVector3d> Rd; for (int32 i = 0; i <= 20; ++i) Rd.Add(FVector3d(i * 5.0, 0.0, 100.0));
+			const double Reach = PinEndGrade(Rd, true, 101.4, 0.07);
+			double Steep = 0.0; for (int32 i = 1; i < Rd.Num(); ++i) Steep = FMath::Max(Steep, FMath::Abs(Rd[i].Z - Rd[i - 1].Z) / 5.0);
+			C.Check(FMath::IsNearlyEqual(Rd[0].Z, 101.4, 1e-9) && FMath::IsNearlyEqual(Rd[1].Z, 101.05, 1e-9) && FMath::IsNearlyEqual(Rd[4].Z, 100.0, 1e-9) && FMath::IsNearlyEqual(Rd[10].Z, 100.0, 1e-12) && Steep <= 0.07 + 1e-9 && FMath::IsNearlyEqual(Reach, 20.0, 1e-9),
+				FString::Printf(TEXT("K39 the pin: start 101.40, 5 m in 101.05, 20 m in 100.00, 50 m in untouched, steepest %.1f %%, reach %.1f m (got %.3f / %.3f / %.3f / %.3f)"), 100.0 * Steep, Reach, Rd[0].Z, Rd[1].Z, Rd[4].Z, Rd[10].Z));
+			TArray<FVector3d> Rd2; for (int32 i = 0; i <= 20; ++i) Rd2.Add(FVector3d(i * 5.0, 0.0, 100.0));
+			PinEndGrade(Rd2, false, 98.6, 0.07);
+			C.Check(FMath::IsNearlyEqual(Rd2.Last().Z, 98.6, 1e-9) && FMath::IsNearlyEqual(Rd2[19].Z, 98.95, 1e-9) && FMath::IsNearlyEqual(Rd2[15].Z, 100.0, 1e-12), FString::Printf(TEXT("K39 the pin at the END, 1.4 m down: 98.60 / 98.95 / 100.00 (got %.3f / %.3f / %.3f)"), Rd2.Last().Z, Rd2[19].Z, Rd2[15].Z));
+			TArray<FVector3d> One1 = { FVector3d(0, 0, 5.0) }, Empty2;
+			PinEndGrade(One1, true, 7.0, 0.07); PinEndGrade(Empty2, false, 7.0, 0.07); LevelDeck(Empty2, 1.0);
+			C.Check(One1.Num() == 1 && FMath::IsNearlyEqual(One1[0].Z, 7.0, 1e-12) && Empty2.Num() == 0, TEXT("K39 break: a one-point road takes the pin, an empty one is left alone"));
+		}
 	}
 	// K33b the cap relaxed inside the DEM's own envelope: a road that climbs 30 % for 600 m (a DEM slope of 0.30: envelope 16 + 2.7 m) cannot be flattened to 7 % without leaving the DEM by 69 m,
 	// so its cap grows by a quarter at a time (1.25^6 = 3.81: 26.7 %) until the profile stays inside the envelope; a road within its cap keeps the factor 1

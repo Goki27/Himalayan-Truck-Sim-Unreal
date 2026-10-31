@@ -790,3 +790,111 @@ void CorridorSquare(FChecks& C, const FString& Work)
 	FCorridor Bad;
 	C.Check(!Build(O, Dem, Spec, Bad, Err) && !Err.IsEmpty(), TEXT("K22 break: a negative square is refused"));
 }
+
+// G14 (31 Oct 2026, look18): bridges in the road mesh. A plain road meets a deck end to end on the deck's own start line (no road mesh over the deck's footprint, where the kit's abutment
+// stands; the 19:1 mitre put the approach's outer corner over the deck at every bend), a bridge way of 6 m or less (the glue's culvert span) is meshed, seated and carved as a road (the
+// road surface continues over a culvert, head 31 Oct; the kit's box and headwalls sit under and beside it), and a deck the register types as a masonry arch is level at its higher end
+// (K39) with its approach pinned to it (JoinHeights).
+void CorridorBridges(FChecks& C, const FString& Work)
+{
+	using namespace HtsCorridor;
+	using TP = TPair<FString, FString>;
+	// a DEM that falls 0.5 m per arc second to the east (1.9 %) and 3 m per arc second to the north: an east-west deck reads ends of different height
+	const FString Dem = Work / TEXT("dem_bridges");
+	C.Check(RdWriteTile(Dem, [](int32 r, int32 c) { return int16(1500 - 3 * (r - 1440) - (c - 2160) / 2); }), TEXT("B0 relief tile written"));
+	FHtsCorridorOsm O; O.South = 29.5; O.West = 79.5; O.North = 29.7; O.East = 79.7;
+	auto Node = [&](int64 Id, double La, double Lo) { FHtsOsmNodeRec& N = O.Nodes.AddDefaulted_GetRef(); N.Id = Id; N.Lat = La; N.Lon = Lo; };
+	auto Way = [&](int64 Id, TArray<int64> Refs, std::initializer_list<TP> Tags) { FHtsOsmWayRec& W = O.Ways.AddDefaulted_GetRef(); W.Id = Id; W.Refs = Refs; for (const TP& T : Tags) { W.Tags.Keys.Add(T.Key); W.Tags.Values.Add(T.Value); } };
+	// west to east along 29.60 N: the approach comes in 20 deg from the south-west (node 1 is 35 m south and 97 m west of node 2), a 30 m deck, the far approach, a 5 m bridge way, the last road
+	Node(1, 29.599682, 79.6000); Node(2, 29.6000, 79.6010); Node(3, 29.6000, 79.60131); Node(4, 29.6000, 79.6023); Node(5, 29.6000, 79.602352); Node(6, 29.6000, 79.6035);
+	// G14b / G14d: a second chain 200 m south: the road arrives at node 8 from the south-east and the 20 m deck leaves east (a 110 deg bend at the abutment node: past the deck-line rule's limit, as 13 of the square's 147 deck joints)
+	Node(7, 29.59735, 79.605353); Node(8, 29.5982, 79.6050); Node(9, 29.5982, 79.60521); Node(10, 29.5982, 79.6060);
+	// G14d: a junction at the deck 20's end (node 3): way 90 leaves it north, so a junction surface sits on the abutment line (the square has one such pad: 301 over deck 357309433)
+	Node(11, 29.60054, 79.60131);
+	Way(10, { 1, 2 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")) });
+	Way(20, { 2, 3 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")), TP(TEXT("bridge"), TEXT("yes")), TP(TEXT("layer"), TEXT("1")) });
+	Way(30, { 3, 4 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")) });
+	Way(40, { 4, 5 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")), TP(TEXT("bridge"), TEXT("yes")), TP(TEXT("layer"), TEXT("1")) });
+	Way(50, { 5, 6 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")) });
+	Way(60, { 7, 8 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")) });
+	Way(70, { 8, 9 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")), TP(TEXT("bridge"), TEXT("yes")), TP(TEXT("layer"), TEXT("1")) });
+	Way(80, { 9, 10 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")) });
+	Way(90, { 3, 11 }, { TP(TEXT("highway"), TEXT("tertiary")), TP(TEXT("width"), TEXT("3.2")) });
+	FSpec Spec; Spec.Name = TEXT("bridges"); Spec.Waypoints = { FVector2d(29.599682, 79.6000), FVector2d(29.6000, 79.6035) }; Spec.SquareM = 1024.0;      // the whole network of the terrain square (256 x 4 m): the second chain is 200 m off the route
+	Spec.LevelDeckWays.Add(20);                                   // as the command fills it from the register (HtsBridgeGlue::LevelDeckWays): way 20 stands for the Kosi arch
+	FCorridor Cor; FString Err;
+	if (!Build(O, Dem, Spec, Cor, Err)) { C.Check(false, FString::Printf(TEXT("B0 corridor for the bridge test (%s)"), *Err)); return; }
+	auto RoadOf = [&](int64 WayId) -> const FRoad* { for (const FRoad& R : Cor.Roads) if (R.Source && R.Source->Id == WayId) return &R; return nullptr; };
+	const FRoad* Deck = RoadOf(20); const FRoad* Far = RoadOf(30); const FRoad* Cul = RoadOf(40);
+	if (!Deck || !Far || !Cul || Deck->Centre.Num() < 2 || Far->Centre.Num() < 2 || Cul->Centre.Num() < 2 || Deck->DemZ.Num() != Deck->Centre.Num()) { C.Check(false, TEXT("B0 the deck, the far approach and the culvert way are roads of the corridor")); return; }
+	// B1 the level deck (K39 on the corridor): the DEM falls east, so the deck's east end read lower; the register says arch: every point at the west end's height, the far approach pinned to it
+	double Hi = -1e9, Lo = 1e9; for (const FVector3d& P : Deck->Centre) { Hi = FMath::Max(Hi, P.Z); Lo = FMath::Min(Lo, P.Z); }
+	// G14c: the MEAN of the chord ends (the DEM ends 1498.40 / 1498.00 read straight, under the 5 % cap), the rule logged, both approaches pinned to it before grading: no step at either
+	// abutment, and each approach inside the cone of its own cap from the pin
+	const double WantH = 0.5 * (Deck->DemZ[0] + Deck->DemZ.Last());
+	const FRoad* Near = RoadOf(10);
+	C.Check(Cor.DecksLevelled == 1 && Cor.DeckLevels.Num() == 1 && Cor.DeckLevels[0].Way == 20 && Cor.DeckLevels[0].Rule.StartsWith(TEXT("mean")) && Hi - Lo < 1e-6 && Deck->DemZ[0] > Deck->DemZ.Last() + 0.3 && FMath::IsNearlyEqual(Hi, WantH, 1e-6),
+		FString::Printf(TEXT("B1 way 20 is level at the mean of its chord ends %.3f (got %.3f..%.3f, DEM ends %.2f / %.2f, %d levelled, rule '%s')"), WantH, Lo, Hi, Deck->DemZ[0], Deck->DemZ.Last(), Cor.DecksLevelled, Cor.DeckLevels.Num() ? *Cor.DeckLevels[0].Rule : TEXT("")));
+	const double StepW = Near && Near->Centre.Num() ? FMath::Abs(Near->Centre.Last().Z - Hi) : 9.0, StepE = FMath::Abs(Far->Centre[0].Z - Hi);
+	C.Check(StepW < 0.01 && StepE < 0.01, FString::Printf(TEXT("B1 no step at either abutment: the approaches end at the deck's height (west %.4f m, east %.4f m off; limit 1 cm)"), StepW, StepE));
+	{
+		double Worst = 0.0; int32 Nchk = 0;
+		auto Cone = [&](const FRoad* A, bool bAtStart) { if (!A || A->Centre.Num() < 2) return; const double Cap = A->GradeCap > 0.0 ? A->GradeCap : 0.07; double Sacc = 0.0; const int32 N = A->Centre.Num();
+			for (int32 k = 1; k < N && Sacc < 60.0; ++k) { const int32 i = bAtStart ? k : N - 1 - k, j = bAtStart ? k - 1 : N - k; Sacc += FVector2d(A->Centre[i].X - A->Centre[j].X, A->Centre[i].Y - A->Centre[j].Y).Size(); Worst = FMath::Max(Worst, FMath::Abs(A->Centre[i].Z - Hi) - Cap * Sacc); ++Nchk; } };
+		Cone(Far, true); Cone(Near, false);
+		C.Check(Nchk > 10 && Worst <= 0.002, FString::Printf(TEXT("B1 both approaches lie inside the cone of their cap from the pin over the first 60 m (worst %.3f m beyond it, %d points; caps %.1f / %.1f %%)"), Worst, Nchk, 100.0 * (Far ? Far->GradeCap : 0.0), 100.0 * (Near ? Near->GradeCap : 0.0)));
+	}
+	FHtsDemMosaic M;
+	FHtsTerrainGen::LoadMosaic(Dem, 29, 30, 79, 80, M, Err);
+	FTerrain T;
+	if (!BuildTerrain(Cor, M, 257, 4.0, T, Err)) { C.Check(false, FString::Printf(TEXT("B0 terrain for the bridge test (%s)"), *Err)); return; }
+	const HtsCorridorRoads::FFrame F = HtsCorridorRoads::MakeFrame(T);
+	// B2 the network: the 5 m bridge way is a culvert span (HtsBridgeGlue::IsCulvertSpan) and becomes a plain road piece; the 30 m deck stays a bridge
+	FHtsRoadNetwork Net; HtsCorridorRoads::FNetStats NS;
+	HtsCorridorRoads::ToNetwork(Cor, F, Net, NS);
+	const FHtsRoad* PDeck = nullptr; const FHtsRoad* PCul = nullptr;
+	for (const FHtsRoad& R : Net.Roads) { if (R.WayId == 20) PDeck = &R; if (R.WayId == 40) PCul = &R; }
+	C.Check(PDeck && PCul && PDeck->bBridge && !PCul->bBridge && PCul->Structure.IsEmpty() && NS.Culverts == 1 && NS.CulvertWays.Num() == 1 && NS.CulvertWays[0] == 40, FString::Printf(TEXT("B2 way 40 (5 m, bridge=yes) is a plain road piece, way 20 (30 m) a deck (%d culvert way(s))"), NS.Culverts));
+	// B3 the mesh
+	HtsCorridorRoads::FResult Res;
+	const bool bBuilt = HtsCorridorRoads::Build(Cor, T, Res, Err);
+	C.Check(bBuilt && Res.Cells.IsValid() && Res.Cells->TriangleCount() > 0, FString::Printf(TEXT("B3 roads built (%s)"), *Err));
+	if (!bBuilt) return;
+	C.Check(Res.Mesh.Bridges == 2, FString::Printf(TEXT("B3 two bridge strips in the mesh (the decks 20 and 70); the culvert way is a road (got %d)"), Res.Mesh.Bridges));
+	C.Check(Res.Mesh.PadsBuilt == 2 && Res.Pads.Num() == 2 && Res.Pads[0].bDeckArm && Res.Pads[1].bDeckArm, FString::Printf(TEXT("B3 two junction surfaces, both deck arms: the junction at the deck 20's end (node 3) and the deck pad at the 110 deg joint (node 8; G14e) (got %d built, %d hulls)"), Res.Mesh.PadsBuilt, Res.Pads.Num()));
+	{
+		const HtsCorridorRoads::FDeckJoint* J2 = nullptr; const HtsCorridorRoads::FDeckJoint* J8 = nullptr;
+		for (const HtsCorridorRoads::FDeckJoint& J : Res.NetStats.DeckJoints) { if (J.DeckWay == 20 && J.RoadWay == 10) J2 = &J; if (J.DeckWay == 70 && J.RoadWay == 60) J8 = &J; }
+		C.Check(Res.NetStats.DeckJoints.Num() == 3 && J2 && J8 && FMath::Abs(J2->BendDeg - 20.0) < 2.0 && !J2->bPad && FMath::Abs(J8->BendDeg - 110.0) < 2.0 && J8->bPad && Res.NetStats.DeckPads == 1,
+			FString::Printf(TEXT("B3 the three deck / road joints are recorded (nodes 2, 8, 9): node 2 at 20 deg (the deck line), node 8 at 110 deg with a pad (got %d joints, %d pads; bends %.0f / %.0f)"), Res.NetStats.DeckJoints.Num(), Res.NetStats.DeckPads, J2 ? J2->BendDeg : -1.0, J8 ? J8->BendDeg : -1.0));
+		const FString Jf = Work / TEXT("deck_joints_test.json"); FString Je, Jt; TSharedPtr<FJsonObject> Jj; const TArray<TSharedPtr<FJsonValue>>* Ja = nullptr;
+		const bool bJ = HtsCorridorRoads::SaveDeckJoints(Res, Jf, Je) && FFileHelper::LoadFileToString(Jt, *Jf) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Jt), Jj) && Jj.IsValid() && Jj->TryGetArrayField(TEXT("joints"), Ja) && Ja->Num() == 3;
+		C.Check(bJ, FString::Printf(TEXT("B3 roads/deck_joints.json holds the three joints and reads back (%s)"), *Je));
+	}
+	// B4 the approach meets the deck on the deck's start line: its end tangent is the deck's; no vertex of a plain strip or a pad lies inside a deck's footprint (the kit's abutment stands on that line)
+	int32 IDeck = INDEX_NONE, IApp = INDEX_NONE, ICul = INDEX_NONE;
+	for (int32 i = 0; i < Net.Roads.Num(); ++i) { if (Net.Roads[i].WayId == 20) IDeck = i; if (Net.Roads[i].WayId == 10) IApp = i; if (Net.Roads[i].WayId == 40) ICul = i; }
+	bool bLine = false; double Dot = 0.0;
+	if (Res.Strips.Strips.IsValidIndex(IDeck) && Res.Strips.Strips.IsValidIndex(IApp) && Res.Strips.Strips[IDeck].T.Num() && Res.Strips.Strips[IApp].T.Num())
+	{
+		const FHtsStrip& Sd = Res.Strips.Strips[IDeck]; const FHtsStrip& Sa = Res.Strips.Strips[IApp];
+		const FVector2d D0(Sd.P[0].X, Sd.P[0].Y);
+		const bool bEnd = FVector2d::Distance(FVector2d(Sa.P.Last().X, Sa.P.Last().Y), D0) < FVector2d::Distance(FVector2d(Sa.P[0].X, Sa.P[0].Y), D0);      // the approach's end at node 2
+		const FVector2d Axis = (FVector2d(Sd.P.Last().X, Sd.P.Last().Y) - D0).GetSafeNormal();      // the deck's straight line (the kit's frame), not its end tangent: the 19:1 mitre rotates both tangents alike
+		Dot = FVector2d::DotProduct(bEnd ? Sa.T.Last() : -Sa.T[0], Axis);
+		bLine = Dot > 0.9999 && FVector2d::DotProduct(Sd.T[0], Axis) > 0.9999;
+	}
+	C.Check(bLine, FString::Printf(TEXT("B4 the approach's end cross-section lies on the deck's start line and the deck keeps its line (approach tangent . deck axis %.4f; the bisector mitre gives cos 10 deg = 0.985)"), Dot));
+	// the 20 deg joint is cut on the deck line (no overrun) and the junction surface at the deck 20's end is cut on the abutment line (G14d: no pad over a deck); the 110 deg joint of
+	// way 60 onto deck 70 keeps the 19:1 bisector (the road's end would have to turn 110 deg: it would fold), so its outer corner reaches Hw * sin 55 deg = 1.31 m over the deck:
+	// counted, named with its TRUE bend (G14d: 110, not 70), classed sharp (a corner at the abutment in the data, not a build fault)
+	const FString Ov = Res.DeckOverrunNames.Num() ? Res.DeckOverrunNames[0] : FString();
+	C.Check(Res.DeckOverruns == 0 && Res.DeckOverrunsSharp == 0, FString::Printf(TEXT("B4 no overrun at all: the 20 deg joint cut on the deck line, the 110 deg joint under a deck pad cut on the deck line with its strip cut back (G14e) (got %d, %d sharp, worst %.2f m: %s)"), Res.DeckOverruns, Res.DeckOverrunsSharp, Res.DeckOverrunWorstM, *Ov));
+	// B5 the culvert way is carved and seated like a road: the ground under its centre line sits the carve's sink under the surface, never at or above it
+	TArray<float> Cz; Cz.SetNum(Res.Carved.R16.Num());
+	for (int32 i = 0; i < Cz.Num(); ++i) Cz[i] = float(F.Geo.U16ToGameZ(Res.Carved.R16[i]));
+	const FHtsHeightField Ground(F.Geo, MoveTemp(Cz));
+	double CulHigh = -1e9; int32 Nc = 0;
+	if (Res.Strips.Strips.IsValidIndex(ICul)) for (const FVector3d& P : Res.Strips.Strips[ICul].P) { CulHigh = FMath::Max(CulHigh, Ground.At(P.X, P.Y) - P.Z); ++Nc; }
+	C.Check(Nc >= 2 && CulHigh <= -HtsCorridorRoads::CarveOptions().SinkM + 0.02, FString::Printf(TEXT("B5 the ground under the culvert way is the carve's sink under the road (highest %.3f m over %d stations; a bridge way's ground is never touched)"), CulHigh, Nc));
+}

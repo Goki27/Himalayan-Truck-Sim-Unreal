@@ -131,6 +131,15 @@ namespace HtsBridgeGlue
 	 */
 	HTSWORLDGENCORE_API void TypeOf(double LengthM, const FString& CourseKind, bool bCourse, FString& OutType, TArray<double>& OutSpans);
 
+	/** G14 (31 Oct): the table's first rule in one place: a deck of CulvertMaxM or less from start to end (or no finite length) is a culvert span (IRC:5-2015 cl. 101.6: a culvert is a
+	 *  cross-drainage work with a total length of 6 m or less between the inner faces of the dirt walls; a bridge is longer). The road builder meshes, carves and seats
+	 *  such a way as a road (the road surface continues over a culvert; the kit's box and headwalls sit under and beside it): only span bridges leave the ground to the carve. */
+	HTSWORLDGENCORE_API bool IsCulvertSpan(double ChordM);
+
+	/** G14: the OSM ways whose registered file (RegisterFile) types them masonry_arch: level by design (the arch frame has no gradient; bridge-builder 31 Oct), so the corridor levels
+	 *  their profile (HtsCorridor::FSpec::LevelDeckWays). A file that cannot be read adds nothing and leaves a note. */
+	HTSWORLDGENCORE_API void LevelDeckWays(const FString& DataDir, TSet<int64>& Out, TArray<FString>* OutNotes = nullptr);
+
 	/** The skew in degrees: the signed angle from the deck direction to the perpendicular of the course direction, + anticlockwise seen from above, folded into (-90, 90] (the
 	 *  course's sense does not matter). 0 when either vector has no length. */
 	HTSWORLDGENCORE_API double SkewDeg(const FVector2d& DeckDir, const FVector2d& CourseDir);

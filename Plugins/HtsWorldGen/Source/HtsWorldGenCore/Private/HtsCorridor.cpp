@@ -658,9 +658,45 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 			R.DemEdgeL.Add(DemHeight(Dem, Pl.X, Pl.Y)); R.DemEdgeR.Add(DemHeight(Dem, Pr.X, Pr.Y));
 		}
 		// the profile: the DEM's heights smoothed along the road, then the grade capped by class (GL1); a deck runs straight between its ends, its grade capped by raising the low end; a bore straight
+		// G14: a deck the register types as a masonry arch (Spec.LevelDeckWays) or tagged bridge:structure=arch is level by design: level at its higher end, the approaches pinned to it by JoinHeights
+		const FString* BrStructure = W.Tags.Find(TEXT("bridge:structure"));
+		const bool bLevelDeck = R.bBridge && !R.bTunnel && (Spec.LevelDeckWays.Contains(W.Id) || (BrStructure && *BrStructure == TEXT("arch")));
 		if (!R.bBridge && !R.bTunnel) { SmoothHeights(R.Centre, Spec.SigmaZM); GradeProfile(R, Spec); }
+		else if (bLevelDeck) { DeckProfile(R.Centre, Spec.DeckMaxGrade); R.bLevelDeck = true; }      // G14c: the chord and its cap give the ends; the level pass below sets the height
 		else if (DeckProfile(R.Centre, R.bBridge ? Spec.DeckMaxGrade : 0.0)) ++Out.DecksCapped;
 		EdgeKinds(R.Centre, 0.5 * R.Width.FinalM, R.bBridge || R.bTunnel, [&](double X, double Y) { const FVector2d LL = Out.Grid.Inverse(X, Y); return DemHeight(Dem, LL.X, LL.Y); }, R.EdgeL, R.EdgeR);
+	}
+	// ---- G14c: the decks that are level by design: the height by the rule (the mean of the chord ends unless an approach cannot take its pin within IRC:52-2019's limits: LevelDeckHeight), every
+	// approach that ends at one of its nodes pinned to that height and graded again from the pin (PinEndGrade): no step at the abutment, and JoinHeights below finds nothing to move there
+	for (int32 d = 0; d < Out.Roads.Num(); ++d)
+	{
+		FRoad& D = Out.Roads[d];
+		if (!D.bLevelDeck || D.Centre.Num() < 2 || D.NodeIds.Num() < 2) continue;
+		FDeckLevel Dl; Dl.Way = D.Source ? D.Source->Id : 0; Dl.Z0 = D.Centre[0].Z; Dl.Z1 = D.Centre.Last().Z;
+		struct FLvAt { int32 Road; bool bAtStart; };
+		TArray<FLvAt> Ats;
+		for (int32 e = 0; e < 2; ++e)
+		{
+			const int64 Node = e == 0 ? D.NodeIds[0] : D.NodeIds.Last();
+			for (int32 a = 0; a < Out.Roads.Num(); ++a)
+			{
+				const FRoad& A = Out.Roads[a];
+				if (a == d || A.bBridge || A.bTunnel || A.Centre.Num() < 2 || A.NodeIds.Num() < 2) continue;
+				const bool bS = A.NodeIds[0] == Node, bE = A.NodeIds.Last() == Node;
+				if (!bS && !bE) continue;
+				FDeckApproach Ap; Ap.Way = A.Source ? A.Source->Id : 0; Ap.Node = Node;
+				const FVector3d& P0 = bS ? A.Centre[0] : A.Centre.Last(); const FVector3d& P1 = bS ? A.Centre[1] : A.Centre[A.Centre.Num() - 2];
+				const double Ds = CorLen2(P0, P1);
+				Ap.OwnZ = P0.Z; Ap.OwnGrade = Ds > 1e-9 ? (P1.Z - P0.Z) / Ds : 0.0;
+				Ap.CapGrade = A.GradeCap > 0.0 ? A.GradeCap : GradeMaxOf(A.Highway, Spec, 0.3, Out.MeanHeightM);
+				Dl.Approaches.Add(Ap); Ats.Add({ a, bS });
+			}
+		}
+		Dl.HeightM = LevelDeckHeight(Dl.Z0, Dl.Z1, Dl.Approaches, Dl.Rule);
+		LevelDeck(D.Centre, Dl.HeightM);
+		for (int32 k = 0; k < Ats.Num(); ++k) PinEndGrade(Out.Roads[Ats[k].Road].Centre, Ats[k].bAtStart, Dl.HeightM, Dl.Approaches[k].CapGrade);
+		++Out.DecksLevelled;
+		Out.DeckLevels.Add(MoveTemp(Dl));
 	}
 	// ---- roads that share a node meet at one height there
 	JoinHeights(Out);
@@ -1458,6 +1494,7 @@ void HtsCorridor::GradeProfile(FRoad& R, const FSpec& Spec)
 	const double Terrain = Mag[Mag.Num() / 2];
 	double Alt = 0.0; for (const FVector3d& P : R.Centre) Alt += P.Z / Nn;
 	TArray<double> Caps; Caps.Init(GradeMaxOf(R.Highway, Spec, Terrain, Alt), Nn);
+	R.GradeCap = Caps[0];      // G14c: stored for the pins of a level deck (times GradeRelax below)
 	// hairpin bends on the numbered classes: the code's 1 in 40 over the bend and its transitions (tracks' zigzags are OSM's node noise as often as bends: left to their class cap)
 	if (IsMainClass(R.Highway) && Spec.HairpinMaxGrade > 0.0)
 	{
@@ -1489,7 +1526,7 @@ void HtsCorridor::GradeProfile(FRoad& R, const FSpec& Spec)
 		R.Centre = Try;
 		if (Beyond <= 0.0 || Pass == 7) break;
 		for (double& Cg : Caps) Cg *= 1.25;
-		R.GradeRelax *= 1.25;
+		R.GradeRelax *= 1.25; R.GradeCap *= 1.25;
 	}
 	// the vertical curves: the grade changes the cap left spread over the class's minimum curve (a Gaussian of a third of it keeps the cap: a positive kernel cannot steepen a profile)
 	const double Lv = VerticalCurveOf(R.Highway, Spec);
@@ -1507,4 +1544,69 @@ bool HtsCorridor::DeckProfile(TArray<FVector3d>& Pts, double MaxGrade)
 	if (MaxGrade > 0.0 && Tot > 0.0 && FMath::Abs(Z1 - Z0) > MaxGrade * Tot) { if (Z1 < Z0) Z1 = Z0 - MaxGrade * Tot; else Z0 = Z1 - MaxGrade * Tot; bRaised = true; }
 	for (int32 i = 0; i < Pts.Num(); ++i) Pts[i].Z = Tot > 0.0 ? Z0 + (Z1 - Z0) * Acc[i] / Tot : Z0;
 	return bRaised;
+}
+
+void HtsCorridor::LevelDeck(TArray<FVector3d>& Pts, double HeightM)
+{
+	if (Pts.Num() < 2 || !FMath::IsFinite(HeightM)) return;
+	for (FVector3d& P : Pts) P.Z = HeightM;
+}
+
+double HtsCorridor::LevelDeckHeight(double Z0, double Z1, TArray<FDeckApproach>& Approaches, FString& OutRule)
+{
+	const double Mean = 0.5 * (Z0 + Z1), Hi = FMath::Max(Z0, Z1), Lo = FMath::Min(Z0, Z1);
+	struct FCand { double H; const TCHAR* Name; };
+	const FCand Cands[3] = { { Mean, TEXT("mean") }, { Hi, TEXT("higher end") }, { Lo, TEXT("lower end") } };
+	constexpr double Ruling = 0.05, Exceptional = 0.07, ExceptionalMaxM = 100.0;      // IRC:52-2019 Table 6.12 (mountainous terrain), cl. 6.9.1.6
+	// the blend a pin takes: |dz| / (cap + own grade) when the node rises (a road climbing away meets the raised node sooner), |dz| / (cap - own grade) when it drops; none when the road already runs at the cap against it
+	auto BlendOf = [](const FDeckApproach& A, double H, double Cap, double& OutDz) -> double
+	{
+		OutDz = H - A.OwnZ;
+		if (FMath::Abs(OutDz) < 1e-9) return 0.0;
+		const double Denom = Cap + (OutDz > 0.0 ? A.OwnGrade : -A.OwnGrade);
+		return Denom > 1e-6 ? FMath::Abs(OutDz) / Denom : TNumericLimits<double>::Max();
+	};
+	for (const FCand& Cd : Cands)
+	{
+		for (int32 Limit = 0; Limit < 2; ++Limit)
+		{
+			const double LimitCap = Limit ? Exceptional : Ruling;
+			bool bOk = true; TArray<double> Blends, Caps, Dzs;
+			for (const FDeckApproach& A : Approaches)
+			{
+				const double Cap = FMath::Min(A.CapGrade > 0.0 ? A.CapGrade : Exceptional, LimitCap);
+				double Dz = 0.0; const double L = BlendOf(A, Cd.H, Cap, Dz);
+				if (L == TNumericLimits<double>::Max() || (Limit && L > ExceptionalMaxM)) bOk = false;
+				Blends.Add(L); Caps.Add(Cap); Dzs.Add(Dz);
+			}
+			if (!bOk) continue;
+			for (int32 i = 0; i < Approaches.Num(); ++i) { Approaches[i].DzM = Dzs[i]; Approaches[i].BlendM = Blends[i]; Approaches[i].CapGrade = Caps[i]; }
+			OutRule = FString::Printf(TEXT("%s, %s%s"), Cd.Name, Limit ? TEXT("exceptional 7 % over at most 100 m (IRC:52-2019 Table 6.12, cl. 6.9.1.6)") : TEXT("ruling 5 % (IRC:52-2019 Table 6.12)"), Approaches.Num() ? TEXT("") : TEXT(" (no approach)"));
+			return Cd.H;
+		}
+	}
+	// no candidate fits: the mean at the exceptional cap, said so (an approach already at its cap runs against the pin: the blend runs at the cap and may exceed 100 m)
+	for (FDeckApproach& A : Approaches) { const double Cap = FMath::Min(A.CapGrade > 0.0 ? A.CapGrade : Exceptional, Exceptional); double Dz = 0.0; const double L = BlendOf(A, Mean, Cap, Dz); A.DzM = Dz; A.BlendM = L == TNumericLimits<double>::Max() ? -1.0 : L; A.CapGrade = Cap; }
+	OutRule = TEXT("mean, RISK: no candidate keeps every approach within IRC:52-2019's limits (an approach already at its cap runs against the pin): the blend runs at the cap and may exceed 100 m");
+	return Mean;
+}
+
+double HtsCorridor::PinEndGrade(TArray<FVector3d>& Pts, bool bAtStart, double HeightM, double MaxGrade)
+{
+	if (Pts.Num() < 1 || !FMath::IsFinite(HeightM)) return 0.0;
+	const int32 N = Pts.Num(), E = bAtStart ? 0 : N - 1;
+	const double Dz = HeightM - Pts[E].Z, Cap = FMath::Max(MaxGrade, 1e-4);
+	Pts[E].Z = HeightM;
+	if (N < 2) return 0.0;
+	// the cone from the pinned end: every point within Cap x its distance from the end (a fill or cut at the cap: the shortest blend), then the envelope keeps the whole road within the cap; the end
+	// stays put, since the cone from it bounds both envelopes there
+	double Sa = 0.0;
+	for (int32 k = 1; k < N; ++k)
+	{
+		const int32 i = bAtStart ? k : N - 1 - k, j = bAtStart ? k - 1 : N - k;
+		Sa += CorLen2(Pts[i], Pts[j]);
+		Pts[i].Z = FMath::Clamp(Pts[i].Z, HeightM - Cap * Sa, HeightM + Cap * Sa);
+	}
+	GradeLimit(Pts, Cap);
+	return FMath::Abs(Dz) / Cap;
 }

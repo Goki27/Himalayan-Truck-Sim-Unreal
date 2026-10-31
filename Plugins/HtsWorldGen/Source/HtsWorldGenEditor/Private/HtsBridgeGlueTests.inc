@@ -46,6 +46,16 @@ void BridgeGlue(FChecks& C, const FString& Work)
 		C.Check(T == TEXT("steel_truss"), TEXT("K35 table: over 40 m over no mapped course -> a truss (the same table by length)"));
 		Bg::TypeOf(94.7, TEXT("river"), true, T, S);
 		C.Check(T == TEXT("steel_truss") && FMath::IsNearlyEqual(S[0], 94.7), TEXT("K35 table: the corridor's longest deck (94.7 m) is inside the truss range"));
+		// K40 (G14, 31 Oct): the culvert rule in one place (the road builder meshes those ways as roads), and the register's level decks (a masonry arch is level by design)
+		C.Check(Bg::IsCulvertSpan(6.0) && Bg::IsCulvertSpan(0.0) && Bg::IsCulvertSpan(NAN) && !Bg::IsCulvertSpan(6.01), TEXT("K40 a deck of 6 m or less from start to end, or of no finite length, is a culvert span; 6.01 m is not"));
+		{
+			TSet<int64> Lv; TArray<FString> Notes;
+			Bg::LevelDeckWays(Data, Lv, &Notes);
+			C.Check(Lv.Num() == 1 && Lv.Contains(357309432ll) && Notes.Num() == 0, FString::Printf(TEXT("K40 the register's level decks: the Kosi arch alone (%d way(s), %d note(s))"), Lv.Num(), Notes.Num()));
+			TSet<int64> None; Notes.Reset();
+			Bg::LevelDeckWays(Work / TEXT("no_such_dir"), None, &Notes);
+			C.Check(None.Num() == 0 && Notes.Num() == 1 && Notes[0].Contains(TEXT("kosi_357309432.json")), TEXT("K40 break: a missing data directory levels nothing and leaves one note naming the file"));
+		}
 		Bg::TypeOf(NAN, TEXT("river"), true, T, S);
 		C.Check(T == TEXT("box_culvert") && S.Num() == 1, TEXT("K35 break: a NaN length gives a set the validator refuses, not a crash"));
 		const double S20 = FMath::Sin(FMath::DegreesToRadians(20.0)), C20 = FMath::Cos(FMath::DegreesToRadians(20.0));
@@ -203,15 +213,15 @@ void BridgeGlue(FChecks& C, const FString& Work)
 	// ---- (g) the registered Kosi way: its file, the road's ends, the structure centred on the crossing
 	{
 		C.Check(Gg->Way == 357309432 && Gg->Type == TEXT("masonry_arch") && Gg->RegisterFile == TEXT("kosi_357309432.json") && Gg->Source.StartsWith(TEXT("register")), FString::Printf(TEXT("K35 (g) the Kosi way is read from its register file (%s: %s)"), *Gg->Type, *Gg->Source));
-		C.Check(FMath::IsNearlyEqual(Gg->Params.DeckTopAboveBedM, 5.9) && Gg->Params.Age.Year == 1923 && FMath::IsNearlyEqual(Gg->Params.Age.Weathering, 0.8) && Gg->Params.bHasLength && FMath::IsNearlyEqual(Gg->Params.LengthM, 39.94) && Gg->Params.SpansM.Num() == 1 && FMath::IsNearlyEqual(Gg->Params.SpansM[0], 30.8),
-			TEXT("K35 (g) the file's height 5.9 m, year 1923, weathering 0.8, length 39.94 m and span 30.8 m are kept"));
+		C.Check(FMath::IsNearlyEqual(Gg->Params.DeckTopAboveBedM, Gg->DeckAboveBedRawM, 1e-9) && FMath::Abs(Gg->DeckAboveBedRawM - 7.4) < 0.05 && Gg->Params.Age.Year == 1923 && FMath::IsNearlyEqual(Gg->Params.Age.Weathering, 0.8) && Gg->Params.bHasLength && FMath::IsNearlyEqual(Gg->Params.LengthM, 39.94) && Gg->Params.SpansM.Num() == 1 && FMath::IsNearlyEqual(Gg->Params.SpansM[0], 30.8),
+			TEXT("K35 (g) the height comes from the corridor (the deck minus the water bed, 7.4 m; the file's 5.9 replaced: G14c), the year 1923, weathering 0.8, length 39.94 m and span 30.8 m are kept"));
 		C.Check((FVector2d(Gg->Params.Start) - FVector2d(Gg->Start)).Size() < 1e-9 && (FVector2d(Gg->Params.End) - FVector2d(Gg->End)).Size() < 1e-9 && FMath::Abs(Gg->Params.Gradient - Gg->Gradient) < 1e-12 && FMath::Abs(Gg->Params.SkewDeg - Gg->SkewDeg) < 1e-12,
 			TEXT("K35 (g) start, end, gradient and skew come from the corridor road"));
 		C.Check(Has(Gg->Notes, TEXT("file's start")) && Has(Gg->Notes, TEXT("file's end")), TEXT("K35 (g) the file's start / end lie more than 5 m from this road's: noted"));
-		C.Check(Has(Gg->Notes, TEXT("corridor's water")) && FMath::Abs(Gg->DeckAboveBedRawM - 7.4) < 0.05, FString::Printf(TEXT("K35 (g) the file's 5.9 m against the corridor's 7.4 m (water 5.9 m under the deck + 1.5 m): noted (%.2f)"), Gg->DeckAboveBedRawM));
+		C.Check(Has(Gg->Notes, TEXT("from the corridor")) && Has(Gg->Notes, TEXT("the file said 5.90")) && Gg->Params.Provenance.Contains(TEXT("deck_top_above_bed_m")) && Gg->Params.Provenance[TEXT("deck_top_above_bed_m")].StartsWith(TEXT("corridor")), FString::Printf(TEXT("K35 (g) the replacement is noted with the file's 5.9 and carried in the provenance (%.2f)"), Gg->DeckAboveBedRawM));
 		const double Station = (Gg->Origin.X - Gg->Start.X) * Gg->Dir.X + (Gg->Origin.Y - Gg->Start.Y) * Gg->Dir.Y;
 		C.Near(Station, 0.5 * Gg->LengthM + CourseOffM - 0.5 * Gg->Derived.LengthM, 0.02, TEXT("K35 (g) the 39.94 m structure centred on the crossing 1.3 m past mid deck: the origin at station 20.9 - 19.97 = 0.93 m"));
-		C.Check(Has(Gg->Notes, TEXT("centred")) && FMath::Abs(Gg->BedZ - (Gg->Origin.Z - 5.9)) < 1e-9, TEXT("K35 (g) the centring noted; the bed 5.9 m under the origin"));
+		C.Check(Has(Gg->Notes, TEXT("centred")) && FMath::Abs(Gg->BedZ - (Gg->Origin.Z - Gg->DeckAboveBedRawM)) < 1e-9, TEXT("K35 (g) the centring noted; the bed the corridor's 7.4 m under the origin"));
 		TArray<HtsBridgeAssembler::FInstance> Again;
 		FString Ea;
 		C.Check(Gg->Errors.IsEmpty() && Gg->bBuilt && HtsBridgeAssembler::Assemble(Gg->Params, HtsBridgeParams::Derive(Gg->Params), Again, Ea) && Again.Num() == Gg->Instances.Num() && Gg->Instances.Num() > 1000,

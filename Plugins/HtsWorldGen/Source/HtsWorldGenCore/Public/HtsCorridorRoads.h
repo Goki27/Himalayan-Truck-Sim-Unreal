@@ -48,7 +48,12 @@ namespace HtsCorridorRoads
 	/** The frame of a corridor terrain (its verts, quad, actor z and z scale). */
 	HTSWORLDGENCORE_API FFrame MakeFrame(const HtsCorridor::FTerrain& T);
 
-	struct FNetStats { int32 Pieces = 0, Junctions = 0, Joints = 0, Skipped = 0; TArray<int32> RoadOf; TArray<int64> NodeA, NodeB; };    // per piece (index = road of the network): its corridor road and the OSM nodes at its two ends
+	/** G14e: a two-arm joint of a deck and a plain road (game frame): the node, the deck's direction into the deck, the road's direction away from the node, the bend between them, and
+	 *  whether the joint got a junction surface (too sharp for the deck-line rule: FHtsRoadMesher::DeckLineMaxTurnDeg of the road piece). roads/deck_joints.json; the level check probes the seam. */
+	struct FDeckJoint { int64 Node = 0, DeckWay = 0, RoadWay = 0; double BendDeg = 0.0; bool bPad = false; FVector2d At = FVector2d::ZeroVector, Into = FVector2d::ZeroVector, RoadOut = FVector2d::ZeroVector; };
+	struct FNetStats { int32 Pieces = 0, Junctions = 0, Joints = 0, Skipped = 0; TArray<int32> RoadOf; TArray<int64> NodeA, NodeB;
+	                   int32 Culverts = 0; TArray<int64> CulvertWays;
+	                   TArray<FDeckJoint> DeckJoints; int32 DeckPads = 0; };      // G14e: every deck / road two-arm joint, and how many got a pad      // G14: bridge ways of a culvert span (HtsBridgeGlue::IsCulvertSpan) made plain road pieces (meshed, carved, seated), and which;    // per piece (index = road of the network): its corridor road and the OSM nodes at its two ends
 
 	/**
 	 * The corridor's roads as a mesher network (game frame): every OSM way cut at the nodes it shares with another corridor road (or with itself); width = the record's final width;
@@ -112,10 +117,18 @@ namespace HtsCorridorRoads
 		int32 FurnitureOnRoad = 0;          // furniture triangles the audit still finds on a road surface after RemoveOnRoad (0 is the check)
 		int32 FurnitureInKeepOut = 0;      // furniture pieces inside a keep-out (the culvert headwalls) after the build (0 is the check)
 		int32 FurnitureTriangles = 0;
+		int32 DeckOverruns = 0;             // G14: (plain strip or pad, deck) pairs with a vertex inside a deck's straight footprint, past its start or end line by over 1 cm (the kit's abutment stands on that line; 0 is the check)
+		double DeckOverrunWorstM = 0.0;     // ... the deepest reach past a deck end
+		int32 DeckOverrunsSharp = 0;        // ... of them, at a joint whose bend is past FHtsRoadMesher::DeckLineMaxTurnDeg (the road turns onto the bridge at the abutment node: the 19:1 bisector mitre stays, the overrun is the data's corner; named, not a build fault)
+		TArray<FString> DeckOverrunNames;   // ... "way A over deck B by d m" / "pad P over deck B by d m", worst first (at most 20)
 		struct FSpot { int64 Way = 0; double S = 0.0; FVector3d Grid = FVector3d::ZeroVector; double Value = 0.0, Want = 0.0; };
 		TArray<FSpot> NarrowSpots, BuriedSpots;    // the worst station of each strip that is narrowed / has ground over an edge, worst first
 		FGroundUse GroundUse;               // the ground-use layer of the square (BuildGroundUse at the end of Build): the landscape material's GroundTex
 	};
+
+	/** G14: the vertices of plain strips and of junction surfaces that lie inside a bridge strip's straight footprint (start to end, the carriageway half width), beyond its start or end
+	 *  line by more than 1 cm: the count of (strip or pad, deck) pairs, the deepest reach and the names, worst first. Build fills FResult with it after the final mesh. */
+	HTSWORLDGENCORE_API int32 DeckOverruns(const FResult& R, double& OutWorstM, TArray<FString>& OutNames, int32& OutSharp);
 
 	/** Network, a first mesh for the junction ground plans, the carve (with the water of Water when given: river beds and lakes, ToCarveWater), the final mesh on the carved ground, then the checks of FResult. Refuses an empty terrain, no roads, a NaN. */
 	HTSWORLDGENCORE_API bool Build(const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& T, FResult& Out, FString& OutError, const HtsCorridorWater::FResult* Water = nullptr, const TArray<FHtsFurnitureKeepOut>* FurnitureKeepOut = nullptr);
@@ -142,6 +155,9 @@ namespace HtsCorridorRoads
 	/** roads/surfaces.json for the kit placement (env-gap): every junction surface as an outline of [x, y, z] (grid metres, z from the pad's height grid) with its arms as OSM way ids,
 	 *  every bridge deck as the outline of its strip (left edge forward, right edge back) with its way id. */
 	HTSWORLDGENCORE_API bool SaveSurfaces(const HtsCorridor::FCorridor& C, const FResult& R, const FString& File, FString& OutError);
+
+	/** G14e: roads/deck_joints.json: every deck / road joint of the network (game metres) with its bend and pad flag, for the level check's seam probe. */
+	HTSWORLDGENCORE_API bool SaveDeckJoints(const FResult& R, const FString& File, FString& OutError);
 
 	/**
 	 * The minimap's road file of the corridor, in the game's layout (Vehicle/Core/HtsVehMiniMap.h Serialize / Parse, "HMM1"): the roads cut at the nodes they share (the pieces of

@@ -80,7 +80,22 @@ namespace
 		FHtsCorridorOsm Osm; FString Err;
 		if (!FHtsCorridorOsm::LoadJson(Snap, Osm, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("%s"), *Err); return 3; }
 		HtsCorridor::FCorridor C;
+		{
+			// G14: the register's masonry arches are level by design (the arch frame has no gradient): their ways go into the spec, the corridor levels their profile at the higher end
+			TArray<FString> LvNotes;
+			HtsBridgeGlue::LevelDeckWays(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Data/Bridges")), Spec.LevelDeckWays, &LvNotes);
+			for (const FString& N : LvNotes) UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor %s: %s"), *Name, *N);
+		}
 		if (!HtsCorridor::Build(Osm, Dem, Spec, C, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor build: %s"), *Err); return 3; }
+		{
+			FString Lv; for (int64 Wd : Spec.LevelDeckWays) Lv += FString::Printf(TEXT("%s%lld"), Lv.IsEmpty() ? TEXT("") : TEXT(", "), Wd);
+			UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s decks: %d level by design (register arches: %s), %d capped at %.0f %% (GL1), %d join pins (largest %.2f m)"), *Name, C.DecksLevelled, Lv.IsEmpty() ? TEXT("none") : *Lv, C.DecksCapped, 100.0 * Spec.DeckMaxGrade, C.JoinPins, C.JoinMaxM);
+			for (const HtsCorridor::FDeckLevel& Dl : C.DeckLevels)
+			{
+				FString Ap; for (const HtsCorridor::FDeckApproach& A : Dl.Approaches) Ap += FString::Printf(TEXT("; way %lld at node %lld: pin %+.2f m (own %.2f, grade %+.1f %% away), blend %.0f m at %.0f %%"), A.Way, A.Node, A.DzM, A.OwnZ, 100.0 * A.OwnGrade, A.BlendM, 100.0 * A.CapGrade);
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s deck %lld level at %.2f m (chord ends %.2f / %.2f; rule: %s; design value until a photo or survey, BRIDGE_KIT.md R1 / R2)%s"), *Name, Dl.Way, Dl.HeightM, Dl.Z0, Dl.Z1, *Dl.Rule, *Ap);
+			}
+		}
 		HtsCorridor::FTruck Truck;
 		if (!HtsCorridor::ReadTruck(Cat, TruckId, Truck, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("truck: %s"), *Err); return 3; }
 		FHtsDemMosaic Mosaic;
@@ -227,6 +242,11 @@ namespace
 					100.0 * Rd.GroundUse.RoadTexels / FMath::Max<double>(1.0, double(Rd.GroundUse.Size) * Rd.GroundUse.Size), 100.0 * Rd.GroundUse.BareTexels / FMath::Max<double>(1.0, double(Rd.GroundUse.Size) * Rd.GroundUse.Size));
 				// the junction surfaces and decks as outlines for the kit placement (env-gap)
 				if (!HtsCorridorRoads::SaveSurfaces(C, Rd, RoadDir / TEXT("surfaces.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+				if (!HtsCorridorRoads::SaveDeckJoints(Rd, RoadDir / TEXT("deck_joints.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 3; }
+				{
+					FString Pd; for (const HtsCorridorRoads::FDeckJoint& J : Rd.NetStats.DeckJoints) if (J.bPad) Pd += FString::Printf(TEXT("%s%lld/%lld %.0f deg"), Pd.IsEmpty() ? TEXT("") : TEXT(", "), J.DeckWay, J.RoadWay, J.BendDeg);
+					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s deck joints: %d two-arm deck / road joints -> roads/deck_joints.json; %d too sharp for the deck-line rule got a junction surface cut on the deck line (%s)"), *Name, Rd.NetStats.DeckJoints.Num(), Rd.NetStats.DeckPads, Pd.IsEmpty() ? TEXT("none") : *Pd);
+				}
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s surfaces: %d junction surfaces -> roads/surfaces.json; strip mouths under a pad: %d, worst above the pad %.3f m at grid (%.1f, %.1f, %.1f) on strip %d (way %lld), worst below %.3f m"), *Name, Rd.Pads.Num(), Rd.MouthsUnderPad, Rd.MouthAboveWorstM, Rd.Frame.GameToGrid(Rd.MouthAboveAt).X, Rd.Frame.GameToGrid(Rd.MouthAboveAt).Y, Rd.MouthAboveAt.Z, Rd.MouthAboveStrip, Rd.NetStats.RoadOf.IsValidIndex(Rd.MouthAboveStrip) && C.Roads.IsValidIndex(Rd.NetStats.RoadOf[Rd.MouthAboveStrip]) && C.Roads[Rd.NetStats.RoadOf[Rd.MouthAboveStrip]].Source ? C.Roads[Rd.NetStats.RoadOf[Rd.MouthAboveStrip]].Source->Id : 0ll, Rd.MouthBelowWorstM);
 				for (int32 k = 0; k < FMath::Min(8, Rd.MouthSpots.Num()); ++k) { const auto& Sp = Rd.MouthSpots[k]; const FVector3d G = Rd.Frame.GameToGrid(Sp.At); const int32 Ri = Rd.NetStats.RoadOf.IsValidIndex(Sp.Strip) ? Rd.NetStats.RoadOf[Sp.Strip] : INDEX_NONE; UE_LOG(LogHtsWorldGen, Log, TEXT("corridor surfaces: mouth above its pad: %.2f m at grid (%.1f, %.1f, %.1f), strip %d, way %lld (%s)"), Sp.AboveM, G.X, G.Y, G.Z, Sp.Strip, C.Roads.IsValidIndex(Ri) && C.Roads[Ri].Source ? C.Roads[Ri].Source->Id : 0ll, C.Roads.IsValidIndex(Ri) ? *C.Roads[Ri].Highway : TEXT("?")); }
 				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor surfaces: %d mouth vertices more than 0.3 m above their pad"), Rd.MouthSpots.Num());
