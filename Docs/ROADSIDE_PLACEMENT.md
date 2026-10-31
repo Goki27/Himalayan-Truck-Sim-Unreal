@@ -342,6 +342,16 @@ The producer (visual review images 6-8) saw too many concrete walls by the road.
 - On level19: 74,059 blocks, 222 km on the valley drops of 1,450 km of road (about 18 % of one side with the gaps, as the as-built rate from the photos); audit 0 failed.
 - Test `parapet_paint` (5 checks: plain by default, BW blocks valley side only, gaps, nothing on the hill side, unknown paint refused); mutation (the BW name dropped) caught.
 - The W2 hill-side drain stays (visual review: drains as in real life).
+- **One owner per parapet (head's order 31 Oct, task #4, accepted in writing):** P2 is the only valley-side parapet, road removes its continuous and hill-side walls, the W2 drain stays.
+  - **The audit check `road furniture check`** (`RoadFurnitureOverlaps`, run by RunFiles whenever P2 placed blocks and the graph's folder has road's `roads/manifest.json`) fails every P2 block that overlaps road's own PARAPET / STEEL / CONCRETE triangles in plan, with the block grown 1 m across the road each side (the same edge) [design].
+    - Road's game frame is read from `roads/report.json` offset_m: grid (x, y) = (X + ox, -(Y + oy)). Measured on level20: the road surface lies within 3.56 m of the centre line in this frame, against a p90 of 7.25 m without the offset.
+    - Rock faces do not count. The check takes 2 s on the square.
+  - **Test `road_furniture`** (10 checks; mutation: the frame offset dropped, caught):
+    - road's parapet on the block; a parapet 0.6 m beside it; a vertical wall face (a line in plan); concrete;
+    - 1.8 m away passes, road surface triangles pass, rock passes, other rules are not measured;
+    - a missing manifest or a broken cell is an error.
+  - **Level20 today** (road's walls still built): 52,593 of 74,666 P2 blocks would double road's furniture (PARAPET 48,235, CONCRETE 3,825, W-beam 533); the audit fails and the chain stops. After road drops its walls it must read 0.
+  - **The run that turns P2 on:** `PARAPETS=1 NOLOCK=1 NOIMPORT=1 BOARDS=1 bash claude_temp/env_gap/place/ue/run_main_roadside.sh <frozen dir>` (road's call at the end of each corridor build, with PARAPETS=1 added). It needs main binaries with 03fa0bef3 and this commit.
 
 ## Density: as built (default) or code
 

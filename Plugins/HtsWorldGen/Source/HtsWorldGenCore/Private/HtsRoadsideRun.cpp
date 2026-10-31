@@ -3,6 +3,7 @@
 #include "HtsSignsJson.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -300,6 +301,25 @@ namespace HtsRoadside
 
 		Place(In, A.Opt, O.R);
 		O.Fails = Audit(In, A.Opt, O.R.P, A.bTile ? &OwnSq : nullptr);   // tile mode: the own pieces, measured against all (a wire's far pole, a plate's post in the next tile)
+		// one owner per parapet (head's order 31 Oct): our P2 blocks against road's furniture in the cells beside the graph (roads/), when P2 ran
+		{
+			const std::filesystem::path RoadsDir = HtsSigns::Path8(A.Graph).parent_path() / "roads";
+			std::error_code Ec4;
+			const bool bP2 = O.R.Count.count("P2") && O.R.Count.at("P2") > 0;
+			if (bP2 && std::filesystem::exists(RoadsDir / "manifest.json", Ec4))
+			{
+				std::vector<Placement> Mine;
+				for (const Placement& Q : O.R.P) if (Q.Rule == "P2" && (!A.bTile || OwnSq.Owns(Q.X, Q.Y))) Mine.push_back(Q);
+				std::vector<std::string> Ff;
+				const auto T0 = std::chrono::steady_clock::now();
+				if (!RoadFurnitureOverlaps(HtsSigns::Utf8Of(RoadsDir), Mine, In.Kit, Ff, Err)) return Fail("road furniture check");
+				std::map<std::string, int> By;
+				for (const std::string& L : Ff) { const size_t I = L.find("road's "); if (I != std::string::npos) ++By[L.substr(I + 7, L.find(' ', I + 7) - I - 7)]; }
+				std::string Kinds; for (const auto& [K, V] : By) Kinds += " " + K + " " + std::to_string(V);
+				O.Log.push_back("road furniture check: " + std::to_string(Mine.size()) + " P2 blocks against road's parapets, W-beam and concrete along the same edge: " + std::to_string(Ff.size()) + " overlap" + (Kinds.empty() ? std::string() : " (" + Kinds.substr(1) + ")") + ", " + std::to_string(static_cast<int>(std::chrono::duration<double>(std::chrono::steady_clock::now() - T0).count())) + " s");
+				O.Fails.insert(O.Fails.end(), Ff.begin(), Ff.end());
+			}
+		}
 		std::string SeamInst;
 		const double SeamM = 300.0;   // design: the seam check's band beyond the own square (the halo is wider: every piece here is made from whole roads)
 		if (A.bTile)

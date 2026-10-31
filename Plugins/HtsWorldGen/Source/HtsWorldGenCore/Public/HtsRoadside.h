@@ -151,6 +151,10 @@ namespace HtsRoadside
 	HTSWORLDGENCORE_API bool Place(const Input& In, const Options& Opt, Result& Out);
 
 	struct TileSquare;
+	/** One owner per parapet (head's order 31 Oct, visual review task #4): every P2 block of P measured against road's own parapets, W-beam and concrete (the PARAPET / STEEL /
+	 *  CONCRETE sections of the road cells in RoadsDir: manifest.json + RoadCell_*.hrc, report.json's offset_m: grid (x, y) = (X + ox, -(Y + oy))); a block whose footprint, grown 1 m
+	 *  across the road each side (the same edge), overlaps one of their triangles in plan by more than 1 cm is a fail (Fails, one line each). Rock faces do not count. False (Error) when the folder or a cell file cannot be read. */
+	HTSWORLDGENCORE_API bool RoadFurnitureOverlaps(const std::string& RoadsDir, const std::vector<Placement>& P, const std::map<std::string, KitPiece>& Kit, std::vector<std::string>& Fails, std::string& Error);
 	/** The independent audit: re-measures placements against the roads, zones and ground. Returns the failed checks (empty = pass). Only: tile mode, the pieces of that square are
 	 *  checked, against all of P (a wire's far pole, a plate's post across the edge). */
 	HTSWORLDGENCORE_API std::vector<std::string> Audit(const Input& In, const Options& Opt, const std::vector<Placement>& P, const TileSquare* Only = nullptr);

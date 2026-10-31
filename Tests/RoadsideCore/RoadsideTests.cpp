@@ -5,6 +5,7 @@
 #include "HtsSignsJson.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <cmath>
 #include <cstdio>
@@ -1724,6 +1725,63 @@ namespace
 		}
 	}
 
+	// head's order 31 Oct (task #4, visual review): road's furniture (the cells' PARAPET / STEEL / CONCRETE / ROCK sections) and our P2 parapets never stand at one spot
+	void WriteTestCell(const std::string& Dir, const std::vector<std::array<double, 2>>& Quad, int Slot, double Ox, double Oy)
+	{
+		std::filesystem::create_directories(HtsSigns::Path8(Dir));
+		// one cell RoadCell_0_0 at origin (Ox, Oy) game metres, the quad as two triangles of slot Slot; positions in cm from the origin, as HtsMeshCells::WriteHrc
+		std::string B = "HRC1";
+		auto Put = [&](uint32_t V) { B.append(reinterpret_cast<const char*>(&V), 4); };
+		Put(4); Put(1); Put(0); Put(static_cast<uint32_t>(Slot)); Put(2);
+		for (const auto& Q : Quad) { const float P[3] = { static_cast<float>((Q[0] - Ox) * 100.0), static_cast<float>((Q[1] - Oy) * 100.0), 100000.0f }; B.append(reinterpret_cast<const char*>(P), 12); }
+		B.append(std::string(4 * 12 + 4 * 8 + 4 * 4, '\0'));
+		const int32_t T[6] = { 0, 1, 2, 0, 2, 3 }; B.append(reinterpret_cast<const char*>(T), 24);
+		HtsSigns::WriteFile(Dir + "/RoadCell_0_0.hrc", B);
+		char M[512];
+		std::snprintf(M, sizeof(M), "{\"version\": 1, \"cell_m\": 256.0, \"corner_m\": 0.0, \"slots\": [\"NH\", \"SH\", \"MDR\", \"ODR\", \"VIL\", \"TRK\", \"JUNCTION\", \"SKIRT\", \"STRUCT\", \"JUNCTION_NH\", \"JUNCTION_SH\", \"JUNCTION_MDR\", \"JUNCTION_ODR\", \"JUNCTION_VIL\", \"JUNCTION_TRK\", \"PARAPET\", \"STEEL\", \"CONCRETE\", \"ROCK\"], \"cells\": [{\"id\": \"0_0\", \"cx\": 0, \"cy\": 0, \"origin_m\": [%.1f, %.1f], \"file\": \"RoadCell_0_0.hrc\", \"verts\": 4, \"tris\": 2}]}", Ox, Oy);
+		HtsSigns::WriteFile(Dir + "/manifest.json", M);
+		HtsSigns::WriteFile(Dir + "/report.json", "{\"offset_m\": [0.0, -4.0]}");
+	}
+
+	void TestRoadFurniture(FT& T)
+	{
+		// our P2 block: a 3 m block centred at grid (100, -20), along x
+		Placement Bk; Bk.Mesh = "SM_HTS_Rd_Parapet_L3"; Bk.Rule = "P2"; Bk.X = 100; Bk.Y = -20; Bk.Yaw = 0;
+		const std::string Dir = "D:/HimalayanTruckSim_UE/scratch/roadside_core/tmp/furniture_test";
+		// road's parapet along the same edge, in its game frame: grid (x, y) = (X + 0, -(Y - 4)) -> game Y = 4 - y
+		auto Game = [](double X, double Y) { return std::array<double, 2>{ X, 4.0 - Y }; };
+		WriteTestCell(Dir, { Game(98, -20.3), Game(104, -20.3), Game(104, -19.7), Game(98, -19.7) }, 15, 0.0, 0.0);
+		std::vector<std::string> F; std::string E;
+		T.Check(RoadFurnitureOverlaps(Dir, { Bk }, GKit, F, E) && F.size() == 1 && F[0].find("PARAPET") != std::string::npos, "road furniture: road's parapet on our P2 block's spot fails (" + (F.empty() ? E : F[0]) + ")");
+		// the same parapet 2 m further out: no overlap
+		WriteTestCell(Dir, { Game(98, -22.6), Game(104, -22.6), Game(104, -22.0), Game(98, -22.0) }, 15, 0.0, 0.0);
+		F.clear(); T.Check(RoadFurnitureOverlaps(Dir, { Bk }, GKit, F, E) && F.empty(), "road furniture: 1.8 m beyond the block's face, another edge band: passes");
+		// along the same edge: road's parapet 0.6 m beside our block, not touching it (level20 measured 0.8-1.1 m, 31 Oct): two parapets on one edge fail
+		WriteTestCell(Dir, { Game(98, -21.4), Game(104, -21.4), Game(104, -20.8), Game(98, -20.8) }, 15, 0.0, 0.0);
+		F.clear(); T.Check(RoadFurnitureOverlaps(Dir, { Bk }, GKit, F, E) && F.size() == 1, "road furniture: road's parapet 0.6 m beside our block along the same edge fails (one owner per edge)");
+		// a vertical wall face (zero area in plan) on the block's line counts too
+		WriteTestCell(Dir, { Game(98, -20.9), Game(104, -20.9), Game(104, -20.9), Game(98, -20.9) }, 15, 0.0, 0.0);
+		F.clear(); T.Check(RoadFurnitureOverlaps(Dir, { Bk }, GKit, F, E) && F.size() == 1, "road furniture: a vertical wall face beside the block (a line in plan) fails");
+		// rock faces are not a parapet (a fill or cut face under the block)
+		WriteTestCell(Dir, { Game(98, -20.3), Game(104, -20.3), Game(104, -19.7), Game(98, -19.7) }, 18, 0.0, 0.0);
+		F.clear(); T.Check(RoadFurnitureOverlaps(Dir, { Bk }, GKit, F, E) && F.empty(), "road furniture: road's rock faces are not a parapet");
+		// the frame: without road's 4 m offset the parapet would not touch the block, with it it does (the offset is read from report.json)
+		WriteTestCell(Dir, { std::array<double, 2>{ 98, 24.3 }, std::array<double, 2>{ 104, 24.3 }, std::array<double, 2>{ 104, 23.7 }, std::array<double, 2>{ 98, 23.7 } }, 17, 0.0, 0.0);   // game y 24 = grid y -20 only with the offset
+		F.clear(); T.Check(RoadFurnitureOverlaps(Dir, { Bk }, GKit, F, E) && F.size() == 1 && F[0].find("CONCRETE") != std::string::npos, "road furniture: road's frame (report.json offset_m) is applied; concrete counts too");
+		// road's surface (slot NH) under the block is not furniture
+		WriteTestCell(Dir, { Game(98, -20.3), Game(104, -20.3), Game(104, -19.7), Game(98, -19.7) }, 0, 0.0, 0.0);
+		F.clear(); T.Check(RoadFurnitureOverlaps(Dir, { Bk }, GKit, F, E) && F.empty(), "road furniture: road surface triangles are not furniture");
+		// only P2 is checked: a km stone on road's parapet is another rule's matter
+		WriteTestCell(Dir, { Game(98, -20.3), Game(104, -20.3), Game(104, -19.7), Game(98, -19.7) }, 15, 0.0, 0.0);
+		Placement Km = Bk; Km.Rule = "K1"; Km.Mesh = "SM_HTS_Rd_KmStone_NH";
+		F.clear(); T.Check(RoadFurnitureOverlaps(Dir, { Km }, GKit, F, E) && F.empty(), "road furniture: only P2 blocks are measured");
+		// break: no manifest, a broken cell file
+		std::vector<std::string> F2;
+		T.Check(!RoadFurnitureOverlaps(Dir + "_missing", { Bk }, GKit, F2, E) && !E.empty(), "road furniture: a folder without manifest.json is an error (" + E + ")");
+		HtsSigns::WriteFile(Dir + "/RoadCell_0_0.hrc", "HRC1xx");
+		T.Check(!RoadFurnitureOverlaps(Dir, { Bk }, GKit, F2, E) && !E.empty(), "road furniture: a short cell file is an error (" + E + ")");
+	}
+
 	struct FCase { const char* Name; void (*Fn)(FT&); };
 }
 
@@ -1734,7 +1792,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry }, { "parapet_paint", TestParapetPaint } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry }, { "parapet_paint", TestParapetPaint }, { "road_furniture", TestRoadFurniture } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{
