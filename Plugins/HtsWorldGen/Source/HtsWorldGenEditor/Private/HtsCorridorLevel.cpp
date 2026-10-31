@@ -1,4 +1,7 @@
 #include "HtsCorridorLevel.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "GameFramework/Actor.h"
 
 #include "HtsWorldGenCore.h"
 
@@ -37,6 +40,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 
+static const TCHAR* const LevBridgeKit = TEXT("/Game/HimalayanTruckSim/Bridges/Kit");   // the bridge-builder's import of 31 Oct (f94b2f558): 144 kit meshes
 const TCHAR* const HtsCorridorLevel::MapFolder = TEXT("/Game/HimalayanTruckSim/Maps/Corridor/");
 
 namespace
@@ -111,6 +115,130 @@ HtsCorridorLevel::ETraceVerdict HtsCorridorLevel::TraceVerdict(bool bHitRoad, do
 {
 	if (bHitRoad) return ETraceVerdict::Road;
 	return FMath::Abs(HitZCm - SampleZCm) <= TolCm ? ETraceVerdict::Tie : ETraceVerdict::Other;
+}
+
+namespace
+{
+	bool LevVec3(const TSharedPtr<FJsonObject>& O, const TCHAR* Key, FVector& Out)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+		if (!O->TryGetArrayField(Key, A) || !A || A->Num() != 3) return false;
+		double V[3];
+		for (int32 i = 0; i < 3; ++i) if (!(*A)[i].IsValid() || !(*A)[i]->TryGetNumber(V[i])) return false;
+		Out = FVector(V[0], V[1], V[2]);
+		return true;
+	}
+}
+
+bool HtsCorridorLevel::ReadBridgeInstances(const FString& File, TArray<FBridgePlacement>& Out, FString& OutError)
+{
+	Out.Reset(); OutError.Reset();
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *File)) { OutError = FString::Printf(TEXT("cannot read %s"), *File); return false; }
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid()) { OutError = FString::Printf(TEXT("%s is not JSON: %s"), *File, *Reader->GetErrorMessage()); return false; }
+	FString Schema;
+	if (!Root->TryGetStringField(TEXT("schema"), Schema) || Schema != TEXT("hts_bridge_instances_game/1")) { OutError = FString::Printf(TEXT("%s: schema '%s' is not hts_bridge_instances_game/1"), *File, *Schema); return false; }
+	const TArray<TSharedPtr<FJsonValue>>* Bridges = nullptr;
+	if (!Root->TryGetArrayField(TEXT("bridges"), Bridges) || !Bridges) { OutError = FString::Printf(TEXT("%s has no bridges list"), *File); return false; }
+	for (const TSharedPtr<FJsonValue>& BV : *Bridges)
+	{
+		const TSharedPtr<FJsonObject>* BO = nullptr;
+		if (!BV.IsValid() || !BV->TryGetObject(BO) || !BO) { OutError = FString::Printf(TEXT("%s: a bridge entry is not an object"), *File); Out.Reset(); return false; }
+		FBridgePlacement B;
+		double Way = 0.0; (*BO)->TryGetNumberField(TEXT("way"), Way); B.Way = int64(Way);
+		(*BO)->TryGetStringField(TEXT("type"), B.Type);
+		(*BO)->TryGetBoolField(TEXT("built"), B.bBuilt);
+		FVector OriginM; if (LevVec3(*BO, TEXT("origin_m"), OriginM)) B.OriginCm = OriginM * 100.0;
+		(*BO)->TryGetNumberField(TEXT("yaw_deg"), B.YawDeg);
+		const TArray<TSharedPtr<FJsonValue>>* Inst = nullptr;
+		if ((*BO)->TryGetArrayField(TEXT("instances"), Inst) && Inst)
+		{
+			for (const TSharedPtr<FJsonValue>& IV : *Inst)
+			{
+				const TSharedPtr<FJsonObject>* IO = nullptr;
+				if (!IV.IsValid() || !IV->TryGetObject(IO) || !IO) { OutError = FString::Printf(TEXT("%s: way %lld: an instance is not an object"), *File, B.Way); Out.Reset(); return false; }
+				FBridgeInstance I;
+				FVector Loc, Scale(1.0, 1.0, 1.0);
+				if (!(*IO)->TryGetStringField(TEXT("piece"), I.Piece) || !LevVec3(*IO, TEXT("loc_cm"), Loc)) { OutError = FString::Printf(TEXT("%s: way %lld: an instance without piece or loc_cm"), *File, B.Way); Out.Reset(); return false; }
+				LevVec3(*IO, TEXT("scale"), Scale);
+				const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+				FVector R[3]; bool bRows = (*IO)->TryGetArrayField(TEXT("rot_rows"), Rows) && Rows && Rows->Num() == 3;
+				for (int32 k = 0; bRows && k < 3; ++k)
+				{
+					const TArray<TSharedPtr<FJsonValue>>* Rk = nullptr; double V[3];
+					bRows = (*Rows)[k].IsValid() && (*Rows)[k]->TryGetArray(Rk) && Rk && Rk->Num() == 3;
+					for (int32 j = 0; bRows && j < 3; ++j) bRows = (*Rk)[j].IsValid() && (*Rk)[j]->TryGetNumber(V[j]);
+					if (bRows) R[k] = FVector(V[0], V[1], V[2]);
+				}
+				if (bRows)
+				{
+					// the rows are the piece's local axes in the game frame: UE's FMatrix holds them as rows too (row vectors, v' = v * M), so the matrix is exactly the file's
+					const FMatrix M(FPlane(R[0].X, R[0].Y, R[0].Z, 0.0), FPlane(R[1].X, R[1].Y, R[1].Z, 0.0), FPlane(R[2].X, R[2].Y, R[2].Z, 0.0), FPlane(Loc.X, Loc.Y, Loc.Z, 1.0));
+					I.Xf = FTransform(M);
+				}
+				else
+				{
+					FVector Rd; if (!LevVec3(*IO, TEXT("rot_deg"), Rd)) Rd = FVector::ZeroVector;   // [roll, pitch, yaw]
+					I.Xf = FTransform(FRotator(Rd.Y, Rd.Z, Rd.X), Loc);
+				}
+				I.Xf.SetScale3D(Scale);
+				B.Instances.Add(MoveTemp(I));
+			}
+		}
+		Out.Add(MoveTemp(B));
+	}
+	return true;
+}
+
+FString HtsCorridorLevel::BridgePieceAsset(const FString& Piece, const FString& KitFolder)
+{
+	return KitFolder / Piece + TEXT(".") + Piece;
+}
+
+bool HtsCorridorLevel::PlaceBridges(UWorld* World, const TArray<FBridgePlacement>& Bridges, const FString& KitFolder, int32& OutActors, int64& OutInstances, TArray<FString>& OutMissing)
+{
+	OutActors = 0; OutInstances = 0; OutMissing.Reset();
+	if (!World) return false;
+	TMap<FString, UStaticMesh*> Meshes;
+	for (const FBridgePlacement& B : Bridges)
+	{
+		if (!B.bBuilt || B.Instances.Num() == 0) continue;
+		AActor* A = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(B.OriginCm));
+		if (!A) continue;
+		USceneComponent* Root = NewObject<USceneComponent>(A, TEXT("Root"));
+		Root->SetMobility(EComponentMobility::Static);
+		A->SetRootComponent(Root);
+		Root->RegisterComponent();
+		A->AddInstanceComponent(Root);
+		A->SetActorLocation(B.OriginCm);
+		A->SetActorLabel(FString::Printf(TEXT("Bridge_%lld"), B.Way));
+		A->SetFolderPath(FName(TEXT("Bridges_Corridor")));
+		TMap<FString, UInstancedStaticMeshComponent*> ByPiece;
+		for (const FBridgeInstance& I : B.Instances)
+		{
+			UInstancedStaticMeshComponent* C = ByPiece.FindRef(I.Piece);
+			if (!C)
+			{
+				UStaticMesh** Found = Meshes.Find(I.Piece);
+				UStaticMesh* Mesh = Found ? *Found : nullptr;
+				if (!Found) { Mesh = LoadObject<UStaticMesh>(nullptr, *BridgePieceAsset(I.Piece, KitFolder)); Meshes.Add(I.Piece, Mesh); if (!Mesh) OutMissing.AddUnique(I.Piece); }
+				if (!Mesh) continue;
+				C = NewObject<UInstancedStaticMeshComponent>(A, FName(*I.Piece));
+				C->SetStaticMesh(Mesh);
+				C->SetMobility(EComponentMobility::Static);
+				C->SetupAttachment(Root);
+				C->RegisterComponent();
+				A->AddInstanceComponent(C);
+				ByPiece.Add(I.Piece, C);
+			}
+			C->AddInstance(I.Xf, /*bWorldSpace*/ true);
+			++OutInstances;
+		}
+		++OutActors;
+	}
+	return true;
 }
 
 bool HtsCorridorLevel::CheckMapPath(const FString& Map, FString& OutError)
@@ -389,7 +517,7 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 
 	bool bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
 	// the roads go into the saved map (their actors get the map's external packages), then the map is saved again
-	int32 RoadMeshes = 0, RoadActors = 0;
+	int32 RoadMeshes = 0, RoadActors = 0, BridgesInFile = 0, BridgeActors = 0; int64 BridgeInstances = 0; TArray<FString> BridgeMissing;
 	if (bSaved && Roads.IsValid())
 	{
 		if (GEditor->GetEditorWorldContext().World() != World) { OutError = TEXT("the editor world is not the new map: no road actors are spawned"); return false; }
@@ -405,6 +533,19 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 		S.SlotMaterials.Add(HtsSlots::Rock, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Rock"));
 		RoadMeshes = FHtsCellImporter::Import(*Roads, S);
 		for (TActorIterator<AStaticMeshActor> It(World); It; ++It) RoadActors += It->GetFolderPath().ToString().StartsWith(S.ActorFolder) ? 1 : 0;
+		// R6 step 4 (31 Oct 2026): the bridge kit's pieces per bridge road (roads/bridge_instances.json from HtsBridgeGlue): one actor per built bridge, an instanced static mesh component per piece
+		const FString BFile = RoadsDir / TEXT("bridge_instances.json");
+		if (FPaths::FileExists(BFile))
+		{
+			TArray<FBridgePlacement> Br; FString Be;
+			if (!ReadBridgeInstances(BFile, Br, Be)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor level: bridges: %s"), *Be); }
+			else
+			{
+				for (const FBridgePlacement& B : Br) BridgesInFile += B.bBuilt ? 1 : 0;
+				PlaceBridges(World, Br, LevBridgeKit, BridgeActors, BridgeInstances, BridgeMissing);
+				UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: bridges: %d built bridges in the file, %d actors with %lld kit-piece instances, %d pieces missing from %s%s%s"), BridgesInFile, BridgeActors, BridgeInstances, BridgeMissing.Num(), LevBridgeKit, BridgeMissing.Num() ? TEXT(": ") : TEXT(""), *FString::Join(BridgeMissing, TEXT(", ")));
+			}
+		}
 		bSaved = UEditorLoadingAndSavingUtils::SaveMap(World, P.Map) && UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true);
 	}
 	TArray<FString> ActorFiles;
@@ -414,7 +555,9 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 		TEXT("\"start_cm\":[%.1f,%.1f,%.1f],\"start_yaw_deg\":%.2f,\"readback\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f,\"tol_cm\":%.3f},\"rendered\":{\"samples\":%d,\"missing\":%d,\"worst_cm\":%.3f},\"seconds\":%.1f}"),
 		*P.Map, bSaved ? TEXT("true") : TEXT("false"), ActorFiles.Num(), Roads.IsValid() ? Roads->CellCount() : 0, RoadMeshes, RoadActors, P.Verts, P.QuadM, (P.Verts - 1) * P.QuadM, Components, Proxies, Material ? *Material->GetPathName() : TEXT("none"),
 		StartCm.X, StartCm.Y, StartCm.Z, P.StartYawDeg, Samples, Missing, WorstCm, TolCm, RenderSamples, RenderMissing, RenderWorstCm, FPlatformTime::Seconds() - T0);
+	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"missing_pieces\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, BridgeMissing.Num()));
 	if (!bSaved) { OutError = TEXT("the map or one of its actor packages could not be saved (see the log)"); return false; }
+	if (BridgeMissing.Num() > 0) { OutError = FString::Printf(TEXT("bridge kit pieces missing from %s: %s"), LevBridgeKit, *FString::Join(BridgeMissing, TEXT(", "))); return false; }
 	if (Missing > 0 || WorstCm > TolCm) { OutError = FString::Printf(TEXT("read-back: %d of %d collision heights missing, worst %.3f cm off (tolerance %.3f cm)"), Missing, Samples, WorstCm, TolCm); return false; }
 	if (bMerge && (RenderMissing > 0 || RenderWorstCm > TolCm)) { OutError = FString::Printf(TEXT("the RENDERED heightmap (the merged edit layers) is not the terrain: %d of %d vertices missing, worst %.1f cm off: the game would draw it flat (run with -AllowCommandletRendering, not -nullrhi)"), RenderMissing, RenderSamples, RenderWorstCm); return false; }
 	const int32 WantComponents = FMath::Square((P.Verts - 1) / LevQuadsPerComponent);
@@ -587,6 +730,37 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 	if (P.bStart && (Starts != 1 || StartOffCm > 1.0)) { OutError = FString::Printf(TEXT("%d player starts, %.1f cm from the planned spot"), Starts, StartOffCm); return false; }
 	if (Roads.IsValid() && RoadActors != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d road actors for %d cells"), RoadActors, Roads->CellCount()); return false; }
 	if (Roads.IsValid() && (Traces == 0 || TraceMiss > 0 || TraceOther > 0 || TraceWorstCm > 2.0)) { OutError = FString::Printf(TEXT("road collision: %d traces, %d missed, %d hit something else first, worst %.2f cm off the mesh (2 cm)"), Traces, TraceMiss, TraceOther, TraceWorstCm); return false; }
+	// R6 step 4: the bridge actors and their kit-piece instances against the file; a trace on each built deck 5 m from its start must find the road mesh, not a kit piece
+	int32 BridgeActors = 0, BridgesInFile = 0, DeckTraces = 0, KitFirst = 0, DeckOther = 0; int64 BridgeInstances = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (!It->GetFolderPath().ToString().StartsWith(TEXT("Bridges_Corridor"))) continue;
+		++BridgeActors;
+		for (UActorComponent* Cmp : It->GetComponents()) if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(Cmp)) BridgeInstances += I->GetInstanceCount();
+	}
+	{
+		TArray<FBridgePlacement> Br; FString Be;
+		if (!RoadsDir.IsEmpty() && FPaths::FileExists(RoadsDir / TEXT("bridge_instances.json")) && ReadBridgeInstances(RoadsDir / TEXT("bridge_instances.json"), Br, Be))
+		{
+			FCollisionQueryParams Qb(SCENE_QUERY_STAT(HtsBridgeCheck), true);
+			for (const FBridgePlacement& B : Br)
+			{
+				if (!B.bBuilt) continue;
+				++BridgesInFile;
+				const double Yaw = FMath::DegreesToRadians(B.YawDeg);
+				const FVector At = B.OriginCm + FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0) * 500.0;
+				FHitResult Hit;
+				++DeckTraces;
+				if (!World->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 100.0), At - FVector(0, 0, 2000.0), ECC_Visibility, Qb)) { ++DeckOther; continue; }
+				const AActor* A = Hit.GetActor();
+				const FString Folder = A ? A->GetFolderPath().ToString() : FString();
+				if (Folder.StartsWith(TEXT("Bridges_Corridor"))) { if (++KitFirst <= 6) UE_LOG(LogHtsWorldGen, Log, TEXT("bridge check: way %lld: the trace 5 m along the deck hit the kit piece actor %s first, not the road mesh"), B.Way, *A->GetActorNameOrLabel()); }
+				else if (!Folder.StartsWith(TEXT("Roads_Corridor"))) ++DeckOther;
+			}
+		}
+	}
+	if (OutReport.EndsWith(TEXT("}"))) OutReport.InsertAt(OutReport.Len() - 1, FString::Printf(TEXT(",\"bridges\":{\"in_file\":%d,\"actors\":%d,\"instances\":%lld,\"deck_traces\":%d,\"kit_first\":%d,\"deck_other\":%d}"), BridgesInFile, BridgeActors, BridgeInstances, DeckTraces, KitFirst, DeckOther));
+	if (BridgesInFile > 0 && (BridgeActors != BridgesInFile || KitFirst > 0)) { OutError = FString::Printf(TEXT("bridges: %d built in the file, %d actors in the map, %d deck traces hit a kit piece before the road"), BridgesInFile, BridgeActors, KitFirst); return false; }
 	if (Roads.IsValid() && NanBounds > 0) { OutError = FString::Printf(TEXT("road meshes: %d of %d have bounds that are not finite or still carry the fast-build flag (the cook would ship them empty or with NaN bounds)"), NanBounds, RoadActors); return false; }
 	if (!GuWhy.IsEmpty() || GuTexels == 0 || GuMismatch > 0 || (Roads.IsValid() && GuPoints == 0) || GuGrassPossible > 0) { OutError = FString::Printf(TEXT("ground use: %s%d of %d texels differ from the file, %d of %d road surface points could grow grass (over VergeBareM %.1f)"), GuWhy.IsEmpty() ? TEXT("") : *(GuWhy + TEXT("; ")), GuMismatch, GuTexels, GuGrassPossible, GuPoints, GuVergeBare); return false; }
 	return true;

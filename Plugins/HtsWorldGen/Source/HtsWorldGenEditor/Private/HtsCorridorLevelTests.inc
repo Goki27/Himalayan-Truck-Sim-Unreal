@@ -153,4 +153,35 @@ void CorridorLevel(FChecks& C, const FString& Work)
 		FParse::Value(TEXT("-Task=MeshBounds -Paths=/Game/a,/Game/b -Repair"), TEXT("Paths="), All, false);
 		C.Check(One == TEXT("/Game/a") && All == TEXT("/Game/a,/Game/b"), FString::Printf(TEXT("L9 FParse::Value reads the whole path list only with bShouldStopOnSeparator false (%s | %s)"), *One, *All));
 	}
+
+	// L10 the bridge instances file (R6 step 4, 31 Oct): one transform per kit piece from loc_cm and the exact rows (the local axes in the game frame), rot_deg only without rows, the scale per axis;
+	// the bridges' way / type / built / origin / yaw; refusals by name
+	{
+		const FString BFile = Work / TEXT("bridge_instances.json");
+		FFileHelper::SaveStringToFile(TEXT("{\"schema\":\"hts_bridge_instances_game/1\",\"frame\":\"t\",\"count\":2,\"instances\":3,\n\"bridges\":[\n{\"way\":5,\"road\":0,\"type\":\"rcc_slab\",\"built\":true,\"origin_m\":[1.0,2.0,3.0],\"yaw_deg\":90.0,\"count\":2,\"instances\":[\n")
+			TEXT("{\"piece\":\"SM_HTS_Br_Bearing\",\"loc_cm\":[100.0,200.0,300.0],\"rot_deg\":[0.0,0.0,90.0],\"rot_rows\":[[0.0,1.0,0.0],[-1.0,0.0,0.0],[0.0,0.0,1.0]],\"scale\":[1.0,1.0,1.0]},\n")
+			TEXT("{\"piece\":\"SM_HTS_Br_Girder_D1p6_L2_Old\",\"loc_cm\":[0.0,0.0,-50.0],\"rot_deg\":[0.0,-1.145763,0.0],\"scale\":[2.0,1.0,1.0]}]},\n")
+			TEXT("{\"way\":6,\"road\":1,\"type\":\"steel_truss\",\"built\":false,\"origin_m\":[0.0,0.0,0.0],\"yaw_deg\":0.0,\"count\":1,\"instances\":[{\"piece\":\"SM_HTS_Br_Bearing\",\"loc_cm\":[1.0,2.0,3.0],\"rot_deg\":[0.0,0.0,0.0],\"rot_rows\":[[1.0,0.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0]],\"scale\":[1.0,1.0,1.0]}]}]}\n"), *BFile);
+		TArray<HtsCorridorLevel::FBridgePlacement> Br; FString Be;
+		const bool bRead = HtsCorridorLevel::ReadBridgeInstances(BFile, Br, Be);
+		const bool bHead = bRead && Br.Num() == 2 && Br[0].Way == 5 && Br[0].Type == TEXT("rcc_slab") && Br[0].bBuilt && Br[0].OriginCm.Equals(FVector(100.0, 200.0, 300.0), 0.01) && FMath::IsNearlyEqual(Br[0].YawDeg, 90.0) && Br[0].Instances.Num() == 2 && !Br[1].bBuilt && Br[1].Instances.Num() == 1;
+		C.Check(bHead, FString::Printf(TEXT("L10 two bridges read: way 5 rcc_slab built at (1, 2, 3) m yaw 90 with 2 instances, way 6 not built with 1 (%d bridges, %s)"), Br.Num(), *Be));
+		if (bHead)
+		{
+			const FTransform& X0 = Br[0].Instances[0].Xf; const FTransform& X1 = Br[0].Instances[1].Xf;
+			C.Check(Br[0].Instances[0].Piece == TEXT("SM_HTS_Br_Bearing") && X0.GetLocation().Equals(FVector(100.0, 200.0, 300.0), 0.01) && FMath::IsNearlyEqual(FMath::UnwindDegrees(X0.Rotator().Yaw), 90.0, 1e-4) && FMath::IsNearlyZero(X0.Rotator().Pitch, 1e-4) && X0.GetScale3D().Equals(FVector::OneVector, 1e-6),
+				FString::Printf(TEXT("L10 the first instance: the rows (0 1 0), (-1 0 0), (0 0 1) give yaw 90 (got %s), location (100, 200, 300) cm"), *X0.Rotator().ToString()));
+			C.Check(Br[0].Instances[1].Piece == TEXT("SM_HTS_Br_Girder_D1p6_L2_Old") && FMath::IsNearlyEqual(X1.Rotator().Pitch, -1.145763, 1e-4) && FMath::IsNearlyZero(X1.Rotator().Yaw, 1e-4) && X1.GetScale3D().Equals(FVector(2.0, 1.0, 1.0), 1e-6) && X1.GetLocation().Equals(FVector(0.0, 0.0, -50.0), 0.01),
+				FString::Printf(TEXT("L10 the second instance (no rows): rot_deg gives pitch -1.145763 (got %s), scale (2, 1, 1), 50 cm under the origin"), *X1.Rotator().ToString()));
+		}
+		C.Check(HtsCorridorLevel::BridgePieceAsset(TEXT("SM_HTS_Br_Bearing"), TEXT("/Game/HimalayanTruckSim/Bridges/Kit")) == TEXT("/Game/HimalayanTruckSim/Bridges/Kit/SM_HTS_Br_Bearing.SM_HTS_Br_Bearing"), TEXT("L11 a piece name maps to its kit asset path"));
+		TArray<HtsCorridorLevel::FBridgePlacement> Bx; FString Bxe;
+		Bx.Add(HtsCorridorLevel::FBridgePlacement());
+		C.Check(!HtsCorridorLevel::ReadBridgeInstances(Work / TEXT("no_such_bridges.json"), Bx, Bxe) && Bx.IsEmpty() && Bxe.Contains(TEXT("cannot read")), FString::Printf(TEXT("L10 break: a missing file is refused, the output emptied (%s)"), *Bxe));
+		FFileHelper::SaveStringToFile(TEXT("{\"schema\":\"hts_bridges/1\",\"bridges\":[]}"), *(Work / TEXT("bridges_wrong.json")));
+		C.Check(!HtsCorridorLevel::ReadBridgeInstances(Work / TEXT("bridges_wrong.json"), Bx, Bxe) && Bxe.Contains(TEXT("hts_bridge_instances_game/1")), FString::Printf(TEXT("L10 break: the records file (another schema) is refused by its schema name (%s)"), *Bxe));
+		FFileHelper::SaveStringToFile(TEXT("{\"schema\":\"hts_bridge_instances_game/1\",\"bridges\":[{\"way\":1"), *(Work / TEXT("bridges_cut.json")));
+		C.Check(!HtsCorridorLevel::ReadBridgeInstances(Work / TEXT("bridges_cut.json"), Bx, Bxe) && !Bxe.IsEmpty(), FString::Printf(TEXT("L10 break: a truncated file is refused with a reason (%s)"), *Bxe));
+	}
+
 }

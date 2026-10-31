@@ -43,6 +43,21 @@ namespace HtsCorridorLevel
 	enum class ETraceVerdict { Road, Tie, Other };
 	ETraceVerdict TraceVerdict(bool bHitRoad, double HitZCm, double SampleZCm, double TolCm);
 
+	/** One kit-piece instance of a bridge in the game frame (R6 step 4, 31 Oct 2026), read from roads/bridge_instances.json (HtsBridgeGlue::SaveInstancesJson). */
+	struct FBridgeInstance { FString Piece; FTransform Xf; };
+	struct FBridgePlacement { int64 Way = 0; FString Type; bool bBuilt = false; FVector OriginCm = FVector::ZeroVector; double YawDeg = 0.0; TArray<FBridgeInstance> Instances; };
+
+	/** Reads roads/bridge_instances.json: per bridge its way, type, built flag, origin (cm) and yaw; per instance a transform from loc_cm and the rows (the piece's local axes in the game frame,
+	 *  exact; rot_deg is used only when the rows are missing) with the scale per local axis. False with the reason when the file cannot be read, is not JSON or is not that schema. */
+	bool ReadBridgeInstances(const FString& File, TArray<FBridgePlacement>& Out, FString& OutError);
+
+	/** The kit asset path of a piece name: <KitFolder>/<piece>.<piece> (the bridge-builder's import of 31 Oct: /Game/HimalayanTruckSim/Bridges/Kit, 144 meshes, _Old = the weathered finish). */
+	FString BridgePieceAsset(const FString& Piece, const FString& KitFolder);
+
+	/** Spawns one actor per built bridge (folder Bridges_Corridor, label Bridge_<way>) with one instanced static mesh component per distinct piece; a piece missing from the kit is named in
+	 *  OutMissing and its instances are left out. Gives the actor and instance counts. */
+	bool PlaceBridges(UWorld* World, const TArray<FBridgePlacement>& Bridges, const FString& KitFolder, int32& OutActors, int64& OutInstances, TArray<FString>& OutMissing);
+
 	/** Reads and checks terrain.json and the .r16 beside it (same base name): size 254 k + 1 vertices, positive quad and z scale, the file length. Nothing is made. */
 	bool ReadPlan(const FString& TerrainJson, const FString& Map, FPlan& Out, FString& OutError);
 
