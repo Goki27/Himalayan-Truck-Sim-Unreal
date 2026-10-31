@@ -165,7 +165,7 @@ def gn_arch(pieces, suffix=''):
     S = g.inp('ClearSpanM', 30.8, 1.0, 60.0); RISE = g.inp('RiseM', 7.7, 0.1, 30.0); R = g.inp('RadiusM', 19.25, 0.5, 200.0)
     PHI = g.inp('HalfAngleRad', 0.927, 0.01, 1.5708); RING = g.inp('RingM', 1.2, 0.2, 3.0); RINGP = g.inp('RingPieceM', 1.2, 0.2, 3.0)
     CU = g.inp('CushionM', 0.6, 0.0, 5.0); AB = g.inp('AbutLenM', 4.57, 0.0, 50.0); PT = g.inp('PierT', 6.0, 0.5, 20.0)
-    NV = g.inp('Voussoirs', 135.0, 3.0, 2000.0); WALK = g.inp('DrawWear', 0.0, 0.0, 1.0)
+    NV = g.inp('Voussoirs', 135.0, 3.0, 2000.0); WALK = g.inp('DrawWear', 1.0, 0.0, 1.0, desc='asphalt tiles over the fill between the spandrels: the drive surface and its collision (31 Oct: without them a wheel meets the voussoirs 2-4 m down)')
     o_v = g.obj('VoussoirPiece', pieces['SM_HTS_Br_Voussoir_D1p2_W2'])
     L, N, W, H = P['L'], P['N'], P['W'], P['H']
     bed = -H; zc = -(CU + RING); cz = zc - R; zsp = zc - RISE

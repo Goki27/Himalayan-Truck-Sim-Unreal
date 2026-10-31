@@ -4,8 +4,1448 @@
 "type": "masonry_arch",
 "frame": "bridge frame: origin = road surface on the centre line at the start, +X along the road, +Y left, Z up, metres",
 "euler": "XYZ (Blender) degrees; UE: Roll = X, Pitch = -Y, Yaw = -Z after the Y flip of the FBX import",
-"count": 1226,
+"count": 1306,
 "instances": [
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+0.0,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+0.0,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+0.0,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+0.0,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+1.997,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+1.997,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+1.997,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+1.997,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+3.994,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+3.994,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+3.994,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+3.994,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+5.991,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+5.991,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+5.991,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+5.991,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+7.988,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+7.988,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+7.988,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+7.988,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+9.985,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+9.985,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+9.985,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+9.985,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+11.982,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+11.982,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+11.982,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+11.982,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+13.979,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+13.979,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+13.979,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+13.979,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+15.976,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+15.976,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+15.976,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+15.976,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+17.973,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+17.973,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+17.973,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+17.973,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+19.97,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+19.97,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+19.97,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+19.97,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+21.967,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+21.967,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+21.967,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+21.967,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+23.964,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+23.964,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+23.964,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+23.964,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+25.961,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+25.961,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+25.961,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+25.961,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+27.958,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+27.958,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+27.958,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+27.958,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+29.955,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+29.955,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+29.955,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+29.955,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+31.952,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+31.952,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+31.952,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+31.952,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+33.949,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+33.949,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+33.949,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+33.949,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+35.946,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+35.946,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+35.946,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+35.946,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+37.943,
+-2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+37.943,
+-0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+37.943,
+0.9875,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+37.943,
+2.9625,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+0.9985,
+0.9875,
+1.0
+]
+},
 {
 "piece": "SM_HTS_Br_MasonryBlock_2x2_1m_Old",
 "loc": [

@@ -285,9 +285,10 @@ class Part:
         for i in range(n_bolts):
             self.bolt(a + (b - a) * (i / max(1, n_bolts - 1)), n, r, h, mat, tint)
 
-    def col(self, x0, x1, y0, y1, z0, z1):
-        """A collision box (exported as UCX_<name>_NN: Unreal turns it into the simple collision of the mesh)."""
-        self.cols.append((x0, x1, y0, y1, z0, z1))
+    def col(self, x0, x1, y0, y1, z0, z1, z1_at_x0=None):
+        """A collision box (exported as UCX_<name>_NN: Unreal turns it into the simple collision of the mesh). z1_at_x0: the top slopes
+        along X from z1_at_x0 (at x0) to z1 (at x1), a wedge for ramps (bridges 31 Oct: a flat box floated a wheel 0.45 m over a ramp)."""
+        self.cols.append((x0, x1, y0, y1, z0, z1) if z1_at_x0 is None else (x0, x1, y0, y1, z0, z1, z1_at_x0))
 
     def mirror_y(self):
         """Mirror of the whole part across y = 0 (faces re-wound)."""
@@ -405,10 +406,11 @@ def export_part(part_me, cols, path):
     scn = work_scene(); vl = scn.view_layers[0]
     objs = []
     ob = bpy.data.objects.new(part_me.name, part_me); scn.collection.objects.link(ob); objs.append(ob)
-    for i, (x0, x1, y0, y1, z0, z1) in enumerate(cols, 1):
+    for i, c in enumerate(cols, 1):
+        x0, x1, y0, y1, z0, z1 = c[:6]; zt0 = c[6] if len(c) > 6 else z1
         me = bpy.data.meshes.new('UCX_%s_%02d' % (part_me.name, i))
         bm = bmesh.new()
-        V = [bm.verts.new((x, y, z)) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+        V = [bm.verts.new((x, y, z)) for x in (x0, x1) for y in (y0, y1) for z in (z0, zt0 if x == x0 else z1)]
         bmesh.ops.convex_hull(bm, input=V)
         bm.to_mesh(me); bm.free()
         o = bpy.data.objects.new(me.name, me); scn.collection.objects.link(o); objs.append(o)

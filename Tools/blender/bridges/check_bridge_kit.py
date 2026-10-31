@@ -11,6 +11,7 @@ import make_bridge_kit as K
 import bridge_params as BP
 import bridge_pieces as BPc
 import hts_gn
+import bridge_hulls as BH
 
 R = []
 
@@ -63,6 +64,10 @@ check('every piece has a weathered _Old twin', all((n + '_Old') in pieces for n 
 for name, p in sorted(pieces.items()):
     if name.endswith('_Old'): continue
     mesh_checks(name, p['me'], p['cols'], p.get('free_scale_axes'))
+for name, p in sorted(pieces.items()):          # head 31 Oct: a truck stands on the hull, not on the render mesh
+    if BH.is_walkable(name):
+        gaps = BH.piece_top_gaps(p['me'], p['cols'])
+        check('%s walkable: hull top within %.1f m of the render top (5 points)' % (name, BH.TOL), p['cols'] and not gaps, (len(p['cols']), gaps[:3]))
 # paint colour measured in the Tandi photo (B11): sunlit members, normalised by the sunlit concrete in the same frame (sRGB 0.63 = linear 0.36);
 # lit paint sRGB (0.157, 0.216, 0.192). The clean piece's undirtied faces must carry it (byte colour attribute = sRGB).
 def srgb(c): return [((1.055 * v ** (1 / 2.4) - 0.055) if v > 0.0031308 else 12.92 * v) for v in c]
@@ -116,6 +121,11 @@ for fp in examples:
         check('%s: triangles <= 120 k per 40 m (road-real-scale budget)' % tag, tsum <= 120000 * max(1.0, d['length_m'] / 40.0), tsum)
     check('%s: distinct meshes (= instanced draws) <= 40' % tag, kinds <= 40, kinds)
     bad = scale_ok(insts); check('%s: textured pieces scaled within %.2f-%.2f' % (tag, *SCALE_LIMIT), not bad, bad[:4])
+    if p['type'] != 'pipe_culvert':              # a pipe culvert lies under the embankment: the road's own mesh / the ground carries the wheels
+        hw = 0.3 if p['type'] == 'jhula' else max(p['carriageway_m'] / 2 - 1.0, 0.0)          # wheel lines: centre and 1 m inside each kerb
+        gaps = BH.drive_gaps(insts, lambda nm: pieces[nm]['cols'] if nm in pieces else [], d['length_m'], p.get('gradient', 0.0), (0.0, -hw, hw),
+                             profile=(lambda s, S=d['length_m'], c=d.get('camber_m', 0.0): 4 * c * s * (S - s) / (S * S)) if p['type'] == 'jhula' else None)
+        check('%s: a wheel meets a kit hull within %.1f m of the road every 1 m along 3 lines' % (tag, BH.TOL), not gaps, (len(gaps), gaps[:3]))
     bed = -p['deck_top_above_bed_m']
     check('%s: nothing below the bed - 2.35 m (downstream cut-off 2.3 m, SP:48 Fig 8.15)' % tag, lo.z >= bed - 2.35 - 0.01, (round(lo.z, 3), bed))
     L = d['length_m']; th = math.atan(p.get('gradient', 0.0))

@@ -4,8 +4,386 @@
 "type": "masonry_arch",
 "frame": "bridge frame: origin = road surface on the centre line at the start, +X along the road, +Y left, Z up, metres",
 "euler": "XYZ (Blender) degrees; UE: Roll = X, Pitch = -Y, Yaw = -Z after the Y flip of the FBX import",
-"count": 546,
+"count": 567,
 "instances": [
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+0.0,
+-1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+0.0,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+0.0,
+1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+2.0714,
+-1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+2.0714,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+2.0714,
+1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+4.1429,
+-1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+4.1429,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+4.1429,
+1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+6.2143,
+-1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+6.2143,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+6.2143,
+1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+8.2857,
+-1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+8.2857,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+8.2857,
+1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+10.3571,
+-1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+10.3571,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+10.3571,
+1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+12.4286,
+-1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+12.4286,
+0.0,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
+{
+"piece": "SM_HTS_Br_DeckWear_2x2_Old",
+"loc": [
+12.4286,
+1.7167,
+0.0
+],
+"rot_xyz_deg": [
+0.0,
+-0.0,
+0.0
+],
+"scale": [
+1.0357,
+0.8583,
+1.0
+]
+},
 {
 "piece": "SM_HTS_Br_MasonryBlock_2x2_1m_Old",
 "loc": [

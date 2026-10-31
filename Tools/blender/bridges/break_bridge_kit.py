@@ -5,6 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import make_bridge_kit as K
 import bridge_params as BP
 import hts_gn
+import bridge_hulls as BH
 R = []
 
 
@@ -105,6 +106,23 @@ gold = json.load(open(gfile, encoding='utf-8')); ob = K.assemble(base, 'BR_gold'
 gold['instances'][5]['loc'][2] += 0.05
 same = all(a['piece'] == b['piece'] and max(abs(x - y) for x, y in zip(a['loc'], b['loc'])) < 0.01 for a, b in zip(gold['instances'], now['instances']))
 check('golden comparison catches a 5 cm move', not same)
+
+# 8 a truck falls through (head 31 Oct): the collision checks must catch a missing deck hull, an arch without its walk surface, a flat ramp hull
+pcs = man['kit'].pieces; cols = lambda nm: pcs[nm]['cols'] if nm in pcs else []
+d = BP.derive(base); ob = K.assemble(base, 'BR_hull')
+lines = (0.0, -(base['carriageway_m'] / 2 - 1.0), base['carriageway_m'] / 2 - 1.0)
+check('drive check passes the RCC example as built', not BH.drive_gaps(hts_gn.instances_of(ob), cols, d['length_m'], base.get('gradient', 0.0), lines))
+nodeck = lambda nm: [] if 'DeckSlab' in nm else cols(nm)
+g = BH.drive_gaps(hts_gn.instances_of(ob), nodeck, d['length_m'], base.get('gradient', 0.0), lines)
+check('drive check catches deck slabs without hulls (samples over a girder still meet its top 0.28 m down)', len(g) > 0, len(g))
+arch = json.load(open(os.path.join(BP.DATA, 'examples', 'test_arch_3x12.json'), encoding='utf-8')); da = BP.derive(arch)
+oa = K.assemble(arch, 'BR_hull_arch'); hts_gn.set_input(oa.modifiers['HTS_Bridge'], 'DrawWear', 0.0); oa.update_tag()
+g = BH.drive_gaps(hts_gn.instances_of(oa), cols, da['length_m'], 0.0, (0.0,))
+check('drive check catches an arch without its walk surface (DrawWear 0)', len(g) > 10, len(g))
+ramp = pcs['SM_HTS_Br_BaileyRamp']
+flat = [tuple(c[:6]) for c in ramp['cols']]
+check('piece check catches a flat box hull over the 0.45 m ramp', BH.piece_top_gaps(ramp['me'], flat) and not BH.piece_top_gaps(ramp['me'], ramp['cols']))
+check('drive check: a wheel under a NaN gradient finds nothing, not a crash', isinstance(BH.drive_gaps(hts_gn.instances_of(ob), cols, d['length_m'], float('nan'), (0.0,)), list))
 
 print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
 sys.exit(0 if all(R) else 1)

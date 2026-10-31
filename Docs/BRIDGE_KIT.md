@@ -242,7 +242,7 @@ The full piece table is in section 9.
 - UE mapping (FBX import): Y is flipped. Roll = X, Pitch = -Y, Yaw = -Z.
 - The C++ test should match the multiset within 1 cm.
 
-## 6. Tests (all green, 31 Oct 00:48)
+## 6. Tests (all green, 31 Oct 09:00; collision tests in section 13)
 
 **`check_bridge_params.py`, 64 tests:**
 - **Validator refusals:** zero / negative / NaN / 500 m / no / 10,000 spans, inf and negative height, height below clearance, deck narrower than the carriageway, skew 80°, gradient 40 %, unknown type / railing / pier, a string or bool where a number belongs, weathering 7, wrong schema; arch rise above half the span, a negative rise, an arch taller than its deck, an arch length that leaves no abutment; a 1.5 km jhula, a jhula with zero sag.
@@ -251,7 +251,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 678 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
+**`check_bridge_kit.py`, 709 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -267,7 +267,7 @@ The full piece table is in section 9.
   - jhula cable sag = span x ratio (3 cm) and the suspender count.
 - **Golden lists:** unchanged (1 cm).
 
-**`break_bridge_kit.py`, 36 tests:**
+**`break_bridge_kit.py`, 41 tests:**
 - **Refused or caught:**
   - missing textures (nothing written);
   - 12 hostile parameter files through the driver (all `ValueError`);
@@ -410,6 +410,50 @@ Laptop RTX PRO 4000, editor viewport, vsync 16.7 ms, single frame. These are fir
 **31 Oct also:**
 - **Truss / Bailey paint** measured against the Tandi photo: sRGB (0.165, 0.222, 0.198), the sunlit-member to sunlit-concrete ratio. The old tint was ~1.8x too bright.
 - **Jhula wire-mesh netting:** 3 mm wires at 50 mm on both sides (photos B01, B08). R11 is closed as geometry; a masked material would be cheaper.
+
+## 13. Collision: a truck stands on every bridge (31 Oct, head P1)
+
+**Report:** the deck trace in road's level check hit the ground 1.7-4.8 m under 58 of 74 bridges.
+
+**Findings, measured in the private copy HtsDevInfra and in main:**
+
+1. **The kit meshes in main have collision.**
+   - A read-only probe of `/Game/HimalayanTruckSim/Bridges/Kit` found 126 of 144 meshes carrying their UCX hulls as convex elements (1-3 each, the count of the FBX), profile `BlockAll`, query and physics.
+   - The 18 without hulls are cables, hangers, bearings, rail posts, Bailey stringers and transoms, and the truss floor beams, portals and top bracing: nothing a wheel stands on.
+2. **The trace misses because the physics is not ready yet.**
+   - The engine cooks a kit mesh's collision asynchronously on first use.
+   - A trace right after spawning missed every kit piece (simple and complex) while an engine cube was hit. The same traces 5 s later, with the editor ticking, hit every piece at its walk surface: deck slab -0.056 m, causeway slab 0, masonry block 0, Bailey chess 0, jhula walkway 0.
+   - A commandlet never ticks. Road's check builds the physics of the road actors itself (`CreatePhysicsMeshes` + `RecreatePhysicsState`) but not of the bridge ISMs. That part is the check, not the kit (sent to road-real-scale).
+   - Probes: `claude_temp/bridges/scripts/trace_probe.py`, `probe_collision.py`.
+3. **Real kit gaps:**
+   - **Masonry arch:** nothing walkable between the spandrels. The design had the road mesh crossing (`DrawWear` 0), so a wheel met the voussoirs 2-3.7 m down. `GN_HTS_Bridge_Arch` now places the 56 mm asphalt tiles (`SM_HTS_Br_DeckWear_2x2`, its hull at the road) over the whole length by default. The three arch golden lists changed (Kosi: 1,226 to 1,306 instances, +80 tiles), and road's C++ arch assembler needs the same row:
+     - count `fit(L, 2) x ny`;
+     - at x = `(i mod fit(L, 2)) x L / fit(L, 2)`, y = `-W/2 + (floor(i / fit(L, 2)) + 0.5) x 2 sy`, z = 0;
+     - scale `(L / fit(L, 2) / 2, sy, 1)`.
+   - **Bailey ramp:** a flat box hull over a 0.45 m fall left the low end 0.32 m under the hull top. It is now a wedge hull: `hts_infra.Part.col(..., z1_at_x0)`, exported as an 8-vertex UCX.
+4. **Complex traces vs simple.**
+   - The truck's wheel, ground and contact queries are simple (`bTraceComplex` false, `HtsTruckPawn.cpp`).
+   - Complex traces meet the render mesh: on the Bailey chess they fall between planks at 4 of 90 samples.
+   - The gate should trace simple, as the truck does.
+
+**Tests (red first, then green):**
+- `check_bridge_kit.py`, 709 tests:
+  - every walkable piece's hull top is within 0.3 m of the render top at 5 points;
+  - along every example bridge a wheel meets a kit hull within 0.3 m of the road profile every 1 m on 3 lines (jhula: on the walkway camber).
+- `break_bridge_kit.py`, 41 tests: deck slabs without hulls, an arch with `DrawWear` 0 and a flat ramp hull are caught; a NaN gradient does not crash.
+- In engine, `Tools/blender/bridges/ue_deck_trace.py` (GUI, private copy): every golden bridge placed, 8 s of ticks, then the same 3-line trace. Simple traces: **0 gaps on all 9 bridges** (1,002 samples); complex traces: 4 gaps, all on the Bailey chess.
+
+**Physics cost:** 25,851 hulls (static convex boxes) over the 74 placed bridges and 26,602 instances, before the arch tiles:
+
+| type | bridges | hulls (min / median / max) | sum |
+|---|---|---|---|
+| RCC girder | 54 | 83 / 190 / 1,302 | 15,399 |
+| steel truss | 11 | 332 / 750 / 1,177 | 8,524 |
+| RCC slab | 6 | 44 / 62 / 184 | 522 |
+| box culvert | 2 | 81 / 99 / 99 | 180 |
+| masonry arch (Kosi) | 1 | 1,226 (1,306 with the walk surface) | 1,226 |
+
+Per bridge: `claude_temp/bridges/ue/hulls_per_bridge.tsv`. The largest share is the wing-wall columns, which sit below the road: a candidate to drop if the physics budget needs it.
 
 ## 9. Source table (generated from `bridge_params.DIMS`)
 

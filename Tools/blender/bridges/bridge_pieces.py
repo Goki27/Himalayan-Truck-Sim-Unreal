@@ -459,7 +459,7 @@ def bailey_ramp(fin, tint):
     for k in range(13):
         x = -(k + 0.5) * BP_L / 13; z = -0.45 * (k + 0.5) / 13
         p.obox((x, 0, z - 0.025), (0.11, L / 2, 0.025), (math.cos(a), 0, -math.sin(a)), (0, 1, 0), (math.sin(a), 0, math.cos(a)), 'conc', tim)
-    p.col(-BP_L, 0, -L / 2, L / 2, -0.5, 0.0); return p
+    p.col(-BP_L, 0, -L / 2, L / 2, -0.5, 0.0, -0.45); return p          # wedge: the hull follows the 0.45 m fall of the ramp
 
 
 # ================================================================================================ jhula pul (Helvetas / Nepal SSTB; photos B01 Hawalbagh Kosi, B02 Saryu Bageshwar)
