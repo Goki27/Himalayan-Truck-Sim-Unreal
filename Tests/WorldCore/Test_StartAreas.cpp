@@ -179,8 +179,7 @@ HTS_TEST(StartAreas_LieOnTheRealRoads)
 		const StretchLimits Limits = StretchLimits::ForSpot(A.Spot);
 		const StretchResult S = EvaluateStretch(Net, R.Road, R.S, Limits);
 		HTS_CHECK_MSG(S.bOk, Who + "the stretch of road is not fit: " + S.Why);
-		const HtsWorld::Region& Reg = L.World.Regions[static_cast<size_t>(L.World.FindRegion(A.Region))];
-		HTS_CHECK_MSG(DistanceKm(A.Pos, Reg.Frame.ToLatLon(A.X, A.Y)) <= 4.0, Who + "the spot is more than 4 km from the town");
+		HTS_CHECK_MSG(DistanceKm(A.Pos, L.World.FrameOf(A).ToLatLon(A.X, A.Y)) <= 4.0, Who + "the spot is more than 4 km from the town");
 	}
 	// no two start areas on top of each other
 	for (size_t I = 0; I < L.World.Areas.size(); ++I)
