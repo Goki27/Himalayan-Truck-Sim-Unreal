@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace HtsEnv
 {
@@ -61,18 +62,29 @@ namespace HtsEnv
 	constexpr double PuddleTableStep = 0.01;        // the table runs over a share of 0 .. 0.3
 	// the noise threshold whose mask covers a share K x PuddleTableStep of a flat road, from the noise's own distribution (claude_temp/sky_p5/puddle_table.cpp,
 	// 1 million samples; EnvWetLook_PuddlesCoverTheirShareOfAFlatRoad checks it); the HLSL carries the same numbers
-	constexpr double PuddleThresholdTable[PuddleTableSteps + 1] = { 0.0186, 0.1800, 0.2111, 0.2326, 0.2495, 0.2637, 0.2759, 0.2869, 0.2969, 0.3061, 0.3148, 0.3230, 0.3307, 0.3381, 0.3452, 0.3520, 0.3585, 0.3648, 0.3709, 0.3768, 0.3826, 0.3883, 0.3938, 0.3992, 0.4045, 0.4097, 0.4149, 0.4200, 0.4249, 0.4299, 0.4348 };
+	constexpr double PuddleThresholdTable[PuddleTableSteps + 1] = { 0.0140, 0.1808, 0.2120, 0.2333, 0.2501, 0.2642, 0.2765, 0.2876, 0.2976, 0.3069, 0.3156, 0.3237, 0.3314, 0.3387, 0.3457, 0.3524, 0.3590, 0.3653, 0.3714, 0.3774, 0.3832, 0.3889, 0.3944, 0.3998, 0.4051, 0.4103, 0.4155, 0.4205, 0.4254, 0.4303, 0.4351 };
+
+	/** The puddle noise's lattice hash: an integer hash of the cell (Chris Wellons' "lowbias32" finaliser), 0 .. 1 in steps of 2^-24. uint32 arithmetic, so
+	 *  the shader (MF_HTS_WeatherSurface) gives the same bits at every coordinate of the map (31 Oct: the sin hash it replaces is float on the GPU and broke
+	 *  down at corridor coordinates). Octave 1: the 2.9 m cells, 2: the 0.53 m cells. */
+	inline double PuddleHash(int32_t Cx, int32_t Cy, uint32_t Octave)
+	{
+		uint32_t H = static_cast<uint32_t>(Cx) * 0x8da6b343u ^ static_cast<uint32_t>(Cy) * 0xd8163841u ^ Octave * 0xcb1ab31fu;
+		H ^= H >> 16; H *= 0x7feb352du; H ^= H >> 15; H *= 0x846ca68bu; H ^= H >> 16;
+		return (H >> 8) * (1.0 / 16777216.0);
+	}
 
 	namespace WetLookDetail
 	{
-		inline double Hash(double X, double Y, double Kx, double Ky) { const double V = std::sin(X * Kx + Y * Ky) * 43758.5453; return V - std::floor(V); }
-		inline double ValueNoise(double X, double Y, double Kx, double Ky)
+		inline double ValueNoise(double X, double Y, uint32_t Octave)
 		{
 			const double Ix = std::floor(X), Iy = std::floor(Y);
+			if (!(std::fabs(Ix) < 2e9 && std::fabs(Iy) < 2e9)) return 1.0;   // off any map (and no undefined cast): dry
 			double Fx = X - Ix, Fy = Y - Iy;
 			Fx = Fx * Fx * (3.0 - 2.0 * Fx);
 			Fy = Fy * Fy * (3.0 - 2.0 * Fy);
-			const double A = Hash(Ix, Iy, Kx, Ky), B = Hash(Ix + 1.0, Iy, Kx, Ky), C = Hash(Ix, Iy + 1.0, Kx, Ky), D = Hash(Ix + 1.0, Iy + 1.0, Kx, Ky);
+			const int32_t Cx = static_cast<int32_t>(Ix), Cy = static_cast<int32_t>(Iy);
+			const double A = PuddleHash(Cx, Cy, Octave), B = PuddleHash(Cx + 1, Cy, Octave), C = PuddleHash(Cx, Cy + 1, Octave), D = PuddleHash(Cx + 1, Cy + 1, Octave);
 			return (A + (B - A) * Fx) + ((C + (D - C) * Fx) - (A + (B - A) * Fx)) * Fy;
 		}
 	}
@@ -82,7 +94,7 @@ namespace HtsEnv
 	{
 		if (!std::isfinite(Xcm) || !std::isfinite(Ycm)) return 1.0;
 		const double Qx = Xcm * 0.01, Qy = Ycm * 0.01;
-		const double N1 = WetLookDetail::ValueNoise(Qx * 0.35, Qy * 0.35, 127.1, 311.7), N2 = WetLookDetail::ValueNoise(Qx * 1.9, Qy * 1.9, 269.5, 183.3);
+		const double N1 = WetLookDetail::ValueNoise(Qx * 0.35, Qy * 0.35, 1), N2 = WetLookDetail::ValueNoise(Qx * 1.9, Qy * 1.9, 2);
 		return std::min(1.0, std::max(0.0, 0.65 * N1 + 0.35 * N2));
 	}
 

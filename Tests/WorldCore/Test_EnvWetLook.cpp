@@ -1,6 +1,7 @@
 #include "HtsTest.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <string>
@@ -63,8 +64,11 @@ HTS_TEST(EnvWetLook_TheMaterialFunctionUsesTheSameNumbers)
 	HTS_CHECK(Has("float g = saturate(Ground.x);"));
 	HTS_CHECK(Has("rough = lerp(rough, min(rough, lerp(0.25, 0.6, g)), saturate(W));"));
 	// the puddle area (EnvWetLook_PuddlesCoverTheirShareOfAFlatRoad): the noise, the threshold table, the share and the edge of the core
-	for (const char* Line : { "float2 q = WP.xy * 0.01;", "float2 ip = floor(q * 0.35);", "float2 ip2 = floor(q * 1.9);", "float a0 = frac(sin(dot(ip, float2(127.1, 311.7))) * 43758.5453);",
-			 "float a1 = frac(sin(dot(ip2, float2(269.5, 183.3))) * 43758.5453);", "float n = 0.65 * n1 + 0.35 * n2;" })
+	for (const char* Line : { "float2 q = WP.xy * 0.01;", "float2 ip = floor(q * 0.35);", "float2 ip2 = floor(q * 1.9);",
+			 "uint2 hc = (uint2)(int2)((k < 4 ? ip : ip2) + float2(k & 1, (k >> 1) & 1));", "uint hh = hc.x * 0x8da6b343u ^ hc.y * 0xd8163841u ^ (uint)(k / 4 + 1) * 0xcb1ab31fu;",
+			 "hh ^= hh >> 16; hh *= 0x7feb352du; hh ^= hh >> 15; hh *= 0x846ca68bu; hh ^= hh >> 16;", "hv[k] = (hh >> 8) * (1.0 / 16777216.0);",
+			 "float n1 = lerp(lerp(hv[0], hv[1], fp.x), lerp(hv[2], hv[3], fp.x), fp.y);", "float n2 = lerp(lerp(hv[4], hv[5], fp2.x), lerp(hv[6], hv[7], fp2.x), fp2.y);",
+			 "float n = 0.65 * n1 + 0.35 * n2;" })
 		HTS_CHECK_MSG(Has(Line), std::string("the HLSL noise: ") + Line);
 	std::string Table = "float pt[" + std::to_string(PuddleTableSteps + 1) + "] = { ";
 	for (int K = 0; K <= PuddleTableSteps; ++K)
@@ -169,4 +173,41 @@ HTS_TEST(EnvWetLook_PuddleBreakAttempts)
 	}
 	HTS_CHECK_EQ(PuddleNoise(Nan, 0.0), 1.0);   // dry
 	HTS_CHECK(std::isfinite(PuddleThreshold(Nan)) && PuddleThreshold(-1.0) == PuddleThreshold(0.0) && PuddleThreshold(9.0) == PuddleThresholdTable[PuddleTableSteps]);
+}
+
+// 31 Oct (hold67): with the assets rebuilt the game covered 0.216 of the road at a puddle state of 0.88 where the table said 0.13: the shader's
+// frac(sin(x) * 43758.5453) hash, fed dot products near 10^6 at corridor coordinates, is computed in float on the GPU (an approximate sin) and does not
+// follow the double-precision mirror. The hash is now an integer one on the cell index (uint32 arithmetic, the same bits on the GPU and here):
+// exact, uniform and without a pattern at any coordinate the map has.
+HTS_TEST(EnvWetLook_ThePuddleHashIsExactAndUniformAtCorridorCoordinates)
+{
+	for (int32_t Base : { 0, -5000, 3756, 3500000 })   // the origin, south of it, the NH start (10,733 m x 0.35), a far corner
+	{
+		double Sum = 0.0, Below[3] = { 0, 0, 0 }, Sxy = 0.0, Sx = 0.0, Sy = 0.0, Sxx = 0.0, Syy = 0.0;
+		int N = 0;
+		for (int32_t I = 0; I < 300; ++I)
+			for (int32_t J = 0; J < 300; ++J)
+			{
+				const double H = PuddleHash(Base + I, Base - J, 1), R = PuddleHash(Base + I + 1, Base - J, 1);
+				HTS_CHECK(H >= 0.0 && H < 1.0);
+				Sum += H;
+				Below[0] += H < 0.1; Below[1] += H < 0.5; Below[2] += H < 0.9;
+				Sx += H; Sy += R; Sxy += H * R; Sxx += H * H; Syy += R * R;
+				++N;
+			}
+		const double Corr = (Sxy / N - Sx / N * Sy / N) / std::sqrt((Sxx / N - Sx * Sx / N / N) * (Syy / N - Sy * Sy / N / N));
+		HTS_CHECK_MSG(std::fabs(Sum / N - 0.5) < 0.005, "mean " + std::to_string(Sum / N) + " at " + std::to_string(Base));
+		HTS_CHECK(std::fabs(Below[0] / N - 0.1) < 0.005 && std::fabs(Below[1] / N - 0.5) < 0.005 && std::fabs(Below[2] / N - 0.9) < 0.005);
+		HTS_CHECK_MSG(std::fabs(Corr) < 0.01, "neighbour correlation " + std::to_string(Corr) + " at " + std::to_string(Base));
+	}
+	HTS_CHECK(PuddleHash(7, 9, 1) != PuddleHash(7, 9, 2));                                     // the octaves differ
+	HTS_CHECK_EQ(PuddleHash(-1, 0, 1), PuddleHash(-1, 0, 1));                                   // deterministic, negative cells too
+	HTS_CHECK_NEAR(PuddleHash(0, 0, 1), PuddleHash(0, 0, 1), 0.0);
+	// the noise at the NH start and 3,500 km out has the same spread as near the origin (no float breakdown in the mirror or the shader)
+	for (double X0 : { 0.0, 1073316.6, 3.5e8 })
+	{
+		double Lo = 1.0, Hi = 0.0, Sum = 0.0;
+		for (int I = 0; I < 4000; ++I) { const double V = PuddleNoise(X0 + I * 61.7, -X0 + I * 23.3); Lo = std::min(Lo, V); Hi = std::max(Hi, V); Sum += V; }
+		HTS_CHECK_MSG(Hi - Lo > 0.5 && std::fabs(Sum / 4000.0 - 0.5) < 0.05, "noise at " + std::to_string(X0) + ": " + std::to_string(Lo) + " .. " + std::to_string(Hi));
+	}
 }
