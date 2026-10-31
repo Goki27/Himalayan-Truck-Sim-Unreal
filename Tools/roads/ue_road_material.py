@@ -255,6 +255,7 @@ for slot, par in PARAMS.items():
     mi = load(DIR + '/' + name) if unreal.EditorAssetLibrary.does_asset_exist(DIR + '/' + name) else at.create_asset(name, DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     mel.set_material_instance_parent(mi, m)
     for k, val in par.items(): mel.set_material_instance_scalar_parameter_value(mi, k, float(val))
+    if slot not in ('TRK', 'SKIRT', 'JUNCTION_TRK'): mel.set_material_instance_vector_parameter_value(mi, 'AsphaltTint', unreal.LinearColor(0.8, 0.8, 0.8, 1.0))      # 31 Oct: the tarred classes read 0.12-0.13 in daylight (the desk + sky): 0.8 brings asphalt_02 to about 0.10, an aged bituminous surface (design value)
     st = SETS[slot]
     mel.set_material_instance_scalar_parameter_value(mi, 'TileM', SIZE_M[st['Asphalt']])
     mel.set_material_instance_scalar_parameter_value(mi, 'WornTileM', SIZE_M[st['Worn']])
