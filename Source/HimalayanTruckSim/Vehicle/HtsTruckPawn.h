@@ -404,6 +404,7 @@ private:
 	TArray<FTestObstacle> PendingObstacles;
 	TArray<FVector2D> SpawnedObstaclesM;
 	float ObstacleCheckT = 0.f, ImpactLogT = 0.f, WheelRayLogT = 0.f;
+	float WheelLogT = 0.f, WheelLogEveryS = 0.f;               // "wheel_log_s": a WHEELS line this often (s): every wheel's ground (contact height, what it stands on); 0 = off (the bridge drive proof, 31 Oct)
 	float StartSpeedMs = 0.f;                                  // "start_speed": the truck is thrown onto the road at this speed (m/s) when the ground is ready
 	void UpdateTestObstacles(float Dt);
 #endif

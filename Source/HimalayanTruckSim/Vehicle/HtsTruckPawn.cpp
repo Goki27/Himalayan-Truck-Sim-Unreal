@@ -260,6 +260,7 @@ void AHtsTruckPawn::BeginPlay()
 				double Num = 0.0;
 				if (Root->TryGetNumberField(TEXT("route_speed"), Num)) RouteSpeedMs = static_cast<float>(Num);
 				if (Root->TryGetNumberField(TEXT("route_max_s"), Num)) RouteMaxSeconds = static_cast<float>(Num);
+				if (Root->TryGetNumberField(TEXT("wheel_log_s"), Num) && FMath::IsFinite(Num) && Num > 0.0) WheelLogEveryS = static_cast<float>(FMath::Max(Num, 0.02));   // at most 50 lines a second
 				Root->TryGetStringField(TEXT("log"), LogFile);
 				RouteS.SetNum(Route.Num());
 				for (int32 i = 0; i < Route.Num(); ++i) RouteS[i] = i ? RouteS[i - 1] + static_cast<float>(FVector2D::Distance(Route[i], Route[i - 1])) : 0.f;
@@ -1777,6 +1778,28 @@ void AHtsTruckPawn::UpdateTestObstacles(float Dt)
 			const FString Line = FString::Printf(TEXT("WHEELRAY wheel %d no contact: %s, hit distance %.2f m (rest %.2f m), grounded %d/%d, pitch %.1f roll %.1f"), i, *Who, bHit ? Hit.Distance * 0.01 : -1.0, 0.3 + Trv * 0.5 + R, LastOutput.GroundedWheels, LastOutput.Wheels.Num(), GetActorRotation().Pitch, GetActorRotation().Roll);
 			FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 		}
+	}
+	// the wheel log ("wheel_log_s"): every wheel's own ray (the WHEELRAY one) gives the height it stands on and the component under it, so a drive over a bridge shows
+	// whether the wheels met the deck pieces at the road height (bridge kit, 31 Oct): WHEELS t <s> route <m> speed <km/h> | <wheel>:<contact 0/1> z <m> <actor> / <component> ...
+	WheelLogT += Dt;
+	if (WheelLogEveryS > 0.f && WheelLogT >= WheelLogEveryS && World && !LogFile.IsEmpty() && Sim.IsValid() && LastOutput.Wheels.Num() > 0 && Spec)
+	{
+		WheelLogT = 0.f;
+		FString Line = FString::Printf(TEXT("WHEELS t %.2f route %.1f speed %.1f |"), ScriptTime, RouteProgressCm * 0.01f, LastOutput.SpeedMs * 3.6f);
+		const FVector Up = GetActorUpVector();
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsWheelLog), false);
+		Q.AddIgnoredActor(this);
+		for (int32 i = 0; i < LastOutput.Wheels.Num(); ++i)
+		{
+			const float Trv = Sim->TravelOf(i), R = Sim->WheelRadius(i);
+			const FVector Top = GetActorTransform().TransformPosition(Sim->HubRestLocal(i) * 100.0 + FVector(0.0, 0.0, 0.5 * Trv * 100.0));
+			const FVector A = Top + Up * 30.0, B = Top + Up * 30.0 - Up * (30.0 + Trv * 100.0 + R * 100.0 + 50.0);
+			FHitResult Hit;
+			const bool bHit = World->LineTraceSingleByChannel(Hit, A, B, ECC_Visibility, Q);
+			if (bHit) Line += FString::Printf(TEXT(" %d:%d z %.3f %s / %s"), i, LastOutput.Wheels[i].bContact ? 1 : 0, Hit.ImpactPoint.Z * 0.01, Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("-"), Hit.GetComponent() ? *Hit.GetComponent()->GetName() : TEXT("-"));
+			else Line += FString::Printf(TEXT(" %d:%d z none"), i, LastOutput.Wheels[i].bContact ? 1 : 0);
+		}
+		FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *LogFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 	}
 	// the impact log: close to a block, every 0.1 s
 	ImpactLogT += Dt;
