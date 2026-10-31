@@ -4,7 +4,7 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 14:50
+Last update: Sat 31 Oct 15:00
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
@@ -26,6 +26,7 @@ Last update: Sat 31 Oct 14:50
 | 16 | Ground: forest, villages, fields | road + env-gap | P1 | 5 % | Sun 15 Nov | ground colour only so far |
 | 17 | Trailer | head | P1 | 0 % | Fri 20 Nov | after 16 |
 | 18 | Bridge generator node cleanup (readable graphs) | bridge-builder | P2 | 90 % | Sat 31 Oct 21:00 | staged + green, commits after the drive |
+| 22 | Bridge stone finish: irregular courses + stains instead of a tile grid (image 12) | bridge-builder + env-gap | P1 | 0 % | Sun 1 Nov 14:00 | starts after the packaged drive |
 | 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P2 | 10 % | Mon 2 Nov | cause found 30 Oct |
 | 20 | Optimization picks (Nanite→LODs, AO half) | perf | P2 | 0 % | Mon 2 Nov | head decides (standing yes) |
 | 21 | People + animals (Mass AI) | traffic | P3 | 10 % | after the full map | research done |
