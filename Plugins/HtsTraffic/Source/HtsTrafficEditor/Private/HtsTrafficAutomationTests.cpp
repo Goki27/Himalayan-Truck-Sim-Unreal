@@ -2064,7 +2064,7 @@ bool FHtsTrafficDumpTest::RunTest(const FString& Parameters)
 	FString Error;
 	const FString Corridor = FPaths::ProjectDir() / TEXT("Data/Map/AlmoraRanikhet/graph_v2.json");
 	if (!TestTrue(TEXT("the corridor graph loads"), Sys->LoadGraph(Corridor, Error))) { AddError(Error); return false; }
-	Sys->SetObserverPos(FVector2D(10732.969, 4678.288 + 4.0)); // the route start of terrain.json in the game frame (grid y north -> game y south, OffY -4)
+	Sys->SetObserverPos(FVector2D(10732.969, 4678.288)); // the route start of terrain.json in the level's metres (grid y north -> level y south)
 	Sys->SetQuality(Hts::QualityLevel::High); // as the game's auto-start does
 	Sys->SetDensityScale(1.5f);
 	Sys->PrefillAwayFromObserver(60.0);
@@ -2096,7 +2096,7 @@ bool FHtsTrafficCorridorStartNoWreckTest::RunTest(const FString& Parameters)
 	const FString Corridor = FPaths::ProjectDir() / TEXT("Data/Map/AlmoraRanikhet/graph_v2.json");
 	if (!TestTrue(TEXT("the corridor graph loads"), Sys->LoadGraph(Corridor, Error))) { AddError(Error); return false; }
 	struct FSpot { const TCHAR* Name; double X, Y, Z, Yaw; };
-	const FSpot Spots[] = { { TEXT("corridor_start"), 10456.41, 4366.07, 1495.1, 122.4 }, { TEXT("deck_685432679"), 12842.69, 3684.17, 1591.5, -124.8 } };
+	const FSpot Spots[] = { { TEXT("corridor_start"), 10441.58, 4369.84, 1496.2, -176.8 }, { TEXT("deck_685432679"), 12842.69, 3684.17, 1591.3, -124.8 } };
 	for (const FSpot& S : Spots)
 	{
 		Sys->ClearVehicles();

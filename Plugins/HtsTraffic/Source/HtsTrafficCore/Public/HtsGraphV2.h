@@ -10,8 +10,8 @@
 // The reader:
 //   - cuts every way at the nodes it shares (with another way or with itself) into roads; a node with one road end is a free end, two ends a joint, three
 //     or more a junction (T, X, N by the number of arms);
-//   - brings the stations into the level's frame (road's HtsCorridorRoads::FFrame: game x = x - OffX, game y = -y - OffY, z unchanged; OffX / OffY from
-//     the corridor's terrain.json, FrameFromTerrainJson);
+//   - brings the stations into the level's metres (Unreal x east, y south): x = grid x, y = -grid y, z unchanged. Road's HtsCorridorRoads::FFrame "game" frame (x - OffX,
+//     -y - OffY) plus the offset its road cells are placed with (1 Nov 2026: the traffic used the game frame and drove 4 m beside the corridor's roads);
 //   - lane half width hw = min(hw, ml, mr) per station (the agreement with road: the mesh pulls its inner edge in at OSM corners), drivable edge = hw (the
 //     corridor builds no paved shoulder), what lies beyond from the edge kinds, a drop's height from gl / gr;
 //   - class, lanes and speed by the world builder's own rules (HtsRoadClasses.cpp table, HtsRoadGraph.cpp LaneCounts and speed table);
@@ -30,7 +30,7 @@
 
 namespace Hts
 {
-	/** grid -> game: game x = grid x - OffX, game y = -grid y - OffY (road's HtsCorridorRoads::FFrame). */
+	/** Road's HtsCorridorRoads::FFrame offset of the square (grid -> game: x - OffX, -y - OffY); the level's metres are game + offset, so the stations need none. */
 	struct GraphV2Frame
 	{
 		double OffX = 0.0, OffY = 0.0;

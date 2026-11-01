@@ -1,7 +1,7 @@
 // The 1:1 corridor's lane graph v2 (graph_v2.json of road's -Task=CorridorBuild, schema 2) read into the traffic's road graph (head order 31 Oct 2026:
 // traffic on the corridor map AlmoraRanikhet). The file has OSM ways with samples [s, x, y, z, hw, curv, ml, mr, gl, gr] in grid metres (x east, y north)
 // and the OSM nodes the ways share; the reader cuts the ways at those nodes, makes junctions, joints and connectors, and brings everything into the
-// game frame of the level (road's HtsCorridorRoads::FFrame: x - OffX, -y - OffY, z unchanged).
+// level's metres (x = grid x, y = -grid y; road's HtsCorridorRoads "game" frame plus its square offset, z unchanged).
 #include "HtsTest.h"
 
 #include "HtsContact.h"
@@ -191,9 +191,11 @@ HTS_TEST(GraphV2_TheFrameComesFromTheTerrainFile)
 	}
 }
 
-HTS_TEST(GraphV2_TheGridNorthIsTheGameSouth)
+HTS_TEST(GraphV2_TheGridNorthIsTheLevelsSouthInItsOwnMetres)
 {
-	// one way north from grid (10, 20): game y = -grid y - OffY; the heading of travel north is -90 degrees in the game frame (x east, y south)
+	// one way north from grid (10, 20): the level's metres (Unreal x east, y south) are (grid x, -grid y), whatever the square's frame offset (road's
+	// HtsCorridorRoads.h: level = game + (OffX, OffY), the road cells are placed with the offset). The traffic stopped at road's "game" frame (-grid y - OffY)
+	// and drew every corridor vehicle 4 m south of its road (the producer, 1 Nov: on the parapets, over the valley). The heading north is -90 degrees
 	V2Way W = Line(7, Vec2(10.0, 20.0), Vec2(10.0, 120.0));
 	RoadGraph G;
 	FaultList F;
@@ -203,9 +205,9 @@ HTS_TEST(GraphV2_TheGridNorthIsTheGameSouth)
 	GV_REQUIRE_MSG(LoadV2(MakeV2({ W }, {}), G, F, nullptr, Fr), F.ToText());
 	HTS_REQUIRE(G.Roads.size() == 1);
 	const GraphRoad& R = G.Roads[0];
-	HTS_CHECK(std::fabs(R.X[0] - 5.0) < 1e-6);
-	HTS_CHECK(std::fabs(R.Y[0] - -16.0) < 1e-6);
-	HTS_CHECK(std::fabs(R.Y.back() - -116.0) < 1e-6);
+	HTS_CHECK_MSG(std::fabs(R.X[0] - 10.0) < 1e-6, "x " + Show(R.X[0]));
+	HTS_CHECK_MSG(std::fabs(R.Y[0] - -20.0) < 1e-6, "y " + Show(R.Y[0]));
+	HTS_CHECK(std::fabs(R.Y.back() - -120.0) < 1e-6);
 	HTS_CHECK(std::fabs(R.Z[0] - 1500.0) < 1e-6);
 	HTS_CHECK_MSG(std::fabs(AngleDelta(R.Hdg[0], -0.5 * Pi)) < 1e-6, "hdg " + Show(R.Hdg[0]));
 	HTS_CHECK(std::fabs(R.Length() - 100.0) < 1e-6);
@@ -617,10 +619,10 @@ HTS_TEST(Corridor_TheRealGraphLoadsWhole)
 
 HTS_TEST(Corridor_ItSitsOnTheLevelFrame)
 {
-	// the route start of terrain.json ("start": x 10732.969, y -4678.288 grid, z 1604.831) is on a road of the graph in the game frame
+	// the route start of terrain.json ("start": x 10732.969, y -4678.288 grid, z 1604.831) is on a road of the graph in the level's metres
 	CorridorData& C = TheCorridor();
 	GV_REQUIRE_MSG(C.bOk, C.Why);
-	const Vec2 Start(10732.969 - C.Frame.OffX, 4678.288 - C.Frame.OffY);
+	const Vec2 Start(10732.969, 4678.288);
 	double Best = 1e18, BestZ = 0.0;
 	for (const GraphRoad& R : C.G.Roads)
 		for (int I = 0; I < R.N(); ++I)
@@ -805,7 +807,7 @@ HTS_TEST(Corridor_ATruckAndABusMeetAtEachRouteHairpin)
 		for (const bool bAgainst : { false, true })
 		{
 			const RouteHairpin& H = Hps[I];
-			const Vec2 P(H.X - C.Frame.OffX, -H.Y - C.Frame.OffY);
+			const Vec2 P(H.X, -H.Y);
 			const HairpinScene Sc = MeetAt(Net, Loc, P, H.Z, bAgainst, std::atof(HtsTest::Setting("scene_s", "420").c_str()));
 			Placed += Sc.bPlaced ? 1 : 0;
 			Resolved += Sc.bResolved ? 1 : 0;
@@ -850,7 +852,7 @@ HTS_TEST(Debug_CorridorHairpin)
 	RoadLocator Loc;
 	Loc.Build(Net);
 	const RouteHairpin& H = Hps[static_cast<size_t>(I)];
-	const Vec2 P(H.X - C.Frame.OffX, -H.Y - C.Frame.OffY);
+	const Vec2 P(H.X, -H.Y);
 	RoadLocation L;
 	if (Loc.Locate(P, H.Z, -1, L))
 	{
@@ -889,7 +891,7 @@ namespace
 		Sp.Profile.DensityScale = DensityScale;
 		Sp.VisibleSpawnLimit = 450.0; // the game's (D78)
 		P.Init(Net, Sp);
-		const std::vector<SpawnObserver> Obs{ SpawnObserver{ Vec2(10732.969 - C.Frame.OffX, 4678.288 - C.Frame.OffY), Vec2(0.0, 0.0) } };
+		const std::vector<SpawnObserver> Obs{ SpawnObserver{ Vec2(10732.969, 4678.288), Vec2(0.0, 0.0) } };
 		P.Prefill(W, Obs);
 		CorridorCost Out;
 		std::vector<double> Each;
@@ -980,7 +982,7 @@ HTS_TEST(Corridor_TheEntryRuleKeepsASecondHeavyOffTheHairpin0Road)
 	RoadLocator Loc;
 	Loc.Build(Net);
 	RoadLocation L;
-	GV_REQUIRE_MSG(Loc.Locate(Vec2(Hps[0].X - C.Frame.OffX, -Hps[0].Y - C.Frame.OffY), Hps[0].Z, -1, L), "hairpin 0 not on the network");
+	GV_REQUIRE_MSG(Loc.Locate(Vec2(Hps[0].X, -Hps[0].Y), Hps[0].Z, -1, L), "hairpin 0 not on the network");
 	const Road& R = Net.RoadOf(L.Road);
 	TrafficWorld W;
 	W.Init(Net, WorldParams());
@@ -1019,7 +1021,7 @@ HTS_TEST(Corridor_TheEntryRuleHoldsAgainstThePlayerOnTheHairpin0Road)
 	RoadLocator Loc;
 	Loc.Build(Net);
 	RoadLocation L;
-	GV_REQUIRE_MSG(Loc.Locate(Vec2(Hps[0].X - C.Frame.OffX, -Hps[0].Y - C.Frame.OffY), Hps[0].Z, -1, L), "hairpin 0 not on the network");
+	GV_REQUIRE_MSG(Loc.Locate(Vec2(Hps[0].X, -Hps[0].Y), Hps[0].Z, -1, L), "hairpin 0 not on the network");
 	const Road& R = Net.RoadOf(L.Road);
 	WorldParams Wp;
 	Wp.bAllVisible = true;
@@ -1137,7 +1139,7 @@ HTS_TEST(Debug_CorridorOffRoad)
 	Sp.Profile = ProfileFor(QualityLevel::High);
 	Sp.Profile.DensityScale = 1.5;
 	P.Init(Net, Sp);
-	const Vec2 At(std::atof(HtsTest::Setting("x").c_str()) - C.Frame.OffX, -std::atof(HtsTest::Setting("y", "0").c_str()) - C.Frame.OffY);
+	const Vec2 At(std::atof(HtsTest::Setting("x").c_str()), -std::atof(HtsTest::Setting("y", "0").c_str()));
 	const std::vector<SpawnObserver> Obs{ SpawnObserver{ At, Vec2(0.0, 0.0) } };
 	P.Prefill(W, Obs);
 	const double Seconds = std::atof(HtsTest::Setting("seconds", "120").c_str());
@@ -1176,7 +1178,7 @@ HTS_TEST(Debug_CorridorNear)
 	if (HtsTest::Setting("x").empty()) return;
 	CorridorData& C = TheCorridor();
 	GV_REQUIRE_MSG(C.bOk, C.Why);
-	const Vec2 At(std::atof(HtsTest::Setting("x").c_str()) - C.Frame.OffX, -std::atof(HtsTest::Setting("y", "0").c_str()) - C.Frame.OffY);
+	const Vec2 At(std::atof(HtsTest::Setting("x").c_str()), -std::atof(HtsTest::Setting("y", "0").c_str()));
 	const double Rr = std::atof(HtsTest::Setting("r", "120").c_str());
 	static const char* const Cls[] = { "NH", "SH", "MDR", "ODR", "VIL", "TRK" };
 	for (size_t Ri = 0; Ri < C.G.Roads.size(); ++Ri)
@@ -1397,7 +1399,7 @@ HTS_TEST(Corridor_TrafficAroundTheStandingTruckAtTheStartIsNeverLaunched)
 	struct Spot { const char* Name; double X, Y, Z, Yaw; };
 	// the developer spots the producer stood at on 1 Nov (dev_spots.json; z = the road there): the start, the RCC deck approach (the 14:33 Play log's
 	// five wrecks against the truck), the Kosi arch bridge, the hairpin above Kosi
-	const Spot Spots[] = { { "corridor_start", 10456.41, 4366.07, 1495.1, 122.4 }, { "deck_685432679", 12842.69, 3684.17, 1591.5, -124.8 },
+	const Spot Spots[] = { { "corridor_start", 10441.58, 4369.84, 0.0, -176.8 }, { "deck_685432679", 12842.69, 3684.17, 0.0, -124.8 },
 		{ "kosi_arch", 7475.17, 880.97, 0.0, 103.5 }, { "hairpin_kosi", 7415.96, 38.92, 0.0, 83.6 } };
 	const std::string Only = HtsTest::Setting("spot");
 	for (const Spot& S : Spots)

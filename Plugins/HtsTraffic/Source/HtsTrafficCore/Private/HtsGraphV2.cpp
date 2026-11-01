@@ -308,7 +308,7 @@ namespace Hts
 		}
 
 		/** Parses the ways; false (with faults) on any error. */
-		bool GvReadWays(const Document& D, const Value& Roads, const GraphV2Frame& Fr, std::vector<GvWay>& Ways, FaultList& F, int& Narrowed, int& Duplicates)
+		bool GvReadWays(const Document& D, const Value& Roads, std::vector<GvWay>& Ways, FaultList& F, int& Narrowed, int& Duplicates)
 		{
 			const size_t N = D.Size(Roads);
 			Ways.resize(N);
@@ -355,8 +355,8 @@ namespace Hts
 					}
 					if (!W.S.empty() && !(V[0] > W.S.back())) { F.Error("not_increasing", GvIdx((P + ".samples").c_str(), K), "s does not increase"); return false; }
 					W.S.push_back(V[0]);
-					W.X.push_back(V[1] - Fr.OffX);
-					W.Y.push_back(-V[2] - Fr.OffY);
+					W.X.push_back(V[1]);  // the level's metres (Unreal x east, y south) = (grid x, -grid y): road's game frame plus its offset (HtsCorridorRoads.h)
+					W.Y.push_back(-V[2]);
 					W.Z.push_back(V[3]);
 					W.Hw.push_back(Max(GvMinHw, Min(V[4], Min(V[6], V[7]))));
 					W.Gl.push_back(V.size() >= 10 ? V[8] : 0.0);
@@ -474,7 +474,7 @@ namespace Hts
 		return true;
 	}
 
-	bool LoadGraphV2(std::string_view Text, const GraphV2Frame& Frame, RoadGraph& Out, FaultList& Faults, GraphV2Stats* OutStats, const GraphV2Options& O)
+	bool LoadGraphV2(std::string_view Text, const GraphV2Frame& /*Frame: the stations need no offset (the level's metres), the caller logs it*/, RoadGraph& Out, FaultList& Faults, GraphV2Stats* OutStats, const GraphV2Options& O)
 	{
 		Out.Clear();
 		GraphV2Stats St;
@@ -494,7 +494,7 @@ namespace Hts
 		if (!D.IsItemArray(*RoadsV) || D.Size(*RoadsV) == 0) { Faults.Error("empty", "roads", "no road in the file"); return false; }
 
 		std::vector<GvWay> Ways;
-		if (!GvReadWays(D, *RoadsV, Frame, Ways, Faults, St.NarrowedStations, St.DuplicateStations)) return false;
+		if (!GvReadWays(D, *RoadsV, Ways, Faults, St.NarrowedStations, St.DuplicateStations)) return false;
 		St.Ways = static_cast<int>(Ways.size());
 		for (const GvWay& W : Ways) St.NarrowWays += W.WidthM < 5.4 ? 1 : 0;
 
