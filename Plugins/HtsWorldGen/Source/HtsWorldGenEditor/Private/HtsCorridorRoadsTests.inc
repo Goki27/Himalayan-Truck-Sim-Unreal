@@ -1092,6 +1092,30 @@ void CorridorBridges(FChecks& C, const FString& Work)
 		}
 		C.Check(Npad == 1 && Over <= 0.001, FString::Printf(TEXT("B9b the deck pad at node 8 ends on the deck 70's start line: no outline point past it by over 1 mm (%d pad(s) at the node, farthest %.4f m past the line; was 0.01 m: G14d's keep tolerance, which the overrun gate counts)"), Npad, Over));
 	}
+	// B10 (G14p, 1 Nov; look24's seams 357301280 4.7 cm and 1153620032 2.2 cm): at every node where a plain road meets a deck, the road's end height equals the deck's end height (no step)
+	// and the road's first segment from the node stays within 1.5 x its grade cap (a capped deck's raised end used to leave the whole step in the approach's first segment: a 47 % kink)
+	{
+		int32 DkJoints = 0, DkSteps = 0, DkKinks = 0; double DkWorstStep = 0.0, DkWorstGrade = 0.0;
+		for (const FRoad& D : Cor.Roads)
+		{
+			if (!D.bBridge || D.Centre.Num() < 2 || D.NodeIds.Num() < 2) continue;
+			for (int32 e = 0; e < 2; ++e)
+			{
+				const int64 DkNode = e == 0 ? D.NodeIds[0] : D.NodeIds.Last(); const double DkZ = e == 0 ? D.Centre[0].Z : D.Centre.Last().Z;
+				for (const FRoad& A : Cor.Roads)
+				{
+					if (&A == &D || A.bBridge || A.bTunnel || A.Centre.Num() < 3 || A.NodeIds.Num() < 2) continue;
+					const bool DkS = A.NodeIds[0] == DkNode, DkE = A.NodeIds.Last() == DkNode; if (!DkS && !DkE) continue;
+					++DkJoints;
+					const FVector3d& DkP0 = DkS ? A.Centre[0] : A.Centre.Last(); const FVector3d& DkP1 = DkS ? A.Centre[1] : A.Centre[A.Centre.Num() - 2];
+					const double DkStep = FMath::Abs(DkP0.Z - DkZ), DkG = FMath::Abs(DkP1.Z - DkP0.Z) / FMath::Max(FVector2d::Distance(FVector2d(DkP0.X, DkP0.Y), FVector2d(DkP1.X, DkP1.Y)), 1e-9), DkCap = A.GradeCap > 0.0 ? A.GradeCap : 0.07;
+					DkWorstStep = FMath::Max(DkWorstStep, DkStep); DkWorstGrade = FMath::Max(DkWorstGrade, DkG);
+					if (DkStep > 0.02) ++DkSteps; if (DkG > 1.5 * DkCap + 1e-6) ++DkKinks;
+				}
+			}
+		}
+		C.Check(DkJoints >= 2 && DkSteps == 0 && DkKinks == 0, FString::Printf(TEXT("B10 every road end at a deck node meets the deck's end height and leaves it within 1.5 x its grade cap (%d joints, %d steps over 2 cm (worst %.3f m), %d kinks (steepest first segment %.1f %%); %d decks capped, %d levelled)"), DkJoints, DkSteps, DkWorstStep, DkKinks, 100.0 * DkWorstGrade, Cor.DecksCapped, Cor.DecksLevelled));
+	}
 	// B7 (producer 31 Oct, the Kosi arch "joins the deck at an angle with a kink"): the approach meets the deck STRAIGHT: the last stretch of way 10 (20 deg off deck 20's axis at node 2) is
 	// bent onto the deck's axis in the plan (FRoad::EndTangentEnd, PlanOf's cubic blend), the end point and the deck untouched, within the OSM accuracy (6 m, Haklay 2010); the 110 deg joint
 	// (way 60 -> deck 70) is past the limit (60 deg) and keeps its junction surface

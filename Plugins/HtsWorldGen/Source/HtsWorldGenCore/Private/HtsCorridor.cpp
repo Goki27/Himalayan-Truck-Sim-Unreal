@@ -835,7 +835,7 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		if (!R.bBridge && !R.bTunnel && bEdgeCut && ApplyWayProfile(W, R)) {}      // R2d: the whole way's graded profile over this stretch
 		else if (!R.bBridge && !R.bTunnel) { SmoothHeights(R.Centre, Spec.SigmaZM); GradeProfile(R, Spec); }
 		else if (bLevelDeck) { DeckProfile(R.Centre, Spec.DeckMaxGrade); R.bLevelDeck = true; }      // G14c: the chord and its cap give the ends; the level pass below sets the height
-		else if (DeckProfile(R.Centre, R.bBridge ? Spec.DeckMaxGrade : 0.0)) ++Out.DecksCapped;
+		else if (DeckProfile(R.Centre, R.bBridge ? Spec.DeckMaxGrade : 0.0)) { ++Out.DecksCapped; R.bCappedDeck = true; }
 		// R2c: an end on the square's boundary (a synthetic node) is pinned to the way's DEM heights smoothed along the WHOLE way at that point (EdgeCutHeight: the same number on
 		// the neighbour tile, which cuts the same way at the same point from the same snapshot and DEM) and the road graded again from the pin (PinEndGrade): the two tiles meet
 		for (int32 e = 0; e < 2 && R.Centre.Num() >= 2 && R.NodeIds.Num() >= 2; ++e)
@@ -885,6 +885,27 @@ bool HtsCorridor::Build(const FHtsCorridorOsm& Osm, const FString& DemFolder, co
 		for (int32 k = 0; k < Ats.Num(); ++k) PinEndGrade(Out.Roads[Ats[k].Road].Centre, Ats[k].bAtStart, Dl.HeightM, Dl.Approaches[k].CapGrade);
 		++Out.DecksLevelled;
 		Out.DeckLevels.Add(MoveTemp(Dl));
+	}
+	// G14p (1 Nov, look24's seams 357301280 4.7 cm and 1153620032 2.2 cm): a CAPPED deck (its lower end raised to DeckMaxGrade) pins its approaches too, like a level deck: every approach
+	// that ends at a deck node is pinned to that end's height and graded again from the pin (PinEndGrade); JoinHeights alone moved the node and left the first segment with the whole step
+	for (int32 d = 0; d < Out.Roads.Num(); ++d)
+	{
+		const FRoad& D = Out.Roads[d];
+		if (!D.bCappedDeck || D.Centre.Num() < 2 || D.NodeIds.Num() < 2) continue;
+		for (int32 e = 0; e < 2; ++e)
+		{
+			const int64 Node = e == 0 ? D.NodeIds[0] : D.NodeIds.Last();
+			const double Hz = e == 0 ? D.Centre[0].Z : D.Centre.Last().Z;
+			for (int32 a = 0; a < Out.Roads.Num(); ++a)
+			{
+				FRoad& A = Out.Roads[a];
+				if (a == d || A.bBridge || A.bTunnel || A.Centre.Num() < 2 || A.NodeIds.Num() < 2) continue;
+				const bool bS = A.NodeIds[0] == Node, bE = A.NodeIds.Last() == Node;
+				if (!bS && !bE) continue;
+				const double Cap = A.GradeCap > 0.0 ? A.GradeCap : GradeMaxOf(A.Highway, Spec, 0.3, Out.MeanHeightM);
+				PinEndGrade(A.Centre, bS, Hz, Cap);
+			}
+		}
 	}
 	// ---- roads that share a node meet at one height there
 	JoinHeights(Out);

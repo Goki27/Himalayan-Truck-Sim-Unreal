@@ -104,6 +104,7 @@ namespace HtsCorridor
 		bool bOnRoute = false;
 		bool bBridge = false, bTunnel = false, bOneway = false;
 		bool bLevelDeck = false;          // G14c: a deck level by design (Spec.LevelDeckWays / bridge:structure=arch): LevelDeckHeight and the pinned approaches run after every profile
+		bool bCappedDeck = false;         // G14p: DeckProfile raised this deck's lower end to the cap; its approaches are pinned to the ends like a level deck's
 		int32 Lanes = 1;                  // graph lanes (both directions)
 		TArray<FEdgeRun> EdgeL, EdgeR;    // EdgeKinds of the processed centreline
 		HTSWORLDGENCORE_API double LengthM() const;   // 3D length of the processed centreline (exported: the tests read it)

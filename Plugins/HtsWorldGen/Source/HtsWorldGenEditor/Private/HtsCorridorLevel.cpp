@@ -1008,7 +1008,8 @@ bool HtsCorridorLevel::CheckLevel(const FPlan& P, const FString& RoadsDir, FStri
 				TArray<double> Fr; if (LenCm < 600.0) Fr.Add(0.5); else { Fr.Add(0.25); Fr.Add(0.5); Fr.Add(0.75); }
 				for (const double F : Fr)
 				{
-					FVector At = B.OriginCm + Dir * (LoCm + LenCm * F);
+					const HtsCorridorRoads::FFrame Fb = FrameOf(P);      // G14o (1 Nov): the probe in the level's world = the network-frame origin + the frame offset (as the kit stands since G14n and the seam probe always did); look24 found the landscape beside the deck on half the width
+					FVector At = B.OriginCm + FVector(Fb.OffX * 100.0, Fb.OffY * 100.0, 0.0) + Dir * (LoCm + LenCm * F);
 					At.Z = ProfileZ(B.Way, LoCm + LenCm * F, B.OriginCm.Z);
 					FHitResult Hit;
 					++DeckTraces;
