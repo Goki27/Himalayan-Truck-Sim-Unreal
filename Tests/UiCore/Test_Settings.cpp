@@ -145,7 +145,7 @@ HTS_TEST(Settings_AnEngineRunningTrueOfTheOldDefaultIsNotAChoice)
 	HTS_CHECK(!SettingsFromJson(R"({"version":1e300,"gameplay":{"engine_running":true}})").Value.Gameplay.bEngineRunning);
 	HTS_CHECK(!SettingsFromJson(R"({"version":-5,"gameplay":{"engine_running":true}})").Value.Gameplay.bEngineRunning);
 	Settings S;
-	HTS_CHECK(SettingsToJson(S).find("\"version\":2") != std::string::npos);
+	HTS_CHECK(SettingsToJson(S).find("\"version\":" + std::to_string(Settings::CurrentVersion)) != std::string::npos);
 }
 
 HTS_TEST(Settings_MirrorsAreOnAndTheMapTiltIsOffByDefaultAndSaved)
@@ -365,18 +365,27 @@ HTS_TEST(Settings_TheCabFieldOfViewAndLookIntoTurnsHaveDefaultsRoundTripAndClamp
 {
 	const Settings D;
 	HTS_CHECK_NEAR(D.Gameplay.CabFovDeg, 89.0, 1e-9);                                                      // the producer's default
-	HTS_CHECK(!D.Gameplay.bLookIntoTurns);                                                                  // off by default (Unity: lookIntoBend 0, the producer found the view turning with the steering; ETS2 has it off): the setting stays
+	HTS_CHECK(D.Gameplay.bLookIntoTurns);                                                                   // on by default since D-COCK1 (producer 1 Nov: hairpins hidden behind the A-pillar); the player can turn it off
 	HTS_CHECK_NEAR(SettingsFromJson("{}").Value.Gameplay.CabFovDeg, 89.0, 1e-9);
-	HTS_CHECK(!SettingsFromJson("{}").Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK(SettingsFromJson("{}").Value.Gameplay.bLookIntoTurns);
 	Settings S;
-	S.Gameplay.CabFovDeg = 72.0; S.Gameplay.bLookIntoTurns = true;
+	S.Gameplay.CabFovDeg = 72.0; S.Gameplay.bLookIntoTurns = false;
 	const SettingsLoad L = SettingsFromJson(SettingsToJson(S));
 	HTS_CHECK(L.Problems.empty());
 	HTS_CHECK_NEAR(L.Value.Gameplay.CabFovDeg, 72.0, 1e-9);
-	HTS_CHECK(L.Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK(!L.Value.Gameplay.bLookIntoTurns);                                                            // a player's "off" survives the round trip
 	HTS_CHECK(L.Value == S && !(S == D));
 	const std::string Json = SettingsToJson(S);
-	HTS_CHECK(Json.find("\"cab_fov\":72") != std::string::npos && Json.find("\"look_into_turns\":true") != std::string::npos);
+	HTS_CHECK(Json.find("\"cab_fov\":72") != std::string::npos && Json.find("\"look_into_turns\":false") != std::string::npos);
+	// a file of version 1 or 2 holds the OLD default (off), not a choice: it gets the new default; version 3 on is a choice and is kept; the rest of an old file is read as before
+	HTS_CHECK(Settings::CurrentVersion >= 3);
+	HTS_CHECK(SettingsFromJson(R"({"version":2,"gameplay":{"look_into_turns":false,"cab_fov":75}})").Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK_NEAR(SettingsFromJson(R"({"version":2,"gameplay":{"look_into_turns":false,"cab_fov":75}})").Value.Gameplay.CabFovDeg, 75.0, 1e-9);
+	HTS_CHECK(SettingsFromJson(R"({"version":1,"gameplay":{"look_into_turns":false}})").Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK(!SettingsFromJson(R"({"version":3,"gameplay":{"look_into_turns":false}})").Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK(SettingsFromJson(R"({"version":"3","gameplay":{"look_into_turns":false}})").Value.Gameplay.bLookIntoTurns);       // a text version is the first one
+	HTS_CHECK(SettingsFromJson(R"({"version":-3,"gameplay":{"look_into_turns":false}})").Value.Gameplay.bLookIntoTurns);
+	HTS_CHECK(SettingsToJson(D).find("\"version\":" + std::to_string(Settings::CurrentVersion)) != std::string::npos);
 	// break attempts: out of range, wrong types, not a number
 	const SettingsLoad Low = SettingsFromJson(R"({"gameplay":{"cab_fov":20}})");
 	HTS_CHECK_NEAR(Low.Value.Gameplay.CabFovDeg, 60.0, 1e-9);
@@ -384,8 +393,8 @@ HTS_TEST(Settings_TheCabFieldOfViewAndLookIntoTurnsHaveDefaultsRoundTripAndClamp
 	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":500}})").Value.Gameplay.CabFovDeg, 110.0, 1e-9);
 	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":"wide"}})").Value.Gameplay.CabFovDeg, 89.0, 1e-9);
 	HTS_CHECK_NEAR(SettingsFromJson(R"({"gameplay":{"cab_fov":-1e300}})").Value.Gameplay.CabFovDeg, 60.0, 1e-9);
-	const SettingsLoad Bad = SettingsFromJson(R"({"gameplay":{"look_into_turns":"yes"}})");
-	HTS_CHECK(!Bad.Value.Gameplay.bLookIntoTurns && HasProblemAbout(Bad, "look_into_turns"));                // a wrong type is repaired to the default
+	const SettingsLoad Bad = SettingsFromJson(R"({"version":3,"gameplay":{"look_into_turns":"yes"}})");
+	HTS_CHECK(Bad.Value.Gameplay.bLookIntoTurns && HasProblemAbout(Bad, "look_into_turns"));                 // a wrong type is repaired to the default
 }
 
 HTS_TEST(Presets_TheDefaultGraphicsAreTheEpicPreset)

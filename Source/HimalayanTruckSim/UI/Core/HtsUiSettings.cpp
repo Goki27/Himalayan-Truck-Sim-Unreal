@@ -318,7 +318,7 @@ namespace HtsUi
 				else P.push_back("gameplay.gearbox_mode: not auto, manual or pure, the default is used");
 			}
 			UiSetNum(J, "gameplay", "cab_fov", G.CabFovDeg, 60.0, 110.0, P);
-			UiSetBool(J, "gameplay", "look_into_turns", G.bLookIntoTurns, P);
+			if (FileVersion >= 3) UiSetBool(J, "gameplay", "look_into_turns", G.bLookIntoTurns, P);   // a version 1 or 2 file holds the old default (off), not a choice (D-COCK1)
 			UiSetBool(J, "gameplay", "mirrors", G.bMirrors, P);
 			UiSetBool(J, "gameplay", "map_tilt", G.bMapTilt, P);
 		}

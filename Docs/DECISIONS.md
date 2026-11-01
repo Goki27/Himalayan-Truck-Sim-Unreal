@@ -6,6 +6,30 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 ## 2026-10-30
 
+**D-COCK1 The cab view shows the road: a seated eye over the bonnet, the head looks into bends and tilts into them** (cockpit session, the producer 2026-11-01, the corridor in the cab: "the cockpit view of ETS or SnowRunner is better: it gives a much better idea of the overall road; here I don't get much idea of the road")
+- **Finding (Docs/Research/COCKPIT_VIEW.md):**
+  - The eye was framed for the steering wheel, not for the road. It went 0.93 m back along the column, then was lowered until the hub showed at 93 % of the picture with the head 8° down.
+  - The dash, wiper and wheel took 41 % of the picture, and the road a 22 % band. The near road on flat ground started 9.8 m ahead of the eye (frame of 30 Oct).
+  - The look into turns existed but was off by default and capped at 12°. It gave 6.9° in the Kosi hairpin (R 10.6 m), whose tangent point lies 36° inside: behind the A-pillar (the producer's shot a).
+- **Decision:**
+  - **Eye:** 0.45 m behind and 0.42 m above the hub, which is the model's own driver eye. The Tahr's eye is now (2.03, 0.55, 2.45), 16 cm further forward.
+  - **Pitch:** -5° (horizon at 42 %).
+  - **Look into turns:** ON by default. The head turns toward the tangent point, acos(1 - d·k), with d 2 m and k = tan(road wheel) / the truck's own wheelbase. The head takes 0.6 of the angle, at most 35°, smoothed over 0.4 s (21.5° in the Kosi hairpin). It is off when reversing, and the setting still turns it off. Settings files of version 1-2 get the new default (version 3).
+  - **Head tilt:** into the bend at 0.5° per m/s², at most 3°, against the cab's outward roll.
+  - **Kept:** the bonnet; FOV 89 (setting 60-110).
+  - **Diagnostics:** hts.CabSight / the "COCKPIT sight" log measure the sight line past the cab's opaque triangles (not in Shipping).
+- **How others do it:**
+  - ETS2/ATS: vertical FOV 50 by default (about 79 horizontal); head physics and horizon locking are player options; look presets by key.
+  - BeamNG: look into curves from the steering, now native.
+  - SnowRunner: players ask to lean out because the bonnet hides the track.
+  - Land & Lee 1994: drivers look at the tangent point.
+  - Zikovitz & Harris 1999: drivers tilt the head into the curve.
+- **Risk:** design values: the eye offsets (from the model, not from ergonomics), d 2 m, head share 0.6, cap 35°, tilt 0.5°/m/s². The after-change near-road numbers are estimates (about 7-8 m) until the in-game log is read. A big automatic head turn can make some players feel sick; the setting turns it off. The two dash flags are part of the body mesh: an asset task.
+- **Where:**
+  - Code: `Vehicle/Core/HtsVehCockpit.h` (`EyeFromWheel`, `LookAheadTargetYawDeg`, `HeadBob::LeanDeg`, `ClearDepressionDeg`, `NearRoadM`, `RoadShareOfHeight`); `HtsTruckPawn` glue; `UI/Core/HtsUiSettings` version 3.
+  - Tests: VehicleCore 759/759; UiCore 201/201.
+  - Frames: `claude_temp/cockpit_view/cab_frames.ps1 <tag>` (needs the editor lock and an editor build with this change).
+
 **D-TRF1 The corridor traffic drives in the level's own metres; a car brushing past the standing truck is no crash; a car on another level is no contact** (traffic session, on the producer's 1 Nov 2026 pictures: buses and cars on the parapet blocks, over the valley and on their sides down the slope while the truck stood at 0 km/h: "what is happening here our traffic system? fix this also properly")
 - **Root cause (1a7a08dad):** the corridor graph loader put the stations in road's HtsCorridorRoads "game" frame (x - OffX, -y - OffY; OffY = -4 m on AlmoraRanikhet). The subsystem used that as world metres, but road's cells are placed at game + offset, so the level's metres are (grid x, -grid y). Every corridor vehicle drove 4 m south of its road: beside it over the valley, on the parapet blocks, on the cut slopes, its wheels "over a wall" inside what it took for the lane. Proven in Play: the dev spots (snapped in the level's metres) stand on their lane; the same spots moved 4 m spawned the truck on the slopes. Test `GraphV2_TheGridNorthIsTheLevelsSouthInItsOwnMetres` (red before).
 - **The throw (2299f4db9):** the engine hands a car to physics when its contact prediction (`Hts::PredictHardContact`) sees a crash a few frames ahead. It took the line between the two centres as the contact normal, which lies along the road for a car beside a 10 m truck's front quarter. So a car brushing past the standing truck at 43 km/h counted as 43 km/h into it and was launched at road speed; the closing speed was unsigned, so a car moving away counted too. Now: the normal is the face axis the boxes overlap least along, and only a car coming closer can crash. The boxes carry their height (a car under a bridge deck or on the switchback below is apart). A prediction-made wreck writes a log line (the 1 Nov log had no reason for its five wrecks against the truck). Tests `Contact_TrafficPassingTheStandingTruckAtRoadSpeedIsNoCrash` (4 checks red before), `Contact_ACarOnAnotherLevelIsNeverStruck`.

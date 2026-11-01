@@ -231,6 +231,10 @@ public:
 	 *  the truck is held over the spot, without gravity, until it has (DevJumpWaitS at most, then it goes back where it was). False with the reason when it cannot jump now. */
 	bool DevJumpTo(double XM, double YM, float YawDeg, FString& OutWhy);
 	bool IsDevJumpPending() const { return bDevJumpPending; }
+	/** The log line "COCKPIT sight" (D-COCK1, console hts.CabSight [x y z]): how far below the horizontal the eye (cab space, metres) sees past the opaque cab at each yaw, the near road on flat ground and
+	 *  the road's share of the picture (HtsVeh::ClearDepressionDeg); glass sections are left out. */
+	void LogCabSight(const FString& Tag, const HtsVeh::Vec3& EyeM);
+	FVector GetCockpitEyeRestM() const;                                // the cab view's eye at rest (cab space, metres)
 #endif
 
 private:
@@ -293,7 +297,11 @@ private:
 	HtsVeh::WheelFollower WheelFollower;                        // the steering wheel as the driver sees it (rate limited, unwrapped)
 	float WheelVisualRad = 0.f;
 	HtsVeh::LookAhead LookAheadState;                           // the cab view looks into turns
-	bool bLookIntoTurns = false;                                 // the setting "Look into turns" (default off: Unity lookIntoBend 0, ETS2 off)
+	bool bLookIntoTurns = true;                                  // the setting "Look into turns" (D-COCK1: on by default, toward the bend's tangent point)
+	double LookWheelbaseM = HtsVeh::Cockpit::LookWheelbaseM;     // steered axle to the middle of the rear axles, from the spec: the path curvature of the look into turns
+#if !UE_BUILD_SHIPPING
+	std::vector<HtsVeh::CabTri> CabTris;                         // the opaque body triangles in cab space (metres), read once for LogCabSight
+#endif
 	HtsVeh::Lift HeadLiftNow;
 	HtsVeh::Vec3 HeadBobNow;
 	FString SteerNote;                                          // how the steering wheel axis was found, for the shot log lines

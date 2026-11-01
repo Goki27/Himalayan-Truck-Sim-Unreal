@@ -42,6 +42,8 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/PointLightComponent.h"
 #include "StaticMeshResources.h"
+#include "EngineUtils.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsExhaustSmoke.h"
@@ -333,6 +335,13 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	if (!Spec) Spec = UHtsVehicleSpec::MakeYak6x4(this);
 
 	const UHtsVehicleSpec& S = *Spec;
+	if (S.Axles.Num() >= 2)
+	{
+		double Rear = 0.0;
+		for (int32 i = 1; i < S.Axles.Num(); ++i) Rear += S.Axles[i].X;
+		const double Wb = S.Axles[0].X - Rear / (S.Axles.Num() - 1);
+		if (Wb > 1.0 && Wb < 15.0) LookWheelbaseM = Wb;
+	}
 	HullBody->SetRelativeLocation(S.BodyBoxCentre * 100.0);
 	HullBody->SetBoxExtent(S.BodyBoxSize * 50.0);
 	if (S.CabBoxSize.IsNearlyZero()) HullCab->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -430,18 +439,20 @@ void AHtsTruckPawn::BuildFromDef(FName VehicleId)
 	}
 		bSteerWheelOk = true;
 
-		// the driver's eye from the wheel (behind it along the column, a little higher, on the wheel's side: a right-hand-drive cab gets its eye on the right): used when it lies within 1.5 m of the authored eye
+		// the driver's eye from the wheel (a seated head behind and above the hub, on the wheel's side: a right-hand-drive cab gets its eye on the right): used when it lies within 1.5 m of the authored eye
 		const FTransform HullT = Hull->GetComponentTransform();
 		const FTransform WheelT = SteeringWheelMesh->GetComponentTransform();
 		const FVector WheelM = HullT.InverseTransformPosition(WheelT.TransformPosition(SteerPivot)) * 0.01;
 		const FVector AxisV = HullT.GetRotation().Inverse().RotateVector(WheelT.GetRotation().RotateVector(SteerAxis));
-		const HtsVeh::Vec3 Eye = HtsVeh::EyeForHub(HtsVeh::Vec3{ WheelM.X, WheelM.Y, WheelM.Z }, HtsVeh::Vec3{ AxisV.X, AxisV.Y, AxisV.Z });
+		const HtsVeh::Vec3 Eye = HtsVeh::EyeFromWheel(HtsVeh::Vec3{ WheelM.X, WheelM.Y, WheelM.Z }, HtsVeh::Vec3{ AxisV.X, AxisV.Y, AxisV.Z });
 		const bool bUse = HtsVeh::EyeIsPlausible(Eye, HtsVeh::Vec3{ LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z });
 		if (bUse) { const HtsVeh::Vec3 Side = HtsVeh::EyeOnSide(Eye, DriverSideNow); CockpitCam->SetRelativeLocation(FVector(Side.X, Side.Y, Side.Z) * 100.0); }
 #if !UE_BUILD_SHIPPING
 		UE_LOG(LogTemp, Log, TEXT("HtsTruck: COCKPIT eye authored (%.2f %.2f %.2f) wheel (%.2f %.2f %.2f) axis (%.2f %.2f %.2f) derived (%.2f %.2f %.2f) %s"), LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z,
 			WheelM.X, WheelM.Y, WheelM.Z, AxisV.X, AxisV.Y, AxisV.Z, Eye.X, Eye.Y, Eye.Z, bUse ? TEXT("USED") : TEXT("kept the authored eye"));
 		CockpitEyeNote = FString::Printf(TEXT("wheel (%.2f %.2f %.2f) m, authored eye (%.2f %.2f %.2f) m, derived eye (%.2f %.2f %.2f) m %s"), WheelM.X, WheelM.Y, WheelM.Z, LoadedDef->CameraEye.X, LoadedDef->CameraEye.Y, LoadedDef->CameraEye.Z, Eye.X, Eye.Y, Eye.Z, bUse ? TEXT("USED") : TEXT("not used"));
+		const FVector EyeNow = CockpitCam->GetRelativeLocation() * 0.01;
+		LogCabSight(TEXT("spawn"), HtsVeh::Vec3{ EyeNow.X, EyeNow.Y, EyeNow.Z });
 #endif
 	}
 	const int32 NumWheels = LoadedDef->Wheels.Num();
@@ -1126,6 +1137,71 @@ void AHtsTruckPawn::UpdateDevJump(float Dt)
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 }
+
+FVector AHtsTruckPawn::GetCockpitEyeRestM() const
+{
+	return (bEyeInit ? EyeRest : (CockpitCam ? CockpitCam->GetRelativeLocation() : FVector::ZeroVector)) * 0.01;
+}
+
+void AHtsTruckPawn::LogCabSight(const FString& Tag, const HtsVeh::Vec3& EyeM)
+{
+	if (CabTris.empty() && BodyMesh && BodyMesh->GetStaticMesh())
+		if (const FStaticMeshRenderData* RD = BodyMesh->GetStaticMesh()->GetRenderData())
+			if (RD->LODResources.Num() > 0)
+			{
+				// the opaque triangles of LOD 0 in cab (hull) space, metres; the glass sections (material or slot name with "Glass") are seen through. CPU data exists in the editor binary only
+				const FStaticMeshLODResources& Lod = RD->LODResources[0];
+				const FPositionVertexBuffer& PB = Lod.VertexBuffers.PositionVertexBuffer;
+				TArray<uint32> Idx;
+				Lod.IndexBuffer.GetCopy(Idx);
+				const FTransform ToHull = BodyMesh->GetComponentTransform().GetRelativeTransform(Hull->GetComponentTransform());
+				const TArray<FStaticMaterial>& Slots = BodyMesh->GetStaticMesh()->GetStaticMaterials();
+				if (PB.GetVertexData() != nullptr)
+					for (const FStaticMeshSection& Sec : Lod.Sections)
+					{
+						const UMaterialInterface* M = BodyMesh->GetMaterial(Sec.MaterialIndex);
+						const FString Slot = Slots.IsValidIndex(Sec.MaterialIndex) ? Slots[Sec.MaterialIndex].MaterialSlotName.ToString() : FString();
+						if (Slot.Contains(TEXT("Glass")) || (M && M->GetName().Contains(TEXT("Glass")))) continue;
+						for (uint32 T = 0; T < Sec.NumTriangles; ++T)
+						{
+							HtsVeh::Vec3 P[3];
+							bool bOk = true;
+							for (int32 K = 0; K < 3; ++K)
+							{
+								const uint32 I = Sec.FirstIndex + 3 * T + K;
+								if (!Idx.IsValidIndex(static_cast<int32>(I)) || Idx[I] >= PB.GetNumVertices()) { bOk = false; break; }
+								const FVector Q = ToHull.TransformPosition(FVector(PB.VertexPosition(Idx[I]))) * 0.01;
+								P[K] = HtsVeh::Vec3{ Q.X, Q.Y, Q.Z };
+							}
+							if (bOk) CabTris.push_back(HtsVeh::CabTri{ P[0], P[1], P[2] });
+						}
+					}
+			}
+	if (CabTris.empty()) { AppendTestLog(FString::Printf(TEXT("COCKPIT sight %s: no body triangles on the CPU (cooked build?)"), *Tag)); return; }
+	double Front = -1e9;
+	for (const HtsVeh::CabTri& T : CabTris) Front = FMath::Max(Front, FMath::Max(T.A.X, FMath::Max(T.B.X, T.C.X)));
+	const double Fov = CockpitCam ? static_cast<double>(CockpitCam->FieldOfView) : HtsVeh::Cockpit::FovDeg;
+	const double Ahead = HtsVeh::ClearDepressionDeg(CabTris, EyeM, 0.0);
+	const double Near = HtsVeh::NearRoadM(EyeM.Z, Ahead);
+	FString Fan;
+	for (int32 Yaw = -70; Yaw <= 70; Yaw += 5) Fan += FString::Printf(TEXT(" %d:%.1f"), Yaw, HtsVeh::ClearDepressionDeg(CabTris, EyeM, Yaw));
+	AppendTestLog(FString::Printf(TEXT("COCKPIT sight %s: eye (%.2f %.2f %.2f) m in the cab (height over the hull's ground), body front %.2f m, %d opaque triangles; ahead clear to %.1f deg down, near road %.1f m from the eye = %.1f m past the front; road share of the picture %.2f at pitch %.1f fov %.0f (16:9); clear deg down by yaw (right +, nan = blocked at the horizontal):%s"),
+		*Tag, EyeM.X, EyeM.Y, EyeM.Z, Front, static_cast<int32>(CabTris.size()), Ahead, Near, Near - (Front - EyeM.X), HtsVeh::RoadShareOfHeight(Ahead, HtsVeh::Cockpit::DefaultPitchDeg, Fov, 16.0 / 9.0), HtsVeh::Cockpit::DefaultPitchDeg, Fov, *Fan));
+}
+
+namespace
+{
+	FAutoConsoleCommandWithWorldAndArgs GHtsCabSight(TEXT("hts.CabSight"), TEXT("hts.CabSight [x y z]: log the cab view's sight line past the bonnet / dash / pillars (COCKPIT sight) for the eye in use, or for the eye at x y z metres in the cab"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			if (!World) return;
+			for (TActorIterator<AHtsTruckPawn> It(World); It; ++It)
+			{
+				const FVector Now = It->GetCockpitEyeRestM();
+				const HtsVeh::Vec3 E = Args.Num() >= 3 ? HtsVeh::Vec3{ FCString::Atod(*Args[0]), FCString::Atod(*Args[1]), FCString::Atod(*Args[2]) } : HtsVeh::Vec3{ Now.X, Now.Y, Now.Z };
+				It->LogCabSight(Args.Num() >= 3 ? TEXT("console") : TEXT("in use"), E);
+			}
+		}));
+}
 #endif
 
 void AHtsTruckPawn::ApplyLockAid(float Dt)
@@ -1245,8 +1321,8 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	LookBackBlend = FMath::FInterpConstantTo(LookBackBlend, bBack ? 1.f : 0.f, Dt, 4.f);
 	const float Yaw = FRotator::NormalizeAxis(ShownYaw + 180.f * LookBackBlend);
 	const double RoadWheelDeg = LastOutput.Wheels.Num() > 0 ? FMath::RadiansToDegrees(static_cast<double>(LastOutput.Wheels[0].SteerRad)) : 0.0;
-	const HtsVeh::LookOffset Ahead = LookAheadState.Update(RoadWheelDeg, static_cast<double>(LastOutput.GradePct), Dt, bLookIntoTurns && ViewIndex == 1);       // ETS-style: the head yaws toward the curve (a quarter of the road wheel angle, 12 degrees at most), a little down on a descent
-	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(ShownPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg + Ahead.PitchDeg) + SwayPitch, Yaw + static_cast<float>(Ahead.YawDeg), SwayRoll));          // the head rides with the cab
+	const HtsVeh::LookOffset Ahead = LookAheadState.Update(RoadWheelDeg, static_cast<double>(LastOutput.GradePct), Dt, bLookIntoTurns && ViewIndex == 1 && LastOutput.SpeedMs > -0.3f, LookWheelbaseM);       // D-COCK1: the head yaws toward the bend's tangent point (not when reversing), a little down on a descent
+	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(ShownPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg + Ahead.PitchDeg) + SwayPitch, Yaw + static_cast<float>(Ahead.YawDeg), SwayRoll + static_cast<float>(HeadBobState.LeanDeg())));          // the head rides with the cab and tilts into the bend
 	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + ShownPitch, Yaw + ChaseYawOffsetDeg, 0.f));      // 31 Oct: + the tour shot's yaw offset (0 in play)
 }
 

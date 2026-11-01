@@ -16,10 +16,18 @@ namespace HtsVeh
 	{
 		constexpr double FovDeg = 89.0;               // 88-90 horizontal (QA of the steer film: 70 made everything look zoomed and the road hard to see); the setting "cab field of view" 60-110 overrides it
 		constexpr double LookReturnDelayS = 1.5;      // free look swings back to straight ahead after this many seconds without input
-		constexpr double BackFromWheelM = 0.93;       // the eye is this far back along the steering column from the wheel centre: ETS2 sits 30-40 cm behind the rim, the wheel in the lower 25-30 % of the picture (QA: 0.63 put the rim in the lower half)
-		constexpr double UpFromWheelM = 0.30;         // ... and this much higher (producer: "the cockpit looks too low": with the default pitch below, the wheel rim sits in the lower third)
-		constexpr double HubY = 0.93;                 // the hub of the wheel shows this far down the picture (0 top, 1 bottom): the wheel fills the lower quarter with the hub still in view
-		constexpr double DefaultPitchDeg = -8.0;      // the head looks a little down (ETS): the horizon moves up to about the upper third of the picture
+		// D-COCK1 (producer 1 Nov, the corridor in the cab: "here I don't get much idea of the road"; Docs/Research/COCKPIT_VIEW.md): the eye is a seated head, not a framing of the hub. The old rule went
+		// 0.93 m back along the column and then LOWERED the eye until the hub showed at 93 % of the height with the head 8 degrees down: the dash, wiper and wheel took the lower 41 % of the picture
+		constexpr double EyeBehindHubM = 0.45;        // the eye this far behind the wheel's hub (horizontal, along the column) ...
+		constexpr double EyeAboveHubM = 0.42;         // ... and this much above it: the truck model's own driver eye (Kraz250 Loc_CamEye: 0.43 m behind, 0.42 m above its hub); real seat ergonomics not sourced: design value
+		constexpr double DefaultPitchDeg = -5.0;      // the head looks a little down: the horizon at 42 % of the height (ETS-like), the near road above the dash
+		// look into turns: the head turns toward the tangent point of the bend (Land & Lee 1994, Nature 369: drivers look at the inner edge where the road turns away), from the steering's path curvature
+		constexpr double TangentEdgeM = 2.0;          // the eye's distance to the inner edge of the lane (3.5 m lane, the eye 0.55 m off the truck's centre: 1.2-2.3 m by the side of the bend): design value
+		constexpr double HeadShareOfGaze = 0.6;       // the head turns this part of the way, the player's eyes on the screen do the rest: design value
+		constexpr double MaxLookYawDeg = 35.0;
+		constexpr double LookWheelbaseM = 5.6;        // the Tahr: steered axle to the middle of the tandem (HtsVehAutopilot.h); the pawn passes the truck's own
+		// head tilt into the bend: Zikovitz & Harris 1999 (Ergonomics 42): drivers tilt the head INTO the curve, passengers sway out; the size is a design value
+		constexpr double LeanDegPerMs2 = 0.5, MaxLeanDeg = 3.0;
 		constexpr double MaxEyeShiftM = 1.5;          // a derived eye further than this from the authored one is a wrong mesh: the authored eye stays
 		constexpr double LookDownStartDeg = 4.0;      // looking down less than this moves nothing
 		constexpr double LookDownFullDeg = 30.0;      // at this angle down the lift is complete
@@ -31,14 +39,14 @@ namespace HtsVeh
 		constexpr double BobHz = 2.5, BobDamping = 0.55;
 	}
 
-	/** The driver's eye from the steering wheel: AxisFwd is the column's direction toward the windscreen. Unusable axes (zero, not a number, near vertical) mean straight ahead. The eye follows the wheel's side,
-	 *  so a right-hand-drive cab gets its eye on the right without any setting. */
+	/** The driver's eye from the steering wheel's hub: EyeBehindHubM back along the column's horizontal direction (AxisFwd points toward the windscreen) and EyeAboveHubM up. Unusable axes (zero, not a number,
+	 *  near vertical) mean straight ahead. The eye follows the wheel's side, so a right-hand-drive cab gets its eye on the right without any setting. */
 	inline Vec3 EyeFromWheel(const Vec3& WheelM, const Vec3& AxisFwd)
 	{
-		double L = std::sqrt(AxisFwd.X * AxisFwd.X + AxisFwd.Y * AxisFwd.Y + AxisFwd.Z * AxisFwd.Z);
-		Vec3 A{ 1.0, 0.0, 0.0 };
-		if (std::isfinite(L) && L > 1e-6 && std::fabs(AxisFwd.Z / L) < 0.9) A = Vec3{ AxisFwd.X / L, AxisFwd.Y / L, AxisFwd.Z / L };
-		return Vec3{ WheelM.X - A.X * Cockpit::BackFromWheelM, WheelM.Y - A.Y * Cockpit::BackFromWheelM, WheelM.Z - A.Z * Cockpit::BackFromWheelM + Cockpit::UpFromWheelM };
+		const double L = std::sqrt(AxisFwd.X * AxisFwd.X + AxisFwd.Y * AxisFwd.Y + AxisFwd.Z * AxisFwd.Z);
+		double Hx = 1.0, Hy = 0.0;
+		if (std::isfinite(L) && L > 1e-6 && std::fabs(AxisFwd.Z / L) < 0.9) { const double H = std::hypot(AxisFwd.X, AxisFwd.Y); Hx = AxisFwd.X / H; Hy = AxisFwd.Y / H; }
+		return Vec3{ WheelM.X - Hx * Cockpit::EyeBehindHubM, WheelM.Y - Hy * Cockpit::EyeBehindHubM, WheelM.Z + Cockpit::EyeAboveHubM };
 	}
 
 	/** Where a point of the cab shows on the screen, as a fraction of the picture height from the top (0 top, 1 bottom): ForwardM ahead of the eye and UpM above it, the camera pitched PitchDeg (negative = down),
@@ -53,22 +61,77 @@ namespace HtsVeh
 		return 0.5 - 0.5 * std::tan(Rel) / TanV;
 	}
 
-	/** The eye placed by the wheel: 0.63 m back along the column like EyeFromWheel, and as high as it must be for the HUB of the wheel to show at HubY of the picture height (16:9, the default pitch, the cab's
-	 *  field of view), whatever the tilt of the column: the hub and the upper half of the rim are in view, the horizon is in the upper third. An axis that is not usable gives EyeFromWheel. */
-	inline Vec3 EyeForHub(const Vec3& WheelM, const Vec3& AxisFwd)
+	/** One triangle of the cab as the eye sees it (cab space, metres): opaque parts only, the caller leaves the glass out. */
+	struct CabTri { Vec3 A, B, C; };
+
+	/** How far below the horizontal the eye sees past the cab looking at YawDeg (right = positive): the ray straight out at that yaw and every ray down to the returned angle (degrees) pass the cab;
+	 *  the next one meets the dash, the cowl or the bonnet. 90 = nothing below the eye in that direction; NaN = the horizontal itself is blocked (an A-pillar, a mirror) or a number is not usable.
+	 *  Exact: each triangle is cut by the vertical plane of the look, the cut is a segment, and the angles of a segment's points seen from the eye form one interval. */
+	inline double ClearDepressionDeg(const std::vector<CabTri>& Tris, const Vec3& Eye, double YawDeg)
 	{
-		const Vec3 Plain = EyeFromWheel(WheelM, AxisFwd);
-		const double L = std::sqrt(AxisFwd.X * AxisFwd.X + AxisFwd.Y * AxisFwd.Y + AxisFwd.Z * AxisFwd.Z);
-		if (!(std::isfinite(L) && L > 1e-6 && std::fabs(AxisFwd.Z / L) < 0.9)) return Plain;
-		const Vec3 A{ AxisFwd.X / L, AxisFwd.Y / L, AxisFwd.Z / L };
-		const double Ex = WheelM.X - A.X * Cockpit::BackFromWheelM, Ey = WheelM.Y - A.Y * Cockpit::BackFromWheelM;
-		const double F = WheelM.X - Ex;
-		if (!(F > 0.1)) return Plain;
-		const double Rad = 3.14159265358979323846 / 180.0;
-		const double TanV = std::tan(0.5 * Cockpit::FovDeg * Rad) / (16.0 / 9.0);
-		const double Elev = std::atan((0.5 - Cockpit::HubY) * 2.0 * TanV) + Cockpit::DefaultPitchDeg * Rad;
-		const double Z = std::clamp(WheelM.Z - F * std::tan(Elev), WheelM.Z + 0.1, WheelM.Z + 0.75);
-		return Vec3{ Ex, Ey, Z };
+		const double Nan = std::nan(""), Rad = 3.14159265358979323846 / 180.0;
+		if (!std::isfinite(Eye.X) || !std::isfinite(Eye.Y) || !std::isfinite(Eye.Z) || !std::isfinite(YawDeg)) return Nan;
+		const double Fx = std::cos(YawDeg * Rad), Fy = std::sin(YawDeg * Rad);          // forward in the plane of the look
+		const double Sx = -Fy, Sy = Fx;                                                  // its side normal
+		double Clear = 90.0;
+		for (const CabTri& T : Tris)
+		{
+			const Vec3* P[3] = { &T.A, &T.B, &T.C };
+			double F[3], S[3], H[3];
+			for (int I = 0; I < 3; ++I)
+			{
+				if (!std::isfinite(P[I]->X) || !std::isfinite(P[I]->Y) || !std::isfinite(P[I]->Z)) return Nan;
+				const double Dx = P[I]->X - Eye.X, Dy = P[I]->Y - Eye.Y;
+				F[I] = Dx * Fx + Dy * Fy; S[I] = Dx * Sx + Dy * Sy; H[I] = P[I]->Z - Eye.Z;
+			}
+			// the cut of the triangle with the plane S = 0: the points on its edges where S changes sign (or is zero)
+			double Cf[6], Ch[6];
+			int N = 0;
+			for (int I = 0; I < 3; ++I)
+			{
+				const int J = (I + 1) % 3;
+				if (S[I] == 0.0) { Cf[N] = F[I]; Ch[N] = H[I]; ++N; }
+				if ((S[I] < 0.0 && S[J] > 0.0) || (S[I] > 0.0 && S[J] < 0.0))
+				{
+					const double U = S[I] / (S[I] - S[J]);
+					Cf[N] = F[I] + U * (F[J] - F[I]); Ch[N] = H[I] + U * (H[J] - H[I]); ++N;
+				}
+			}
+			if (N == 0) continue;
+			int Ia = 0, Ib = 0;                                                              // the segment: the two cut points furthest apart (a pillar's cut is vertical: same F, different H)
+			double Far = -1.0;
+			for (int I = 0; I < N; ++I) for (int J = I + 1; J < N; ++J) { const double D = std::hypot(Cf[I] - Cf[J], Ch[I] - Ch[J]); if (D > Far) { Far = D; Ia = I; Ib = J; } }
+			if (Cf[Ia] > Cf[Ib]) std::swap(Ia, Ib);
+			double Af = Cf[Ia], Ah = Ch[Ia];
+			const double Bf = Cf[Ib], Bh = Ch[Ib];
+			const double Eps = 1e-4;                                                         // only what is ahead of the eye
+			if (Bf <= Eps) continue;
+			if (Af < Eps) { const double U = (Eps - Af) / (Bf - Af); Ah = Ah + U * (Bh - Ah); Af = Eps; }
+			const double D1 = std::atan2(-Ah, Af) / Rad, D2 = std::atan2(-Bh, Bf) / Rad;       // degrees below the horizontal
+			const double Lo = std::min(D1, D2), Hi = std::max(D1, D2);
+			if (Hi < 0.0) continue;                                                          // wholly above the horizontal (the roof)
+			if (Lo <= 0.0) return Nan;                                                       // across the horizontal: the look is blocked
+			Clear = std::min(Clear, Lo);
+		}
+		return Clear;
+	}
+
+	/** Where the ray at DepressionDeg below the horizontal meets flat ground for an eye EyeHeightM above it (metres, horizontal); NaN when it never does or a number is not usable. */
+	inline double NearRoadM(double EyeHeightM, double DepressionDeg)
+	{
+		if (!std::isfinite(EyeHeightM) || !std::isfinite(DepressionDeg) || !(EyeHeightM > 0.0) || !(DepressionDeg > 0.0)) return std::nan("");
+		if (DepressionDeg >= 90.0) return 0.0;
+		return EyeHeightM / std::tan(DepressionDeg * 3.14159265358979323846 / 180.0);
+	}
+
+	/** The share of the picture height that is road on flat ground: between the horizon and the near-road line DepressionDeg below it (clipped to the picture), for the camera's pitch, horizontal field of view
+	 *  and aspect. NaN when a number is not usable. */
+	inline double RoadShareOfHeight(double DepressionDeg, double PitchDeg, double HFovDeg, double Aspect)
+	{
+		const double Hor = ScreenYFraction(1.0, 0.0, PitchDeg, HFovDeg, Aspect);
+		const double Near = ScreenYFraction(1.0, -std::tan(std::clamp(DepressionDeg, 0.0, 89.0) * 3.14159265358979323846 / 180.0), PitchDeg, HFovDeg, Aspect);
+		if (!std::isfinite(DepressionDeg) || !std::isfinite(Hor) || !std::isfinite(Near)) return std::nan("");
+		return std::max(0.0, std::clamp(Near, 0.0, 1.0) - std::clamp(Hor, 0.0, 1.0));
 	}
 
 
@@ -255,23 +318,34 @@ namespace HtsVeh
 	/** What the head turns toward ahead of the truck (ETS-style): the yaw offset and the pitch offset in degrees. */
 	struct LookOffset { double YawDeg = 0.0; double PitchDeg = 0.0; };
 
-	/** The yaw the head wants for a road wheel angle (degrees, right = positive): a quarter of it, at most 12 degrees either way; nothing for a number that is not usable. */
-	inline double LookAheadTargetYawDeg(double RoadWheelDeg) { return std::isfinite(RoadWheelDeg) ? std::clamp(0.25 * RoadWheelDeg, -12.0, 12.0) : 0.0; }
+	/** The yaw the head wants for a road wheel angle (degrees, right = positive) on a truck of WheelbaseM: the path curvature k = tan(angle) / wheelbase, the tangent point of the bend acos(1 - TangentEdgeM k)
+	 *  off the heading (90 when the bend is tighter than that), HeadShareOfGaze of it, at most MaxLookYawDeg. The old rule (a quarter of the road wheel angle, at most 12) turned the head 7 degrees in the
+	 *  hairpin above Kosi, where the road was behind the A-pillar (producer's shot (a), 1 Nov). Nothing for a number that is not usable. */
+	inline double LookAheadTargetYawDeg(double RoadWheelDeg, double WheelbaseM = Cockpit::LookWheelbaseM)
+	{
+		if (!std::isfinite(RoadWheelDeg) || !std::isfinite(WheelbaseM) || !(WheelbaseM > 0.5)) return 0.0;
+		const double Rad = 3.14159265358979323846 / 180.0;
+		const double K = std::tan(std::min(std::fabs(RoadWheelDeg), 89.0) * Rad) / WheelbaseM;
+		const double C = 1.0 - Cockpit::TangentEdgeM * K;
+		const double Theta = C <= 0.0 ? 90.0 : std::acos(C) / Rad;
+		const double Yaw = std::min(Cockpit::HeadShareOfGaze * Theta, Cockpit::MaxLookYawDeg);
+		return RoadWheelDeg < 0.0 ? -Yaw : Yaw;
+	}
 
 	/** The pitch the head wants on a grade (percent, negative = downhill): a little down on a descent (0.15 degrees a percent, at most 4), nothing on the level or a climb. */
 	inline double LookAheadTargetPitchDeg(double GradePct) { return std::isfinite(GradePct) && GradePct < 0.0 ? std::clamp(0.15 * GradePct, -4.0, 0.0) : 0.0; }
 
-	/** The head's look-ahead, smoothed (an exponential of 0.4 s, exact for any frame time); with bEnabled false (the setting "Look into turns" off) it is zero. */
+	/** The head's look-ahead, smoothed (an exponential of 0.4 s, exact for any frame time); with bEnabled false (the setting "Look into turns" off, reversing) it is zero. */
 	class LookAhead
 	{
 	public:
-		LookOffset Update(double RoadWheelDeg, double GradePct, double Dt, bool bEnabled = true)
+		LookOffset Update(double RoadWheelDeg, double GradePct, double Dt, bool bEnabled = true, double WheelbaseM = Cockpit::LookWheelbaseM)
 		{
 			if (!bEnabled) { O = LookOffset{}; return O; }
 			if (!std::isfinite(Dt) || !(Dt > 0.0)) return O;
 			if (Dt > 0.25) Dt = 0.25;
 			const double K = 1.0 - std::exp(-Dt / 0.4);
-			O.YawDeg += (LookAheadTargetYawDeg(RoadWheelDeg) - O.YawDeg) * K;
+			O.YawDeg += (LookAheadTargetYawDeg(RoadWheelDeg, WheelbaseM) - O.YawDeg) * K;
 			O.PitchDeg += (LookAheadTargetPitchDeg(GradePct) - O.PitchDeg) * K;
 			return O;
 		}
@@ -332,6 +406,9 @@ namespace HtsVeh
 				}
 			return Vec3{ X[0], X[1], 0.0 };
 		}
+		/** The head's tilt (degrees, positive = toward the right) INTO the bend: LeanDegPerMs2 per m/s2 of the sprung sideways acceleration (the same 2.5 Hz spring), at most MaxLeanDeg; the opposite sense
+		 *  to the cab's roll. */
+		double LeanDeg() const { return std::clamp(-Cockpit::LeanDegPerMs2 * X[1] / Cockpit::BobGainM, -Cockpit::MaxLeanDeg, Cockpit::MaxLeanDeg); }
 	private:
 		double X[2] = { 0.0, 0.0 }, V[2] = { 0.0, 0.0 }, Target[2] = { 0.0, 0.0 };
 	};

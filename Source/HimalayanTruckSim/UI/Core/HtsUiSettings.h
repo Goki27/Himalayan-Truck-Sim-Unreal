@@ -76,7 +76,7 @@ namespace HtsUi
 		bool bMapTilt = false;      // the mini map with a slight 3D tilt (hts.MapTilt)
 		GearboxMode Gearbox = GearboxMode::Manual;
 		double CabFovDeg = 89.0;    // 60 .. 110: the horizontal field of view in the cab view (HtsVeh::Cockpit::FovDeg)
-		bool bLookIntoTurns = false; // in the cab view the camera turns toward the curve (default off: Unity lookIntoBend 0, ETS2 off)
+		bool bLookIntoTurns = true;  // in the cab view the head turns toward the bend's tangent point (D-COCK1, producer 1 Nov: on by default; was off: Unity lookIntoBend 0)
 		bool bEngineRunning = false; // off: the truck starts cold (engine off, handbrake on, neutral) and the player starts it; on: it is made ready to drive when a drive starts from the menu
 	};
 
@@ -99,7 +99,7 @@ namespace HtsUi
 
 	struct Settings
 	{
-		static constexpr int CurrentVersion = 2;   // 2: engine_running defaults to off (a true written by version 1 was the old default, not a choice)
+		static constexpr int CurrentVersion = 3;   // 2: engine_running defaults to off (a true written by version 1 was the old default, not a choice); 3: look_into_turns defaults to on (D-COCK1)
 		int Version = CurrentVersion;
 		GraphicsSettings Graphics;
 		AudioSettings Audio;

@@ -20,23 +20,34 @@ namespace
 
 HTS_TEST(Cockpit_Eye_Sits_Behind_The_Wheel_On_The_Wheels_Side)
 {
+	// D-COCK1 (producer 1 Nov: "here I don't get much idea of the road"): the eye is a seated head behind the hub, the model's own driver eye (Kraz250 Loc_CamEye: 0.43 m behind, 0.42 m above its hub)
+	HTS_CHECK(EyeBehindHubM >= 0.40 && EyeBehindHubM <= 0.50);
+	HTS_CHECK(EyeAboveHubM >= 0.38 && EyeAboveHubM <= 0.46);
 	const Vec3 Left = EyeFromWheel(Vec3{ 2.4, -0.55, 1.9 }, Vec3{ 1, 0, 0 });
-	HTS_CHECK_NEAR(Left.X, 2.4 - BackFromWheelM, 1e-12);
+	HTS_CHECK_NEAR(Left.X, 2.4 - EyeBehindHubM, 1e-12);
 	HTS_CHECK_NEAR(Left.Y, -0.55, 1e-12);                                // left-hand drive: the eye is on the left
-	HTS_CHECK_NEAR(Left.Z, 1.9 + UpFromWheelM, 1e-12);
+	HTS_CHECK_NEAR(Left.Z, 1.9 + EyeAboveHubM, 1e-12);
 	const Vec3 Right = EyeFromWheel(Vec3{ 2.4, 0.55, 1.9 }, Vec3{ 1, 0, 0 });
 	HTS_CHECK_NEAR(Right.Y, 0.55, 1e-12);                                // right-hand drive (an Indian truck): the eye is on the right, nothing else to set
-	// a tilted column (the wheel faces up toward the driver): the eye is back along the column, so higher; still well behind the wheel
-	const double T = 30.0 * kPi / 180.0;
+	// a tilted column (the Yak's wheel: 49 degrees): the same seated head, the tilt changes nothing (the old rule went 0.93 m back ALONG the column and then lowered the eye to frame the hub)
+	const double T = 49.0 * kPi / 180.0;
 	const Vec3 Tilt = EyeFromWheel(Vec3{ 2.4, 0.55, 1.9 }, Vec3{ std::cos(T), 0, -std::sin(T) });
-	HTS_CHECK(Tilt.X < 2.4 - 0.35 && Tilt.Z > 1.9 + UpFromWheelM);
+	HTS_CHECK_NEAR(Tilt.X, 2.4 - EyeBehindHubM, 1e-12);
+	HTS_CHECK_NEAR(Tilt.Z, 1.9 + EyeAboveHubM, 1e-12);
+	// a column turned a little sideways: the eye goes back along it (the head faces the wheel)
+	const Vec3 Yawed = EyeFromWheel(Vec3{ 2.4, 0.55, 1.9 }, Vec3{ std::cos(5.0 * kPi / 180.0), std::sin(5.0 * kPi / 180.0), -0.8 });
+	HTS_CHECK_NEAR(std::hypot(Yawed.X - 2.4, Yawed.Y - 0.55), EyeBehindHubM, 1e-9);
+	HTS_CHECK(Yawed.Y < 0.55);
 	// an axis that is not usable (zero, NaN, pointing up or down) falls back to straight ahead
 	for (const Vec3& A : { Vec3{ 0, 0, 0 }, Vec3{ Nan, 0, 0 }, Vec3{ 0, 0, 1 }, Vec3{ 0, 0, -1 } })
 	{
 		const Vec3 E = EyeFromWheel(Vec3{ 2.4, 0.55, 1.9 }, A);
-		HTS_CHECK_NEAR(E.X, 2.4 - BackFromWheelM, 1e-12);
-		HTS_CHECK_NEAR(E.Z, 1.9 + UpFromWheelM, 1e-12);
+		HTS_CHECK_NEAR(E.X, 2.4 - EyeBehindHubM, 1e-12);
+		HTS_CHECK_NEAR(E.Z, 1.9 + EyeAboveHubM, 1e-12);
 	}
+	// the Yak (log of 30 Oct: hub (2.48 0.55 2.03), column (0.65 0 -0.76)): the eye lands on the model's own driver eye, mirrored to the right seat (2.05 0.55 2.45), within 3 cm
+	const Vec3 Yak = EyeFromWheel(Vec3{ 2.48, 0.55, 2.03 }, Vec3{ 0.65, 0.0, -0.76 });
+	HTS_CHECK(std::fabs(Yak.X - 2.05) < 0.03 && std::fabs(Yak.Y - 0.55) < 1e-9 && std::fabs(Yak.Z - 2.45) < 0.03);
 	// a wheel position that is not a number gives no eye (the caller keeps the data asset's eye)
 	HTS_CHECK(!EyeIsPlausible(EyeFromWheel(Vec3{ Nan, 0, 0 }, Vec3{ 1, 0, 0 }), Vec3{ 2, -0.5, 2.4 }));
 }
@@ -274,34 +285,27 @@ HTS_TEST(Cockpit_Wheel_Angle_Lock_To_Lock_Direction_And_Sign)
 
 HTS_TEST(Cockpit_Composition_Horizon_High_Hub_And_Upper_Half_Of_The_Wheel_In_View)
 {
-	// QA of the 18:20 build: the eye looked through the windscreen, but the hub sat at the very bottom edge (only the top arc of the wheel showed): the wheel must show its upper half and the hub
+	// D-COCK1: the picture is for the road. Before: pitch -8, the eye 0.93 m back along the column and lowered to frame the hub at 93 %: the dash, the wiper and the wheel took the lower 41 % (producer's shot (b)).
+	// Now the head looks 5 degrees down: the horizon at 40-45 % of the height, the top of the wheel rim in the lower quarter (the hub may sit below the frame, as in ETS's cabs)
 	const double Deg = 3.14159265358979323846 / 180.0;
-	HTS_CHECK(DefaultPitchDeg < 0.0 && DefaultPitchDeg >= -12.0);                       // the head looks a little down (ETS)
+	HTS_CHECK(DefaultPitchDeg <= -3.0 && DefaultPitchDeg >= -6.0);
 	const double Horizon = ScreenYFraction(1000.0, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
-	HTS_CHECK(Horizon >= 0.35 && Horizon <= 0.40);                                      // the horizon at 35-40 % of the height (QA of the steer film)
-	HTS_CHECK(HubY >= 0.88 && HubY <= 0.95);                                            // the wheel fills the lower 25-30 % with the hub in view
-	HTS_CHECK(BackFromWheelM >= 0.85 && BackFromWheelM <= 1.05);                         // the eye 25-35 cm further back than before (0.63)
-	// the cab's wheel: radius 0.265 m, the column tilted 5 to 50 degrees from horizontal (forward and down; the fit of the Yak's wheel found 49): the eye is placed so that the hub is where HubY says
-	for (double Tilt = 5.0; Tilt <= 50.0; Tilt += 5.0)
+	HTS_CHECK_MSG(Horizon >= 0.40 && Horizon <= 0.45, "the horizon at " + HtsTest::Show(Horizon));
+	// the cab's wheel: radius 0.265 m, the column tilted 30 to 50 degrees from horizontal (forward and down; the fit of the Yak's wheel found 49)
+	for (double Tilt = 30.0; Tilt <= 50.0; Tilt += 5.0)
 	{
 		const double T = Tilt * Deg;
 		const Vec3 N{ std::cos(T), 0.0, -std::sin(T) };
 		const double Rim = 0.265;
-		const Vec3 Eye = EyeForHub(Vec3{ 0, 0, 0 }, N);                                // the wheel centre is the origin
+		const Vec3 Eye = EyeFromWheel(Vec3{ 0, 0, 0 }, N);                             // the wheel centre is the origin
 		const Vec3 Top{ Rim * std::sin(T), 0.0, Rim * std::cos(T) };
-		const double YHub = ScreenYFraction(0.0 - Eye.X, 0.0 - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
 		const double YTop = ScreenYFraction(Top.X - Eye.X, Top.Z - Eye.Z, DefaultPitchDeg, FovDeg, 16.0 / 9.0);
-		HTS_CHECK_NEAR(YHub, HubY, 0.005);
-		HTS_CHECK_MSG(YTop >= 0.60 && YTop < HubY - 0.15 && YHub <= 0.97, "the rim top at " + HtsTest::Show(YTop) + " of the height, tilt " + HtsTest::Show(Tilt));      // the upper half of the wheel is on the screen, below the road ahead
-		HTS_CHECK(Eye.X < -0.3 && Eye.Z > 0.1 && Eye.Z < 0.75);                           // behind the wheel, a head's height above its centre
+		HTS_CHECK_MSG(YTop >= 0.68 && YTop <= 0.85, "the rim top at " + HtsTest::Show(YTop) + " of the height, tilt " + HtsTest::Show(Tilt));      // the top of the wheel shows, below the road ahead
+		HTS_CHECK(Eye.X < -0.3 && Eye.Z > 0.3 && Eye.Z < 0.6);                            // behind the wheel, a head's height above its centre
 	}
 	// the wheel on the other side (right-hand drive): the same, the eye on the wheel's side
-	const Vec3 R = EyeForHub(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.65, 0.0, -0.76 });
+	const Vec3 R = EyeFromWheel(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0.65, 0.0, -0.76 });
 	HTS_CHECK_NEAR(R.Y, 0.55, 1e-9);
-	// an axis that is not usable: the plain eye of EyeFromWheel
-	const Vec3 Plain = EyeFromWheel(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0, 0, 0 });
-	const Vec3 B = EyeForHub(Vec3{ 2.4, 0.55, 1.85 }, Vec3{ 0, 0, 0 });
-	HTS_CHECK_NEAR(B.X, Plain.X, 1e-12); HTS_CHECK_NEAR(B.Z, Plain.Z, 1e-12);
 	HTS_CHECK(!std::isfinite(ScreenYFraction(Nan, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0)));
 	HTS_CHECK(!std::isfinite(ScreenYFraction(1.0, 0.0, DefaultPitchDeg, FovDeg, 0.0)));
 	HTS_CHECK(!std::isfinite(ScreenYFraction(-1.0, 0.0, DefaultPitchDeg, FovDeg, 16.0 / 9.0)));      // behind the camera
@@ -483,13 +487,31 @@ HTS_TEST(Cockpit_Steer_Film_Table_A_1_5_s_A_Press_At_5_And_40_kmh)
 
 HTS_TEST(Cockpit_Look_Ahead_Into_Turns_Yaws_Toward_The_Curve_Smoothly_And_Looks_Down_Descents)
 {
-	// 0.25 x the road wheel angle, at most 12 degrees, smoothed over 0.4 s; right = positive yaw
-	HTS_CHECK_NEAR(LookAheadTargetYawDeg(20.0), 5.0, 1e-12);
-	HTS_CHECK_NEAR(LookAheadTargetYawDeg(-20.0), -5.0, 1e-12);
-	HTS_CHECK_NEAR(LookAheadTargetYawDeg(48.0), 12.0, 1e-12);
-	HTS_CHECK_NEAR(LookAheadTargetYawDeg(-60.0), -12.0, 1e-12);                        // the cap
+	// D-COCK1: the head turns toward the TANGENT POINT of the bend (Land & Lee 1994: drivers look at the inside edge where the road turns away); the point lies acos(1 - d k) off the heading for a path
+	// curvature k (from the steering: tan(road wheel) / wheelbase) and the eye d metres from the inner edge; the head takes HeadShareOfGaze of it, at most MaxLookYawDeg; right = positive yaw
+	const double Deg = kPi / 180.0;
+	auto Expect = [](double RoadWheelDeg, double Wb)
+	{
+		const double K = std::tan(std::fabs(RoadWheelDeg) * 3.14159265358979323846 / 180.0) / Wb;
+		const double C = 1.0 - TangentEdgeM * K;
+		const double Th = C <= 0.0 ? 90.0 : std::acos(C) * 180.0 / 3.14159265358979323846;
+		return std::min(HeadShareOfGaze * Th, MaxLookYawDeg) * (RoadWheelDeg < 0.0 ? -1.0 : 1.0);
+	};
+	for (double A : { 0.5, 2.0, 5.0, 10.0, 20.0, 30.0, 36.0 }) { HTS_CHECK_NEAR(LookAheadTargetYawDeg(A), Expect(A, LookWheelbaseM), 1e-9); HTS_CHECK_NEAR(LookAheadTargetYawDeg(-A), -LookAheadTargetYawDeg(A), 1e-12); }
 	HTS_CHECK_NEAR(LookAheadTargetYawDeg(0.0), 0.0, 1e-12);
 	HTS_CHECK_NEAR(LookAheadTargetYawDeg(Nan), 0.0, 1e-12);
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(20.0, Nan), 0.0, 1e-12);
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(20.0, 0.0), 0.0, 1e-12);                     // no wheelbase: no curvature, no look
+	HTS_CHECK_NEAR(LookAheadTargetYawDeg(20.0, -5.0), 0.0, 1e-12);
+	HTS_CHECK(std::fabs(LookAheadTargetYawDeg(1e9)) <= MaxLookYawDeg + 1e-12);          // a wild angle: the cap, no NaN
+	HTS_CHECK(std::fabs(LookAheadTargetYawDeg(90.0)) <= MaxLookYawDeg + 1e-12);         // tan(90) is huge
+	// the cases of the corridor (the Tahr, wheelbase 5.6 m): the hairpin above Kosi (R 10.6 m) and a fast NH 109 bend (R 200 m)
+	const double HairpinWheel = std::atan(LookWheelbaseM / 10.6) / Deg, FastWheel = std::atan(LookWheelbaseM / 200.0) / Deg;
+	HTS_CHECK_MSG(LookAheadTargetYawDeg(-HairpinWheel) <= -18.0 && LookAheadTargetYawDeg(-HairpinWheel) >= -30.0, "hairpin head yaw " + HtsTest::Show(LookAheadTargetYawDeg(-HairpinWheel)));      // a left hairpin: the head well round to the left (the old rule: 6.9)
+	HTS_CHECK_MSG(LookAheadTargetYawDeg(FastWheel) >= 3.0 && LookAheadTargetYawDeg(FastWheel) <= 7.0, "fast bend head yaw " + HtsTest::Show(LookAheadTargetYawDeg(FastWheel)));                      // a fast bend: a few degrees
+	// more steering never looks less (monotonic), and the step between neighbouring angles is small (no jump at the cap)
+	double Prev = 0.0;
+	for (double A = 0.0; A <= 45.0; A += 0.25) { const double Y = LookAheadTargetYawDeg(A); HTS_CHECK(Y >= Prev - 1e-12 && Y - Prev < 2.5); Prev = Y; }
 	// descents: look a little down, never up on a climb, at most 4 degrees
 	HTS_CHECK_NEAR(LookAheadTargetPitchDeg(0.0), 0.0, 1e-12);
 	HTS_CHECK_NEAR(LookAheadTargetPitchDeg(+10.0), 0.0, 1e-12);                        // a climb: nothing
@@ -497,10 +519,11 @@ HTS_TEST(Cockpit_Look_Ahead_Into_Turns_Yaws_Toward_The_Curve_Smoothly_And_Looks_
 	HTS_CHECK_NEAR(LookAheadTargetPitchDeg(-50.0), -4.0, 1e-12);
 	HTS_CHECK_NEAR(LookAheadTargetPitchDeg(Nan), 0.0, 1e-12);
 	// smoothing: an exact exponential of 0.4 s, no overshoot, the same at any frame rate
+	const double T48 = LookAheadTargetYawDeg(48.0);
 	LookAhead L;
 	double Last = 0.0;
-	for (int I = 0; I < 120; ++I) { const LookOffset O = L.Update(48.0, -10.0, 1.0 / 60.0); HTS_CHECK(O.YawDeg >= Last - 1e-12 && O.YawDeg <= 12.0 + 1e-12); Last = O.YawDeg; }
-	HTS_CHECK(Last > 11.5);
+	for (int I = 0; I < 120; ++I) { const LookOffset O = L.Update(48.0, -10.0, 1.0 / 60.0); HTS_CHECK(O.YawDeg >= Last - 1e-12 && O.YawDeg <= T48 + 1e-12); Last = O.YawDeg; }
+	HTS_CHECK(Last > 0.95 * T48);
 	LookAhead A, B;
 	for (int I = 0; I < 30; ++I) A.Update(48.0, 0.0, 1.0 / 60.0);
 	for (int I = 0; I < 72; ++I) B.Update(48.0, 0.0, 1.0 / 144.0);
@@ -509,7 +532,7 @@ HTS_TEST(Cockpit_Look_Ahead_Into_Turns_Yaws_Toward_The_Curve_Smoothly_And_Looks_
 	LookAhead C;
 	double Y = 0.0;
 	for (int I = 0; I < 24; ++I) Y = C.Update(48.0, 0.0, 1.0 / 60.0).YawDeg;
-	HTS_CHECK(Y > 12.0 * 0.6 && Y < 12.0 * 0.66);
+	HTS_CHECK(Y > T48 * 0.6 && Y < T48 * 0.66);
 	// straight again: it comes back; bad numbers change nothing; switched off it is zero
 	for (int I = 0; I < 240; ++I) Y = C.Update(0.0, 0.0, 1.0 / 60.0).YawDeg;
 	HTS_CHECK(std::fabs(Y) < 0.05);
@@ -569,10 +592,8 @@ HTS_TEST(Cockpit_Eye_From_The_Wheel_Is_The_Mirror_Image_For_A_Right_Hand_Cab)
 				const double Rad = 3.14159265358979323846 / 180.0;
 				const Vec3 Wheel{ 2.35, Wy, 1.95 };
 				const Vec3 Axis{ std::cos(Tilt * Rad) * std::cos(Yaw * Rad), std::cos(Tilt * Rad) * std::sin(Yaw * Rad), -std::sin(Tilt * Rad) };
-				const Vec3 A = EyeForHub(Wheel, Axis), B = EyeForHub(Flip(Wheel), Flip(Axis));
+				const Vec3 A = EyeFromWheel(Wheel, Axis), B = EyeFromWheel(Flip(Wheel), Flip(Axis));
 				HTS_CHECK_NEAR(A.X, B.X, 1e-9); HTS_CHECK_NEAR(A.Y, -B.Y, 1e-9); HTS_CHECK_NEAR(A.Z, B.Z, 1e-9);
-				const Vec3 C = EyeFromWheel(Wheel, Axis), D = EyeFromWheel(Flip(Wheel), Flip(Axis));
-				HTS_CHECK_NEAR(C.Y, -D.Y, 1e-9);
 				// the eye stays on the wheel's side of the centre line (the column does not tilt it across)
 				if (std::fabs(Yaw) <= 6.0) HTS_CHECK(A.Y * Wy > 0.0);
 				// the data eye of the left cab and the derived eye of the right cab are not far apart after the side is applied: still plausible
@@ -641,4 +662,145 @@ HTS_TEST(Cockpit_Look_Smoother_Follows_The_Raw_Look_At_Six_Per_Second_Exactly)
 	LookSmoother Flick;
 	for (int I = 0; I < 30; ++I) Flick.Update(60.0, 1.0 / 60.0);
 	HTS_CHECK(Flick.Value() > 56.0 && Flick.Value() < 60.0);
+}
+
+// ---- D-COCK1 (producer 1 Nov, play test of the corridor in the cab: "the cockpit view of ETS or SnowRunner is better ... here I don't get much idea of the road") ----
+
+HTS_TEST(Cockpit_Look_Into_Turns_Uses_The_Truck_Wheelbase_And_The_Setting)
+{
+	// a longer wheelbase needs more steering for the same bend: the same road wheel angle means a gentler bend and a smaller look
+	HTS_CHECK(LookAheadTargetYawDeg(20.0, 7.0) < LookAheadTargetYawDeg(20.0, 4.0));
+	LookAhead A, B;
+	LookOffset O1, O2;
+	for (int I = 0; I < 180; ++I) { O1 = A.Update(20.0, 0.0, 1.0 / 60.0, true, 4.0); O2 = B.Update(20.0, 0.0, 1.0 / 60.0, true, 7.0); }       // 3 s = 7.5 time constants
+	HTS_CHECK_NEAR(O1.YawDeg, LookAheadTargetYawDeg(20.0, 4.0), 0.02);
+	HTS_CHECK_NEAR(O2.YawDeg, LookAheadTargetYawDeg(20.0, 7.0), 0.02);
+	// switched off mid-turn (the setting, or reversing): straight ahead at once, and it starts again from straight ahead
+	const LookOffset Off = A.Update(20.0, -10.0, 1.0 / 60.0, false, 4.0);
+	HTS_CHECK(Off.YawDeg == 0.0 && Off.PitchDeg == 0.0);
+	HTS_CHECK(A.Update(20.0, 0.0, 1.0 / 60.0, true, 4.0).YawDeg < 0.1 * LookAheadTargetYawDeg(20.0, 4.0));
+	// the steering flicked left-right at 2 Hz (keyboard taps): the head never swings past what the steering asks
+	LookAhead F;
+	double Max = 0.0;
+	for (int I = 0; I < 240; ++I) { const double S = ((I / 15) % 2 == 0) ? 15.0 : -15.0; Max = std::fmax(Max, std::fabs(F.Update(S, 0.0, 1.0 / 60.0).YawDeg)); }
+	HTS_CHECK(Max < LookAheadTargetYawDeg(15.0));
+	// a frame that lasts a second (a hitch): no overshoot, no NaN
+	LookAhead H;
+	const LookOffset Big = H.Update(36.0, 0.0, 1.0);
+	HTS_CHECK(std::isfinite(Big.YawDeg) && Big.YawDeg <= LookAheadTargetYawDeg(36.0) + 1e-9 && Big.YawDeg > 0.0);
+}
+
+HTS_TEST(Cockpit_Head_Tilts_Into_The_Bend_A_Little_And_Is_Bounded)
+{
+	// Zikovitz & Harris 1999 (Ergonomics 42): drivers tilt the head INTO the bend (towards its centre), passengers sway out; the size is a design value (LeanDegPerMs2, at most MaxLeanDeg)
+	HTS_CHECK(LeanDegPerMs2 > 0.0 && LeanDegPerMs2 <= 1.0);
+	HTS_CHECK(MaxLeanDeg >= 1.0 && MaxLeanDeg <= 5.0);
+	HeadBob Calm;
+	for (int I = 0; I < 300; ++I) Calm.Update(0.0, 0.0, 1.0 / 60.0);
+	HTS_CHECK(Calm.LeanDeg() == 0.0);
+	HeadBob R;
+	for (int I = 0; I < 300; ++I) R.Update(0.0, 3.0, 1.0 / 60.0);                     // a right bend at 0.3 g: the acceleration points right, the head tilts right (into the bend)
+	HTS_CHECK_NEAR(R.LeanDeg(), LeanDegPerMs2 * 3.0, 0.02);
+	HeadBob L;
+	for (int I = 0; I < 300; ++I) L.Update(0.0, -3.0, 1.0 / 60.0);
+	HTS_CHECK_NEAR(L.LeanDeg(), -R.LeanDeg(), 1e-9);                                     // a mirror image
+	// the opposite sense to the cab's own roll (the body rolls out of the bend: HtsVehFeel SwayTargetFor), so the head keeps nearer the horizon
+	const SwayTarget Body = SwayTargetFor(0.0, 3.0, 0.5, 0.4, 3.0);
+	HTS_CHECK(Body.RollDeg * R.LeanDeg() < 0.0);
+	// a crash (30 g sideways): bounded; a bad number: no NaN
+	HeadBob Hit;
+	for (int I = 0; I < 120; ++I) { Hit.Update(0.0, 300.0, 1.0 / 60.0); HTS_CHECK(std::fabs(Hit.LeanDeg()) <= MaxLeanDeg + 1e-12); }
+	Hit.Update(Nan, Nan, Nan);
+	HTS_CHECK(std::isfinite(Hit.LeanDeg()));
+	// smooth: the tilt builds over a few frames (the 2.5 Hz spring), it does not jump in one frame
+	HeadBob S;
+	S.Update(0.0, 3.0, 1.0 / 60.0);
+	HTS_CHECK(S.LeanDeg() < 0.25 * LeanDegPerMs2 * 3.0);
+}
+
+namespace
+{
+	/** A flat rectangle (two triangles) between X0..X1 and Y0..Y1 at height Z: a bonnet top, a dashboard shelf. */
+	void AddFlat(std::vector<CabTri>& T, double X0, double X1, double Y0, double Y1, double Z)
+	{
+		T.push_back(CabTri{ Vec3{ X0, Y0, Z }, Vec3{ X1, Y0, Z }, Vec3{ X1, Y1, Z } });
+		T.push_back(CabTri{ Vec3{ X0, Y0, Z }, Vec3{ X1, Y1, Z }, Vec3{ X0, Y1, Z } });
+	}
+	/** A vertical post (a thin wall) from Z0 to Z1 standing at X across Y +- W: an A-pillar. */
+	void AddPost(std::vector<CabTri>& T, double X, double Y, double W, double Z0, double Z1)
+	{
+		T.push_back(CabTri{ Vec3{ X, Y - W, Z0 }, Vec3{ X, Y + W, Z0 }, Vec3{ X, Y + W, Z1 } });
+		T.push_back(CabTri{ Vec3{ X, Y - W, Z0 }, Vec3{ X, Y + W, Z1 }, Vec3{ X, Y - W, Z1 } });
+	}
+}
+
+HTS_TEST(Cockpit_Sight_Line_Over_The_Bonnet_Finds_The_Near_Road)
+{
+	// the eye 2.4 m over the ground, a bonnet top 0.4 m below it reaching 3.5 m ahead: the road shows from atan(0.4 / 3.5) = 6.52 degrees down, on flat ground 2.4 / tan(6.52) = 21 m ahead
+	std::vector<CabTri> T;
+	AddFlat(T, 1.0, 3.5, -1.0, 1.0, -0.4);
+	const Vec3 Eye{ 0, 0, 0 };
+	const double D = ClearDepressionDeg(T, Eye, 0.0);
+	HTS_CHECK_NEAR(D, std::atan(0.4 / 3.5) * 180.0 / kPi, 1e-6);
+	HTS_CHECK_NEAR(NearRoadM(2.4, D), 2.4 * 3.5 / 0.4, 1e-6);
+	// the same seen 10 cm higher: the road comes nearer; 20 cm further forward: nearer again
+	HTS_CHECK(NearRoadM(2.5, ClearDepressionDeg(T, Vec3{ 0, 0, 0.1 }, 0.0)) < NearRoadM(2.4, D));
+	HTS_CHECK(NearRoadM(2.4, ClearDepressionDeg(T, Vec3{ 0.2, 0, 0 }, 0.0)) < NearRoadM(2.4, D));
+	// a dash shelf nearer and higher (its edge above the bonnet's line) hides more; one below the bonnet's line changes nothing; the order of the list does not matter
+	std::vector<CabTri> Low = T;
+	AddFlat(Low, 0.5, 0.9, -1.0, 1.0, -0.15);                                            // 9.5 degrees down: under the bonnet's 6.5
+	HTS_CHECK_NEAR(ClearDepressionDeg(Low, Eye, 0.0), D, 1e-12);
+	std::vector<CabTri> T2 = T;
+	AddFlat(T2, 0.5, 0.9, -1.0, 1.0, -0.05);
+	HTS_CHECK_NEAR(ClearDepressionDeg(T2, Eye, 0.0), std::atan(0.05 / 0.9) * 180.0 / kPi, 1e-6);
+	std::vector<CabTri> T3(T2.rbegin(), T2.rend());
+	HTS_CHECK_NEAR(ClearDepressionDeg(T3, Eye, 0.0), ClearDepressionDeg(T2, Eye, 0.0), 1e-12);
+	// looking 30 degrees to the left: the bonnet (2 m wide) ends sooner: the road shows nearer
+	HTS_CHECK(ClearDepressionDeg(T, Eye, -30.0) > D);
+	// nothing in the way at all: the whole lower half is clear (90)
+	HTS_CHECK_NEAR(ClearDepressionDeg(std::vector<CabTri>{}, Eye, 0.0), 90.0, 1e-12);
+	// what is behind the eye never blocks (the seat, the back wall)
+	std::vector<CabTri> Back;
+	AddFlat(Back, -2.0, -0.2, -1.0, 1.0, -0.1);
+	HTS_CHECK_NEAR(ClearDepressionDeg(Back, Eye, 0.0), 90.0, 1e-12);
+}
+
+HTS_TEST(Cockpit_Sight_Line_A_Pillar_Blocks_The_Horizontal_And_Bad_Input_Is_Refused)
+{
+	// an A-pillar 1 m ahead and 0.6 m to the left (yaw -31 degrees), 10 cm wide: straight ahead is clear, through the pillar the road is not visible at all (NaN)
+	std::vector<CabTri> T;
+	AddPost(T, 1.0, -0.6, 0.05, -1.0, 1.0);
+	HTS_CHECK_NEAR(ClearDepressionDeg(T, Vec3{ 0, 0, 0 }, 0.0), 90.0, 1e-12);
+	const double Yaw = std::atan2(-0.6, 1.0) * 180.0 / kPi;
+	HTS_CHECK(std::isnan(ClearDepressionDeg(T, Vec3{ 0, 0, 0 }, Yaw)));
+	// a triangle crossing the eye's own vertical (from behind to ahead): only the part ahead counts
+	std::vector<CabTri> Cross{ CabTri{ Vec3{ -1.0, -1.0, -0.5 }, Vec3{ 2.0, 0.0, -0.5 }, Vec3{ -1.0, 1.0, -0.5 } } };
+	HTS_CHECK_NEAR(ClearDepressionDeg(Cross, Vec3{ 0, 0, 0 }, 0.0), std::atan(0.5 / 2.0) * 180.0 / kPi, 1e-6);
+	// bad input: no answer instead of a wrong one
+	HTS_CHECK(std::isnan(ClearDepressionDeg(T, Vec3{ Nan, 0, 0 }, 0.0)));
+	HTS_CHECK(std::isnan(ClearDepressionDeg(T, Vec3{ 0, 0, 0 }, Nan)));
+	std::vector<CabTri> Bad{ CabTri{ Vec3{ 1, Nan, 0 }, Vec3{ 2, 0, 0 }, Vec3{ 2, 1, 0 } } };
+	HTS_CHECK(std::isnan(ClearDepressionDeg(Bad, Vec3{ 0, 0, 0 }, 0.0)));
+	std::vector<CabTri> Point{ CabTri{ Vec3{ 1, 0, -0.3 }, Vec3{ 1, 0, -0.3 }, Vec3{ 1, 0, -0.3 } } };         // a degenerate triangle (a point): no crash, a finite answer
+	HTS_CHECK(std::isfinite(ClearDepressionDeg(Point, Vec3{ 0, 0, 0 }, 0.0)));
+	HTS_CHECK(std::isnan(NearRoadM(2.4, 0.0)));                                           // the ray never meets flat ground
+	HTS_CHECK(std::isnan(NearRoadM(2.4, Nan)));
+	HTS_CHECK(std::isnan(NearRoadM(-1.0, 10.0)));
+	HTS_CHECK_NEAR(NearRoadM(2.4, 90.0), 0.0, 1e-9);
+	// a cab of 60,000 triangles (the Yak's body) at 25 yaws: cheap enough for a log line at spawn
+	std::vector<CabTri> Many;
+	for (int I = 0; I < 30000; ++I) AddFlat(Many, 1.0 + 0.0001 * I, 3.5, -1.0, 1.0, -0.4 - 0.00001 * I);
+	for (double Y = -60.0; Y <= 60.0; Y += 5.0) HTS_CHECK(std::isfinite(ClearDepressionDeg(Many, Vec3{ 0, 0, 0 }, Y)));
+}
+
+HTS_TEST(Cockpit_Road_Share_Of_The_Picture)
+{
+	// the road on flat ground fills the picture between the horizon and the near-road line: a wider look-down band means more road; the pitch only moves the band
+	const double A = RoadShareOfHeight(10.0, -5.0, 89.0, 16.0 / 9.0), B = RoadShareOfHeight(14.0, -5.0, 89.0, 16.0 / 9.0);
+	HTS_CHECK(A > 0.1 && B > A);
+	HTS_CHECK_NEAR(A, ScreenYFraction(1.0, -std::tan(10.0 * kPi / 180.0), -5.0, 89.0, 16.0 / 9.0) - ScreenYFraction(1.0, 0.0, -5.0, 89.0, 16.0 / 9.0), 1e-12);
+	HTS_CHECK(RoadShareOfHeight(80.0, -5.0, 89.0, 16.0 / 9.0) <= 1.0 - ScreenYFraction(1.0, 0.0, -5.0, 89.0, 16.0 / 9.0) + 1e-12);    // never past the bottom of the picture
+	HTS_CHECK(RoadShareOfHeight(10.0, 40.0, 89.0, 16.0 / 9.0) == 0.0);                       // looking up into the sky: no road in the picture
+	HTS_CHECK(std::isnan(RoadShareOfHeight(Nan, -5.0, 89.0, 16.0 / 9.0)));
+	HTS_CHECK(std::isnan(RoadShareOfHeight(10.0, -5.0, 89.0, 0.0)));
 }
