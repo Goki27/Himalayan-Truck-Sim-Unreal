@@ -17,6 +17,8 @@ struct HTSWORLDGENCORE_API FHtsGroundCheck
 	double Edges = 0.0;              // metres of strip edge measured
 	double BuriedM = 0.0;            // metres of edge where the ground is above the road surface (by more than 0.1 m)
 	double FloatingM = 0.0;          // metres of edge where the surface is more than 3 m over the ground (the apron cannot reach it)
+	double RaisedM = 0.0;            // metres of edge more than 0.5 m over the ground (what a vertical apron shows as a wall there)
+	double WallM = 0.0;              // metres of edge whose apron shows a vertical face more than 0.5 m over the ground (with a verge band: only where the bank does not reach the ground)
 	struct FSpot { FVector3d P; double Depth; int32 Road; bool bBuried; };
 	TArray<FSpot> Worst;             // the worst spots (one per 10 m of road at most)
 };
@@ -28,6 +30,8 @@ struct HTSWORLDGENCORE_API FHtsStrip
 	int32 Cls = 0;
 	bool bBridge = false;
 	double Skirt = 0.6;                     // apron depth under the outer edges (a bridge deck shows a girder fascia)
+	double VergeBandM = 0.0;                // a level band beyond each outer edge before the apron goes down (the 1:1 corridor: the carve's flat verge); 0: the vertical apron of the 19:1 maps
+	double VergeBankH = 0.0;                // ... then a bank down to the ground, metres out per metre down (the carve's fill slope)
 	double Hw = 0.0, Half = 0.0, Crown = 0.0, Length = 0.0;
 	bool bPoor = false;
 	double PassM = 0.0;                     // the width two trucks need to pass (0: not measured): Build() records the stretches of this strip that the fold guard squeezes below it

@@ -64,6 +64,8 @@ struct HTSWORLDGENCORE_API FHtsMesherOptions
 	bool bDeckLineJoints = false;            // G14 (corridor): a joint of a deck and a plain road cuts the road's end on the deck's own start line (perpendicular to the deck, where the kit's abutment
 	                                         // stands), not on the bisector; the deck keeps its tangent: no road mesh over a deck's footprint. Off = the 19:1 mitre (Kumaon unchanged)
 	double DeckLineMaxBendDeg = 70.0;        // ... for bends up to this, and only while the road's own end blend can turn that far without folding (DeckLineMaxTurnDeg); past it the bisector stays
+	double VergeBandM = 0.0;                 // K40 (corridor): every strip edge goes on level for this width, then down a bank at VergeBankH (m out per m down) to the ground, instead of the vertical
+	double VergeBankH = 0.0;                 // apron that showed as a brown wall over the 4 m landscape grid; 0 = the apron (the 19:1 maps unchanged)
 	const FHtsCarveInputs* Water = nullptr;       // lakes and rivers: a road that crosses one becomes a deck (and the OSM bridges, FHtsCarveInputs::OsmBridges)
 	FHtsOsmBridgeOptions OsmBridges;         // a road that an OSM bridge lies on becomes a deck over the stretch
 	FHtsOsmTunnelOptions OsmTunnels;         // a road that an OSM tunnel lies on becomes a tunnel over the stretch where a hill stands over it (register row I105)
@@ -99,6 +101,8 @@ struct HTSWORLDGENCORE_API FHtsMesherStats
 	double EdgeM = 0.0;              // strip edge measured against the ground (bridges and tunnels excluded)
 	double BuriedEdgeM = 0.0;        // ... of which the ground is above the road surface
 	double FloatingEdgeM = 0.0;      // ... of which the road is more than 3 m above the ground
+	double RaisedEdgeM = 0.0;        // ... of which the road is more than 0.5 m above the ground (a vertical apron's wall)
+	double WallEdgeM = 0.0;          // ... of which the apron shows a vertical face over 0.5 m (K40: with the verge band, where the bank ends in the air)
 	int32 PoorStrips = 0;
 	int32 StripTris = 0;
 	int32 Pads = 0;

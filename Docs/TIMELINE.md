@@ -4,7 +4,7 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sun 1 Nov 11:40 (corridor accepted; producer tests in the editor)
+Last update: Sun 1 Nov 15:50 (road edge K40 in the level (look27); start spots fixed (D-START2); traffic fix in its own session, Play check next)
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
@@ -32,6 +32,7 @@ Last update: Sun 1 Nov 11:40 (corridor accepted; producer tests in the editor)
 | 25 | Traffic: reverse through a junction onto a side road (forced hairpin-0 scene) | traffic | P2 | 0 % | Mon 2 Nov 18:00 | after the in-game corridor check |
 | 26 | Far-terrain horizon ring (no blue map edge at the Kosi gorge; 30 m DEM, 40 km) | road | P1 | 0 % | Sun 1 Nov 18:00 | region button R2g |
 | 27 | Canopy-corrected DEM (SRTM reads tree tops: Majkhali box cuts, pale flat ridges); ETH canopy height 10 m CC BY 4.0 | road | P0 | 0 % | Tue 3 Nov 18:00 | starts Sun after #11; then R2i junction smoothing; includes the hairpin-apex ground (outer side 4 m above the road on 23 of 39) + apex blocks |
+| 28 | Road edge: no brown vertical wall (D-EDGE1, K40: verge band + bank to the ground in the landscape's soil; producer 1 Nov "road too above the ground") + start spots on their lanes (D-START2) | head (road) | P0 | 95 % | Sun 1 Nov 17:00 | level look27 on build #64: raised edge 781 km -> 1.6 km, check 12086 traces 0 missed, decks 216 ok, seams as look25; tests 784/784 + 49,834/49,834 + UiCore 201/201; waits for the producer's drive (after traffic's Play check) |
 | 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P0 | 90 % | Sun 1 Nov 18:00 (was Mon 2 Nov) | cab wheel fixed 9c2315086 (30 Oct); 1 Nov producer: "turning is not moving": a held key stopped at the comfort bend (55 m at 40 km/h) = D-STEER3 (held key widens to 0.35 g, 36 m), build #62; producer: "spins too fast, at speed too little" = D-STEER4 (steady hand 390 deg/s at the cab wheel, at speed straight to 0.35 g in 0.7 s), 754/754 tests, editor build #63; waits for the producer's drive |
 | 20 | Optimization picks (Nanite→LODs, AO half) | perf | P2 | 0 % | Mon 2 Nov | head decides (standing yes) |
 | 21 | People + animals (Mass AI) | traffic | P3 | 10 % | after the full map | research done |

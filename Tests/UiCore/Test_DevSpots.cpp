@@ -255,12 +255,14 @@ HTS_TEST(DevSpots_Break_ManySpotsAreAllRead)
 namespace
 {
 	/** The nearest point of a road centreline of graph_v2.json (x east, y NORTH) to a game point (y south): distance, the road's half width there, the direction of the segment (game axes). */
-	struct DevRoadHit { double Dist = 1e18, Limit = 0.0, Dx = 1.0, Dy = 0.0; double Way = 0.0; };
+	struct DevRoadHit { double Dist = 1e18, Limit = 0.0, Dx = 1.0, Dy = 0.0; double Way = 0.0; double Px = 0.0, Py = 0.0; };      // P = the nearest centreline point (game axes)
 
-	DevRoadHit DevNearestRoad(const HtsWorld::Json& Roads, double X, double Y)
+	// graph_v2.json is in the corridor GRID frame (x east, y north); game = (x - OffX, -y - OffY) (HtsCorridorRoads::FFrame: OffX = x0 + half, OffY = -y0 + half from terrain.json;
+	// on this map OffY = -4: D-START2 first measured against a centreline 4 m off and stood in the oncoming lane, traffic session 1 Nov)
+	DevRoadHit DevNearestRoad(const HtsWorld::Json& Roads, double X, double Y, double OffX, double OffY)
 	{
 		DevRoadHit Best;
-		const double Yn = -Y;
+		const double Xg = X + OffX, Yn = -(Y + OffY);
 		for (const HtsWorld::Json& R : Roads.Items)
 		{
 			const HtsWorld::Json* S = R.Find("samples");
@@ -272,8 +274,8 @@ namespace
 				const double Ax = A.NumberAt(1), Ay = A.NumberAt(2), Bx = B.NumberAt(1), By = B.NumberAt(2);
 				const double Dx = Bx - Ax, Dy = By - Ay, L2 = Dx * Dx + Dy * Dy;
 				if (L2 < 1e-9) continue;
-				const double T = std::fmin(1.0, std::fmax(0.0, ((X - Ax) * Dx + (Yn - Ay) * Dy) / L2));
-				const double D = std::hypot(Ax + Dx * T - X, Ay + Dy * T - Yn);
+				const double T = std::fmin(1.0, std::fmax(0.0, ((Xg - Ax) * Dx + (Yn - Ay) * Dy) / L2));
+				const double D = std::hypot(Ax + Dx * T - Xg, Ay + Dy * T - Yn);
 				if (D >= Best.Dist) continue;
 				const HtsWorld::Json& Q = T < 0.5 ? A : B;
 				// samples [s, x, y, z, hw, curv, ml, mr, ...]: the lane limit is min(hw, ml, mr) (graph_v2's own rule, the narrower side to be safe)
@@ -282,6 +284,7 @@ namespace
 				const double L = std::sqrt(L2);
 				Best.Dx = Dx / L; Best.Dy = -Dy / L;
 				Best.Way = R.NumberOr("way", 0.0);
+				Best.Px = Ax + Dx * T - OffX; Best.Py = -(Ay + Dy * T) - OffY;
 			}
 		}
 		return Best;
@@ -317,13 +320,21 @@ HTS_TEST(DevSpots_ProjectFile_CorridorStartOnTopAndEverySpotOnItsLane)
 	std::string Err;
 	HTS_REQUIRE(HtsWorld::ParseJson(HtsUiTest::MustReadProjectFile("Data/Map/AlmoraRanikhet/graph_v2.json"), G, Err));
 	const HtsWorld::Json* Roads = G.Find("roads");
+	double OffX = 0.0, OffY = 0.0;
+	{
+		HtsWorld::Json Tr;
+		HTS_REQUIRE(HtsWorld::ParseJson(HtsUiTest::MustReadProjectFile("Data/Map/AlmoraRanikhet/terrain.json"), Tr, Err));
+		const double Half = 0.5 * (Tr.NumberOr("verts", 0.0) - 1.0) * Tr.NumberOr("quad_m", 0.0);
+		OffX = Tr.NumberOr("x0_m", 0.0) + Half; OffY = -Tr.NumberOr("y0_m", 0.0) + Half;
+		HTS_REQUIRE(Half > 1000.0);
+	}
 	HTS_REQUIRE(Roads && Roads->IsArray() && Roads->Items.size() > 100);
 	int Checked = 0;
 	for (const DevSpot& S : F.Spots)
 	{
 		if (S.Map != "AlmoraRanikhet") continue;
 		++Checked;
-		const DevRoadHit H = DevNearestRoad(*Roads, S.X, S.Y);
+		const DevRoadHit H = DevNearestRoad(*Roads, S.X, S.Y, OffX, OffY);
 		const double Pi = 3.14159265358979323846;
 		const double Hx = std::cos(S.YawDeg * Pi / 180.0), Hy = std::sin(S.YawDeg * Pi / 180.0);
 		const double Along = std::fabs(Hx * H.Dx + Hy * H.Dy);                        // 1 = parallel, either way along the road
@@ -334,8 +345,16 @@ HTS_TEST(DevSpots_ProjectFile_CorridorStartOnTopAndEverySpotOnItsLane)
 	HTS_CHECK(Checked >= 10);
 	// the corridor start is on a two-lane road (a 7 m carriageway: half width 3.5 m, the data narrows a station by a few cm), not a village lane (3 m) or an intermediate road (5.5 m)
 	{
-		const DevRoadHit H = DevNearestRoad(*Roads, F.Spots[0].X, F.Spots[0].Y);
+		const DevRoadHit H = DevNearestRoad(*Roads, F.Spots[0].X, F.Spots[0].Y, OffX, OffY);
 		HTS_CHECK_MSG(H.Limit >= 3.0, "corridor_start on way " + std::to_string(static_cast<long long>(H.Way)) + ": half width " + std::to_string(H.Limit) + " m, a two-lane road has 3.5");
+		// D-START2 (traffic session, 1 Nov): the start stands on the LEFT lane (LHT), its centre half a lane (1.75 m) left of the centreline, and faces along the road (D-START1 stood 0.44 m
+		// right of the centre at a yaw 10.6 deg off: the truck 0.86 m over the centre line, nose into the oncoming lane, and the traffic ran into it)
+		const double Pi = 3.14159265358979323846;
+		const double Hx = std::cos(F.Spots[0].YawDeg * Pi / 180.0), Hy = std::sin(F.Spots[0].YawDeg * Pi / 180.0);
+		const double Lat = (F.Spots[0].X - H.Px) * Hy - (F.Spots[0].Y - H.Py) * Hx;        // + = left of the heading (game y is south: left of (1, 0) is (0, -1))
+		const double Off = std::acos(std::fmin(1.0, std::fabs(Hx * H.Dx + Hy * H.Dy))) * 180.0 / Pi;   // either way along the road
+		HTS_CHECK_MSG(std::fabs(Lat - 0.5 * H.Limit) <= 0.35, "corridor_start: " + std::to_string(Lat) + " m left of the centreline, the left lane centre is at " + std::to_string(0.5 * H.Limit));
+		HTS_CHECK_MSG(Off <= 3.0, "corridor_start: the yaw is " + std::to_string(Off) + " deg off the road direction");
 	}
 	if (HtsTest::G.bVerbose) std::printf("    %d corridor spots checked against graph_v2.json\n", Checked);
 }

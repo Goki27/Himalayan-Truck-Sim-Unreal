@@ -385,6 +385,10 @@ FHtsMesherOptions HtsCorridorRoads::MesherOptions()
 	O.bPadWedge = false;
 	O.bApexes = false;
 	O.bCondition = false;               // no potholes or crumbled edges: OSM maps no smoothness here, so damage would be invented
+	// K40 (producer 1 Nov: "the road is too above from the ground"): the strip edge goes on over the carve's flat verge at road level and down its fill slope to the ground, the formation the
+	// carve cut; the vertical apron showed as a brown wall wherever the 4 m landscape grid could not hold the 0.6 m verge
+	O.VergeBandM = CarveOptions().VergeM;
+	O.VergeBankH = 1.0 / CarveOptions().FillSlope;
 	return O;
 }
 
@@ -637,12 +641,12 @@ FString HtsCorridorRoads::Report(const FResult& R)
 	const FHtsMesherStats& M = R.Mesh;
 	const FHtsCarveOptions CO = CarveOptions();
 	return FString::Printf(TEXT("{\"offset_m\":[%.3f,%.3f],\"pieces\":%d,\"junctions\":%d,\"joints\":%d,\"skipped\":%d,\"strips\":%d,\"stations\":%d,\"width_worst_m\":%.4f,\"narrowed_stations\":%d,")
-		TEXT("\"buried_worst_m\":%.3f,\"pads\":%d,\"pads_built\":%d,\"bridges\":%d,\"tunnels\":%d,\"tips\":%d,\"dead_end_pads\":%d,\"widened\":%d,\"tight_spots\":%d,\"triangles\":%d,\"cells\":%d,")
+		TEXT("\"buried_worst_m\":%.3f,\"edge_m\":%.0f,\"edge_raised_m\":%.0f,\"edge_wall_m\":%.0f,\"pads\":%d,\"pads_built\":%d,\"bridges\":%d,\"tunnels\":%d,\"tips\":%d,\"dead_end_pads\":%d,\"widened\":%d,\"tight_spots\":%d,\"triangles\":%d,\"cells\":%d,")
 		TEXT("\"carve_roads\":%d,\"carve_moved_max_m\":%.2f,\"carve_moved_over_05\":%lld,\"seat_lowered\":%lld,\"seat_max_m\":%.2f,\"terrain_min_m\":%.2f,\"terrain_max_m\":%.2f,")
 		TEXT("\"mouths_under_pad\":%d,\"mouth_above_pad_worst_m\":%.3f,\"mouth_below_pad_worst_m\":%.3f,\"furniture\":\"%s\",\"furniture_triangles\":%d,\"furniture_on_road\":%d,\"furniture_in_keepout\":%d,\"culvert_ways\":%d,\"deck_joints\":%d,\"deck_pads\":%d,\"deck_overruns\":%d,\"deck_overruns_sharp\":%d,\"deck_overrun_worst_m\":%.2f,\"deck_overrun_names\":[%s],")
 		TEXT("\"ground_use\":{\"size\":%d,\"texel_m\":%.3f,\"road_texels\":%lld,\"bare_texels\":%lld},\"design_values\":\"kerb returns FilletM by class; carve: ground %.2f m under the road, drain / parapet band %.1f m at road level beyond the shoulder (1.5 / 1.0 / 0.75 / 0.5 m by class, IRC:52 Table 6.2), cut wedge 1:%.2f (faces 53-63 deg), fill 1:%.2f (SP:73 4.2.3.2), faces up to 50 m; barriers: fill >= 3 m (SP:73 9.7.1), curves R <= 450 m NH/SH + 20 m, R <= 150 m + 100 m, runs >= 50 m (IRC:119)\"}"),
 		R.Frame.OffX, R.Frame.OffY, R.NetStats.Pieces, R.NetStats.Junctions, R.NetStats.Joints, R.NetStats.Skipped, M.Strips, R.Stations, R.WidthWorstM, R.NarrowedStations,
-		R.BuriedWorstM, M.Pads, M.PadsBuilt, RdsBridgeStrips(R), M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
+		R.BuriedWorstM, M.EdgeM, M.RaisedEdgeM, M.WallEdgeM, M.Pads, M.PadsBuilt, RdsBridgeStrips(R), M.Tunnels, M.Tips, M.DeadEndPads, M.Widened, M.TightSpots.Num(), R.Cells.IsValid() ? R.Cells->TriangleCount() : 0, R.Cells.IsValid() ? R.Cells->CellCount() : 0,
 		R.Carve.Roads, R.CarveMovedMaxM, R.Carve.VerticesMovedOver05, R.SeatLowered, R.SeatMaxM, R.Carved.ZMin, R.Carved.ZMax,
 		R.MouthsUnderPad, R.MouthAboveWorstM, R.MouthBelowWorstM, *R.FurnitureStats.ToString().Replace(TEXT("\""), TEXT("'")), R.FurnitureTriangles, R.FurnitureOnRoad, R.FurnitureInKeepOut, R.NetStats.Culverts, R.NetStats.DeckJoints.Num(), R.NetStats.DeckPads, R.DeckOverruns, R.DeckOverrunsSharp, R.DeckOverrunWorstM, *RdsQuotedList(R.DeckOverrunNames), R.GroundUse.Size, R.GroundUse.TexelM, R.GroundUse.RoadTexels, R.GroundUse.BareTexels, CO.SinkM, CO.VergeM, 1.0 / CO.CutSlope, 1.0 / CO.FillSlope);
 }

@@ -867,7 +867,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 	Strips.SetNum(NR);
 	ParallelFor(NR, [&](int32 i)
 	{
-		if (Courses[i].Num() >= 2) { Strips[i].Init(Net.Roads[i], Courses[i], i, Options.bCondition); if (!Net.Roads[i].bBridge && !Net.Roads[i].bTunnel && !Net.Roads[i].bDual) Strips[i].PassM = Options.Widen.TwoTrucksM(); }
+		if (Courses[i].Num() >= 2) { Strips[i].Init(Net.Roads[i], Courses[i], i, Options.bCondition); Strips[i].VergeBandM = Options.VergeBandM; Strips[i].VergeBankH = Options.VergeBankH; if (!Net.Roads[i].bBridge && !Net.Roads[i].bTunnel && !Net.Roads[i].bDual) Strips[i].PassM = Options.Widen.TwoTrucksM(); }
 	});
 	// the ends of the roads that run into a tunnel portal: the hill face leans over their last metres, the ground check leaves them out
 	for (const FHtsJunction& Jn : Net.Junctions)
@@ -981,7 +981,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 		Stats.StripTris += Strips[i].AddToCells(OutCells, Ground, &GroundCheck);
 	}
 
-	Stats.EdgeM = GroundCheck.Edges; Stats.BuriedEdgeM = GroundCheck.BuriedM; Stats.FloatingEdgeM = GroundCheck.FloatingM; Stats.GroundSpots = GroundCheck.Worst;
+	Stats.EdgeM = GroundCheck.Edges; Stats.BuriedEdgeM = GroundCheck.BuriedM; Stats.FloatingEdgeM = GroundCheck.FloatingM; Stats.RaisedEdgeM = GroundCheck.RaisedM; Stats.WallEdgeM = GroundCheck.WallM; Stats.GroundSpots = GroundCheck.Worst;
 
 	// ---- junction surfaces (the network's pads, plus a small pad at every sharp corner where two roads meet end to end)
 	TSet<uint64> Covered;
@@ -1060,7 +1060,7 @@ bool FHtsRoadMesher::Build(const FHtsRoadNetwork& NetIn, const FHtsGeoRef& Geo, 
 			for (int32 k = 0; k <= Ns; ++k) Course.Add(Ea + (Eb - Ea) * (static_cast<double>(k) / Ns));
 			C.Pts = Course;
 			FHtsStrip Conn;
-			Conn.Init(C, Course, NR + Connectors, Options.bCondition);
+			Conn.Init(C, Course, NR + Connectors, Options.bCondition); Conn.VergeBandM = Options.VergeBandM; Conn.VergeBankH = Options.VergeBankH;
 			if (Conn.P.Num() < 2) continue;
 			Conn.Build();
 			Stats.StripTris += Conn.AddToCells(OutCells, Ground, &GroundCheck);

@@ -790,6 +790,124 @@ void CorridorRoads(FChecks& C, const FString& Work)
 			C.Check(bOk && FarB > 0 && NearB == 0 && Fr.FurnitureInKeepOut == 0, FString::Printf(TEXT("K34f hairpin legs: the upper leg's furniture faces the lower leg (%d vertices far from the gap), none of it within 2.25 m of the gap's middle (%d), the audit counts 0 inside (%d) (%s)"), FarB, NearB, Fr.FurnitureInKeepOut, *Fe2));
 		}
 	}
+	// K40 (producer 1 Nov, the corridor from the side: "the road is too above from the ground"): the strip's apron was a vertical face from the edge down to the ground (0.6-8 m), a brown wall
+	// wherever the 4 m landscape grid lies under the edge. With a verge band (the corridor: FHtsMesherOptions VergeBandM = the carve's flat verge, VergeBankH = its fill slope 2H:1V, IRC:SP:73-2018
+	// cl. 4.2.3.2) the edge goes on level over the band, then down the bank to the ground: the carve's own fill, no wall. Where the ground stands above the band (the hill side) the buried face
+	// stays; band 0 = the 19:1 maps' vertical apron, unchanged
+	{
+		struct FApron { double Reach = -1e9, Low = 1e9, WallM2 = 0.0, BankM2 = 0.0, BankDegM2 = 0.0; int32 BandVerts = 0, Tris = 0; double BandZLo = 1e9, BandZHi = -1e9; };
+		// the Skirt triangles of one side (Side -1: game y < Ym) within Win of Xm: reach beyond the edge (Half), the lowest vertex, the visible (centroid 5 cm over the ground) faces steeper
+		// than 60 deg (a wall) and between 10 and 60 deg (a bank, with its mean slope), the vertices at the band's outer edge
+		auto Measure = [](const FHtsMeshCells& Cells, const FHtsHeightField& G, double Xm, double Ym, double Half, double Win, int32 Side, double Band, FApron& A)
+		{
+			for (const auto& Cell : Cells.All()) for (const auto& Sl : Cell.Value.TrisBySlot)
+			{
+				if (Sl.Key != HtsSlots::Skirt) continue;
+				for (int32 t = 0; t + 2 < Sl.Value.Num(); t += 3)
+				{
+					const FVector3d& Pa = Cell.Value.P[Sl.Value[t]]; const FVector3d& Pb = Cell.Value.P[Sl.Value[t + 1]]; const FVector3d& Pc = Cell.Value.P[Sl.Value[t + 2]];
+					const FVector3d Ct = (Pa + Pb + Pc) / 3.0;
+					if (FMath::Abs(Ct.X - Xm) > Win || (Ct.Y - Ym) * Side <= 0.0) continue;
+					for (const FVector3d* Pv : { &Pa, &Pb, &Pc })
+					{
+						const double Lat = FMath::Abs(Pv->Y - Ym) - Half;
+						A.Reach = FMath::Max(A.Reach, Lat); A.Low = FMath::Min(A.Low, Pv->Z);
+						if (Band > 0.0 && FMath::Abs(Lat - Band) <= 0.02) { ++A.BandVerts; A.BandZLo = FMath::Min(A.BandZLo, Pv->Z); A.BandZHi = FMath::Max(A.BandZHi, Pv->Z); }
+					}
+					++A.Tris;
+					const FVector3d Nt = FVector3d::CrossProduct(Pb - Pa, Pc - Pa);
+					const double Area = 0.5 * Nt.Size();
+					if (Area < 1e-6 || Ct.Z <= G.At(Ct.X, Ct.Y) + 0.05) continue;
+					const double Nz = FMath::Abs(Nt.Z) / Nt.Size();
+					if (Nz < 0.5) A.WallM2 += Area;
+					else if (Nz < FMath::Cos(FMath::DegreesToRadians(10.0))) { A.BankM2 += Area; A.BankDegM2 += Area * FMath::RadiansToDegrees(FMath::Acos(Nz)); }
+				}
+			}
+		};
+		// unit: one strip by itself, the 7 m road at z 1003 along game x, over a ground given as a function of game y
+		FTerrain T40; T40.Verts = 129; T40.QuadM = 4.0; T40.X0 = -256.0; T40.Y0 = 256.0; T40.ActorZM = 1000.0; T40.ZScale = 100.0; T40.R16.Init(32768, 129 * 129);
+		const HtsCorridorRoads::FFrame F40 = HtsCorridorRoads::MakeFrame(T40);
+		auto Strip = [&](double Band, double BankH, TFunctionRef<double(double)> GroundAtY, FApron& Neg, FApron& Pos, double& OutEdgeZ)
+		{
+			TArray<float> Gz; Gz.SetNum(129 * 129);
+			const double Corner = F40.Geo.LandscapeCornerM(), Q = F40.Geo.LandscapeQuadM;
+			for (int32 j = 0; j < 129; ++j) for (int32 i = 0; i < 129; ++i) Gz[j * 129 + i] = static_cast<float>(GroundAtY(Corner + j * Q));
+			const FHtsHeightField G(F40.Geo, MoveTemp(Gz));
+			FHtsRoad R; R.Cls = 0; R.Width = 7.0; R.ShoulderM = 0.0; R.Pts = { FVector3d(-100, 0, 1003), FVector3d(100, 0, 1003) };
+			FHtsStrip St; St.Init(R, R.Pts, 0, false); St.VergeBandM = Band; St.VergeBankH = BankH; St.Build();
+			FHtsMeshCells Cells(F40.Geo);
+			St.AddToCells(Cells, &G);
+			OutEdgeZ = St.Vert(St.Stations() / 2, 0).Z;
+			Neg = FApron(); Pos = FApron();
+			Measure(Cells, G, 0.0, 0.0, 3.5, 60.0, -1, Band, Neg); Measure(Cells, G, 0.0, 0.0, 3.5, 60.0, 1, Band, Pos);
+		};
+		FApron An, Ap; double Ez = 0.0;
+		Strip(0.0, 0.0, [](double) { return 1000.0; }, An, Ap, Ez);
+		C.Check(An.Reach < 1e-6 && Ap.Reach < 1e-6 && FMath::Abs(An.Low - 999.95) < 2e-3 && FMath::Abs(Ap.Low - 999.95) < 2e-3,
+			FString::Printf(TEXT("K40 no band (the 19:1 maps): the apron is the vertical face at the edge (reach %.3f / %.3f m) down to 5 cm under the ground (lowest %.3f / %.3f, want 999.950)"), An.Reach, Ap.Reach, An.Low, Ap.Low));
+		Strip(0.6, 2.0, [](double) { return 1000.0; }, An, Ap, Ez);
+		{
+			const double ZB = Ez - 0.04 * 0.6, Want = 0.6 + 2.0 * (ZB - 1000.0) + 0.6;      // + the run-on: 0.3 m into the ground along the 2:1 line
+			const double DegN = An.BankM2 > 0.0 ? An.BankDegM2 / An.BankM2 : 0.0, DegP = Ap.BankM2 > 0.0 ? Ap.BankDegM2 / Ap.BankM2 : 0.0;
+			C.Check(FMath::Abs(An.Reach - Want) < 0.05 && FMath::Abs(Ap.Reach - Want) < 0.05 && An.WallM2 < 0.01 && Ap.WallM2 < 0.01,
+				FString::Printf(TEXT("K40 band 0.6 m + bank 2H:1V over ground 2.9 m below the edge: the bank meets the ground %.2f m beyond the edge (%.3f / %.3f), no visible wall (%.3f / %.3f m2)"), Want, An.Reach, Ap.Reach, An.WallM2, Ap.WallM2));
+			C.Check(An.BandVerts > 0 && Ap.BandVerts > 0 && FMath::Abs(An.BandZLo - ZB) < 0.01 && FMath::Abs(An.BandZHi - ZB) < 0.01 && FMath::Abs(DegN - 26.57) < 0.5 && FMath::Abs(DegP - 26.57) < 0.5,
+				FString::Printf(TEXT("K40 the band's outer edge at road level - 4 %% (%d / %d vertices, z %.3f..%.3f, want %.3f), the bank at 26.6 deg (%.2f / %.2f deg over %.0f / %.0f m2)"), An.BandVerts, Ap.BandVerts, An.BandZLo, An.BandZHi, ZB, DegN, DegP, An.BankM2, Ap.BankM2));
+		}
+		// break: the ground falls away 1:1 from the edge, steeper than 2H:1V: the bank still lands on it, at twice the band's height over the ground (the fill wedge thins at 0.5 per metre)
+		// (the ground is sampled on the 4 m rows: 1002.3 at 4 m out, 998.3 at 8 m, so 1002.2 under the band's outer edge and falling 1:1 beyond it)
+		Strip(0.6, 2.0, [](double Y) { return 1002.8 - FMath::Max(FMath::Abs(Y) - 3.5, 0.0); }, An, Ap, Ez);
+		{
+			const double Gap = Ez - 0.04 * 0.6 - 1002.2, Low = 1002.2 - 2.0 * Gap - 0.3;
+			C.Check(FMath::Abs(An.Reach - (0.8 + 2.0 * Gap)) < 0.05 && FMath::Abs(Ap.Reach - (0.8 + 2.0 * Gap)) < 0.05 && FMath::Abs(An.Low - Low) < 0.01 && FMath::Abs(Ap.Low - Low) < 0.01 && An.WallM2 < 0.01 && Ap.WallM2 < 0.01,
+				FString::Printf(TEXT("K40 break, a 1:1 drop: the bank lands %.2f m beyond the edge (%.3f / %.3f), tucked 0.3 m into the ground (lowest %.3f / %.3f, want %.3f), no wall (%.3f / %.3f m2)"), 0.8 + 2.0 * Gap, An.Reach, Ap.Reach, An.Low, Ap.Low, Low, An.WallM2, Ap.WallM2));
+		}
+		// break: the ground 6 m under the edge, more than the bank can close within BankMaxM (8 m = 4 m of height: a retaining wall's drop, a bridge opening or a spike of the data): the vertical
+		// face stays at the edge, nothing fans out over what lies beside the road (look26: a bank from a lane's 7.6 m spike reached over a truss's abutment line)
+		Strip(0.6, 2.0, [](double) { return 997.0; }, An, Ap, Ez);
+		C.Check(An.Reach < 1e-6 && Ap.Reach < 1e-6 && FMath::Abs(An.Low - 996.95) < 2e-3 && FMath::Abs(Ap.Low - 996.95) < 2e-3,
+			FString::Printf(TEXT("K40 break, ground 6 m down: the vertical face at the edge (reach %.3f / %.3f) down to 5 cm under the ground (lowest %.3f / %.3f, want 996.950)"), An.Reach, Ap.Reach, An.Low, Ap.Low));
+		// break: the ground stands above the band on both sides (a cut): the buried vertical face of 0.6 m, no band, no bank
+		// (and with no bank anywhere on a side the face keeps the plain apron's two rows: as many triangles as with no band)
+		{
+			FApron Pn, Pp; double Ez0 = 0.0;
+			Strip(0.0, 0.0, [](double Y) { return 1003.0 + FMath::Max(FMath::Abs(Y) - 3.5, 0.0); }, Pn, Pp, Ez0);
+			Strip(0.6, 2.0, [](double Y) { return 1003.0 + FMath::Max(FMath::Abs(Y) - 3.5, 0.0); }, An, Ap, Ez);
+			C.Check(An.Reach < 1e-6 && Ap.Reach < 1e-6 && FMath::Abs(An.Low - (Ez - 0.6)) < 2e-3 && FMath::Abs(Ap.Low - (Ez - 0.6)) < 2e-3 && An.Tris == Pn.Tris && Ap.Tris == Pp.Tris && Pn.Tris > 0,
+				FString::Printf(TEXT("K40 break, a cut on both sides: the old 0.6 m face at the edge (reach %.3f / %.3f, lowest %.3f / %.3f, want %.3f), %d / %d triangles as the plain apron's %d / %d"), An.Reach, Ap.Reach, An.Low, Ap.Low, Ez - 0.6, An.Tris, Ap.Tris, Pn.Tris, Pp.Tris));
+		}
+		// integration: a 7 m trunk on a 31 degree sidehill through the corridor build (carve, seat, mesh on the carved ground): the valley side shows band + bank, no wall; the hill side no wall
+		{
+			FCorridor Vc; Vc.Spec.StepM = 5.0;
+			Vc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { FVector2d(-200, 2.2), FVector2d(200, 2.2) }, 1000.05 - 0.6 * 2.2)); Vc.Roads.Last().Width.FinalM = 7.0;      // off the grid lines: the valley edge 2.3 m short of a vertex, where the 4 m grid hung the old apron 0.33 m over the ground
+			FTerrain Vt; Vt.Verts = 129; Vt.QuadM = 4.0; Vt.X0 = -256.0; Vt.Y0 = 256.0; Vt.ActorZM = 1000.0; Vt.ZScale = 100.0; Vt.R16.SetNumUninitialized(129 * 129);
+			for (int32 r = 0; r < 129; ++r) for (int32 c = 0; c < 129; ++c) Vt.R16[r * 129 + c] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt(32768.0 - 0.6 * (Vt.Y0 - r * 4.0) * 12800.0 / Vt.ZScale), 0, 65535));   // z = 1000 - 0.6 y (grid)
+			HtsCorridorRoads::FResult Vr; FString Ve;
+			const bool bV = HtsCorridorRoads::Build(Vc, Vt, Vr, Ve) && Vr.Strips.Strips.Num() > 0;
+			FApron Va, Ha; double Vez = 0.0, ZBv = 0.0; int32 NSt = 0;
+			if (bV)
+			{
+				TArray<float> Cz40; Cz40.SetNum(Vr.Carved.R16.Num()); for (int32 i = 0; i < Cz40.Num(); ++i) Cz40[i] = static_cast<float>(Vr.Frame.Geo.U16ToGameZ(Vr.Carved.R16[i]));
+				const FHtsHeightField Gd(Vr.Frame.Geo, MoveTemp(Cz40));
+				const FHtsStrip& Sv = Vr.Strips.Strips[0];
+				const FVector3d Mid = Sv.P[Sv.P.Num() / 2];
+				Vez = Sv.Vert(Sv.Stations() / 2, 0).Z; ZBv = Vez - 0.04 * 0.6;
+				for (const FVector3d& Ps : Sv.P) NSt += FMath::Abs(Ps.X - Mid.X) <= 60.0 ? 1 : 0;
+				const int32 ValleySide = Gd.At(Mid.X, Mid.Y - 8.0) < Gd.At(Mid.X, Mid.Y + 8.0) ? -1 : 1;
+				Measure(*Vr.Cells, Gd, Mid.X, Mid.Y, 3.5, 60.0, ValleySide, 0.6, Va); Measure(*Vr.Cells, Gd, Mid.X, Mid.Y, 3.5, 60.0, -ValleySide, 0.6, Ha);
+				// the defect itself: the same strip with the vertical apron (band 0) over the same carved ground shows a wall on the valley side
+				FHtsStrip Old = Sv; Old.VergeBandM = 0.0; Old.VergeBankH = 0.0;
+				FHtsMeshCells OldCells(Vr.Frame.Geo); Old.AddToCells(OldCells, &Gd);
+				FApron Vo; Measure(OldCells, Gd, Mid.X, Mid.Y, 3.5, 60.0, ValleySide, 0.0, Vo);
+				C.Check(Vo.WallM2 > 10.0 && Vo.Reach < 1e-6, FString::Printf(TEXT("K40 the defect reproduced: the vertical apron shows %.1f m2 of wall over 120 m of the valley side"), Vo.WallM2));
+			}
+			const double DegV = Va.BankM2 > 0.0 ? Va.BankDegM2 / Va.BankM2 : 0.0;
+			C.Check(bV && Va.WallM2 < 1.0 && Ha.WallM2 < 1.0 && Va.BankM2 > 10.0,
+				FString::Printf(TEXT("K40 sidehill through the corridor build: no visible wall on the valley side (%.2f m2 over 120 m) nor the hill side (%.2f m2); the valley bank %.0f m2 at %.1f deg (the carve's fill face there: the hillside + 2H:1V) (%s)"), Va.WallM2, Ha.WallM2, Va.BankM2, DegV, *Ve));
+			C.Check(bV && Va.BandVerts >= NSt && Va.BandZLo > ZBv - 0.05 && Va.BandZHi < ZBv + 0.05 && Va.Reach < 9.0 && Ha.Reach < 2.0,
+				FString::Printf(TEXT("K40 sidehill: the valley band at road level (%d vertices for %d stations, z %.3f..%.3f, want %.3f), reach %.2f m valley, %.2f m hill"), Va.BandVerts, NSt, Va.BandZLo, Va.BandZHi, ZBv, Va.Reach, Ha.Reach));
+		}
+	}
 }
 
 /** K22 the whole square (producer, 30 Oct: every road in the box, tracks included): with SquareM set, every drivable way with nodes in the square (less MarginM) is a road, cut at

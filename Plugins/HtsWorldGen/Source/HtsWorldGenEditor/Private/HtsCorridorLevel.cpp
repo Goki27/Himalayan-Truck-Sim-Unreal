@@ -12,6 +12,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "HtsCellImport.h"
+#include "HtsCorridorMaterial.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "FileHelpers.h"
@@ -105,6 +106,44 @@ namespace
 	}
 
 	FString LevExternalDir(const TCHAR* Kind, const FString& Map) { return FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / Kind / Map.RightChop(6)); }    // "/Game/" -> Content/
+
+	/**
+	 * D-EDGE1 (1 Nov): the road edge's band and bank (and the vertical faces left) in the landscape's own bare soil. MI_HTS_Road_SKIRT is the gravel_road scan on all four layers: a
+	 * terracotta strip beside every road once the edge turned into a band (look26). A child of the SKIRT instance (its mesh UVs, full dirt) with the STF dirt of the corridor landscape's
+	 * bare layer (Tools/kumaon/ue_landscape_material.py: T_ground_dirt_01, DirtTileM 6 m), tinted by the corridor instance's DirtTint (the measured albedo, HtsCorridorMaterial::SetAlbedo).
+	 * Returns the instance's path, or empty (the edge keeps SKIRT) when a source does not load.
+	 */
+	FString LevVergeMaterial()
+	{
+		const FString Path = TEXT("/Game/HimalayanTruckSim/Roads/Materials/MI_HTS_Road_VERGE"), Short = FPackageName::GetShortName(Path);
+		const FString Stf = TEXT("/Game/ThirdParty/STF/Pack03-LandscapePro/Environment/Landscape/Landscape/T_ground_dirt_01_");
+		auto Tex = [&Stf](const TCHAR* Suf) { const FString N = Stf + Suf; return LoadObject<UTexture>(nullptr, *(N + TEXT(".") + FPackageName::GetShortName(N)), nullptr, LOAD_NoWarn | LOAD_Quiet); };
+		UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HimalayanTruckSim/Roads/Materials/MI_HTS_Road_SKIRT.MI_HTS_Road_SKIRT"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UTexture* Bc = Tex(TEXT("diffuse")); UTexture* Nm = Tex(TEXT("normal")); UTexture* Ro = Tex(TEXT("roughness"));
+		if (!Parent || !Bc || !Nm || !Ro) { UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor level: the verge material needs MI_HTS_Road_SKIRT and the STF dirt textures (%d %d %d %d): the edge keeps SKIRT"), Parent != nullptr, Bc != nullptr, Nm != nullptr, Ro != nullptr); return FString(); }
+		FLinearColor Tint(1.0f, 0.92f, 0.82f);      // the parent landscape's default DirtTint
+		const FString Land = HtsCorridorMaterial::InstancePath;
+		if (const UMaterialInterface* L = LoadObject<UMaterialInterface>(nullptr, *(Land + TEXT(".") + FPackageName::GetShortName(Land)), nullptr, LOAD_NoWarn | LOAD_Quiet)) L->GetVectorParameterValue(FHashedMaterialParameterInfo(FName(TEXT("DirtTint"))), Tint);
+		UPackage* Pkg = CreatePackage(*Path);
+		UMaterialInstanceConstant* MI = LoadObject<UMaterialInstanceConstant>(nullptr, *(Path + TEXT(".") + Short), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const bool bNew = MI == nullptr;
+		if (bNew) MI = NewObject<UMaterialInstanceConstant>(Pkg, *Short, RF_Public | RF_Standalone | RF_Transactional);
+		MI->SetParentEditorOnly(Parent);
+		for (const TCHAR* Layer : { TEXT("Asphalt"), TEXT("Worn"), TEXT("Dirt"), TEXT("Stone") })
+		{
+			MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(FString(Layer) + TEXT("BC"))), Bc);
+			MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(FString(Layer) + TEXT("N"))), Nm);
+			MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(FString(Layer) + TEXT("R"))), Ro);
+		}
+		for (const TCHAR* Tile : { TEXT("TileM"), TEXT("WornTileM"), TEXT("DirtTileM"), TEXT("StoneTileM") }) MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(Tile)), 6.0f);
+		for (const TCHAR* T : { TEXT("AsphaltTint"), TEXT("WornTint"), TEXT("DirtTint"), TEXT("StoneTint") }) MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(FName(T)), Tint);
+		MI->PostEditChange();
+		MI->MarkPackageDirty();
+		if (bNew) FAssetRegistryModule::AssetCreated(MI);
+		if (!UEditorLoadingAndSavingUtils::SavePackages({ Pkg }, false)) { UE_LOG(LogHtsWorldGen, Warning, TEXT("corridor level: %s could not be saved: the edge keeps SKIRT"), *Path); return FString(); }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor level: verge material %s %s (STF dirt, tint %.3f %.3f %.3f)"), *Path, bNew ? TEXT("made") : TEXT("updated"), Tint.R, Tint.G, Tint.B);
+		return Path;
+	}
 }
 
 FVector HtsCorridorLevel::FPlan::CornerCm() const { return GridToWorldCm(X0, Y0, ActorZM); }
@@ -549,6 +588,8 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 		S.SlotMaterials.Add(HtsSlots::Concrete, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
 		S.SlotMaterials.Add(HtsSlots::Steel, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Steel"));
 		S.SlotMaterials.Add(HtsSlots::Rock, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Rock"));
+		const FString Verge = LevVergeMaterial();
+		if (!Verge.IsEmpty()) S.SlotMaterials.Add(HtsSlots::Skirt, Verge);
 		RoadMeshes = FHtsCellImporter::Import(*Roads, S);
 		for (TActorIterator<AStaticMeshActor> It(World); It; ++It) RoadActors += It->GetFolderPath().ToString().StartsWith(S.ActorFolder) ? 1 : 0;
 		// R6 step 4 (31 Oct 2026): the bridge kit's pieces per bridge road (roads/bridge_instances.json from HtsBridgeGlue): one actor per built bridge, an instanced static mesh component per piece
@@ -682,6 +723,8 @@ bool HtsCorridorLevel::AddTile(const FPlan& P, const FString& MaterialPath, cons
 		Sx.SlotMaterials.Add(HtsSlots::Concrete, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
 		Sx.SlotMaterials.Add(HtsSlots::Steel, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Steel"));
 		Sx.SlotMaterials.Add(HtsSlots::Rock, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Rock"));
+		const FString Verge = LevVergeMaterial();
+		if (!Verge.IsEmpty()) Sx.SlotMaterials.Add(HtsSlots::Skirt, Verge);
 		RoadMeshes = FHtsCellImporter::Import(*Roads, Sx);
 		for (TActorIterator<AStaticMeshActor> It(World); It; ++It) RoadActors += It->GetFolderPath().ToString().StartsWith(Sx.ActorFolder) ? 1 : 0;
 		const FString BFile = RoadsDir / TEXT("bridge_instances.json");

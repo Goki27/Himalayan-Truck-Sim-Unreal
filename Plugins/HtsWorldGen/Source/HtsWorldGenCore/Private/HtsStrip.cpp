@@ -10,6 +10,10 @@ namespace
 	constexpr double BridgeFasciaM = 0.9;
 	constexpr double SkirtM = 0.6;
 	constexpr double SkirtMaxM = 8.0;
+	constexpr double VergeFall = 0.04;         // K40: the verge band falls outward as the strip's shoulder does (Build: 4 %)
+	constexpr double BankMaxM = 8.0;           // ... the bank reaches at most this far beyond the band (a 4 m gap at 2H:1V; two 4 m grid cells)
+	constexpr double BankTuckM = 0.3;          // ... and goes on this far down into the ground where it meets it (no sliver of sky between the bank and the landscape's own triangles)
+	constexpr double WallShowsM = 0.5;         // the ground check counts the edge metres whose face shows more than this over the ground
 	constexpr double GuardWinM = 6.0;          // the fold guard averages the curvature over this distance along the road: a smooth inner edge
 
 	double Interp(const TArray<double>& Xs, const TArray<double>& Ys, double X)
@@ -422,44 +426,92 @@ int32 FHtsStrip::AddToCells(FHtsMeshCells& Cells, const FHtsHeightField* Ground,
 			}
 		}
 		NTri += Cells.Add(Keys[Run0], B, HtsSlots::OfClass(Cls));
-		// aprons under the two outer edges
+		// aprons under the two outer edges: a vertical face down to the ground (the 19:1 maps). With a verge band (K40, the 1:1 corridor) the edge goes on level over the band and down the bank
+		// to the ground where the ground lies below the band; the vertical face stays where the ground stands above the band (buried, the hill side), and under a bank that ends in the air
+		const bool bBank = !bBridge && VergeBandM > 0.0 && VergeBankH > 0.0 && Ground && Ground->IsValid();
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			const int32 Col = Side < 0 ? 0 : Nc - 1;
-			FHtsMeshBatch Sk;
-			Sk.P.SetNumUninitialized(2 * M); Sk.N.SetNumUninitialized(2 * M); Sk.UV.SetNumUninitialized(2 * M); Sk.C.SetNumUninitialized(2 * M);
+			// three rows per station (edge, band end, bank foot); a run of this side with no bank anywhere keeps the plain face's two (edge, foot)
+			TArray<FVector3d> Rows; Rows.SetNumUninitialized(3 * M);
+			TArray<FVector3f> Nrm; Nrm.SetNumUninitialized(3 * M);
+			bool bAnyBank = false;
 			for (int32 q = 0; q < M; ++q)
 			{
 				const FVector3d Top = V[(I0 + q) * Nc + Col];
-				double Depth = Skirt;
+				const FVector2d N2 = FVector2d(-T[I0 + q].Y, T[I0 + q].X) * Side;
+				double Depth = Skirt, Raw = 0.0;
 				if (!bBridge && Ground && Ground->IsValid())
 				{
-					const double Raw = Top.Z - Ground->At(Top.X, Top.Y);
+					Raw = Top.Z - Ground->At(Top.X, Top.Y);
 					Depth = FMath::Clamp(Raw + 0.05, SkirtM, SkirtMaxM);
-					if (Check && !(Road && Road->bTunnel) && q + 1 < M && S[I0 + q] >= PortalSkipStart && S[I0 + q] <= Length - PortalSkipEnd)
+				}
+				const FVector3f Nn(static_cast<float>(N2.X), static_cast<float>(N2.Y), 0.f);
+				FVector3d* Row = &Rows[3 * q];
+				FVector3f* Nr = &Nrm[3 * q];
+				for (int32 r = 0; r < 3; ++r) { Row[r] = Top - FVector3d(0, 0, r == 2 ? Depth : 0.5 * Depth * r); Nr[r] = Nn; }
+				double Wall = FMath::Max(Raw, 0.0);         // the height of vertical face that shows over the ground
+				if (bBank)
+				{
+					const FVector2d Out = N2.GetSafeNormal();
+					const FVector3d Bv(Top.X + Out.X * VergeBandM, Top.Y + Out.Y * VergeBandM, Top.Z - VergeFall * VergeBandM);
+					// the bank is the ground plus the band's height over it thinning by 1 / VergeBankH per metre out: the carve's own fill wedge (its face falls at the hillside's slope + the fill
+					// slope, 2H:1V alone on flat ground), so it lands on the ground at Gap * VergeBankH whatever the hillside does, and runs on along its line BankTuckM into the ground. A drop the bank
+					// cannot close within BankMaxM (over 4 m: a retaining wall's height, a bridge opening, a spike of the data) keeps the vertical face: a bank there fanned 8 m out over a
+					// truss's abutment from a lane whose first point stood 7.6 m over the deck (look26, deck 357309433)
+					const double Gap = Bv.Z - Ground->At(Bv.X, Bv.Y);
+					if (Gap > 0.05 && Gap * VergeBankH <= BankMaxM)
 					{
-						const double Seg = FVector2d::Distance(HtsXy(V[(I0 + q + 1) * Nc + Col]), HtsXy(Top));
-						Check->Edges += Seg;
-						const bool bBur = Raw < -0.10, bFlo = Raw > 3.0;
-						if (bBur) Check->BuriedM += Seg;
-						if (bFlo) Check->FloatingM += Seg;
-						if ((bBur || bFlo) && (Check->Worst.Num() == 0 || Check->Worst.Last().Road != Idx || FVector2d::Distance(HtsXy(Check->Worst.Last().P), HtsXy(Top)) > 10.0))
-							Check->Worst.Add({ Top, Raw, Idx, bBur });
+						bAnyBank = true;
+						const double Dk = Gap * VergeBankH;
+						const FVector3d Kv(Bv.X + Out.X * Dk, Bv.Y + Out.Y * Dk, Ground->At(Bv.X + Out.X * Dk, Bv.Y + Out.Y * Dk));
+						const FVector3d Foot = Bv + (Kv - Bv) * (1.0 + BankTuckM / FMath::Max(Bv.Z - Kv.Z, 0.05));
+						Row[1] = Bv; Row[2] = Foot;
+						const FVector3d Up = FVector3d(Out.X * VergeFall, Out.Y * VergeFall, 1.0).GetSafeNormal();
+						const double Fall = (Bv.Z - Foot.Z) / FMath::Max(FVector2d::Distance(HtsXy(Bv), HtsXy(Foot)), 1e-6);
+						const FVector3d Bank = FVector3d(Out.X * Fall, Out.Y * Fall, 1.0).GetSafeNormal();
+						Nr[0] = FVector3f(Up); Nr[1] = FVector3f((Up + Bank).GetSafeNormal()); Nr[2] = FVector3f(Bank);
+						Wall = 0.0;
 					}
 				}
-				const FVector2d N2 = FVector2d(-T[I0 + q].Y, T[I0 + q].X) * Side;
-				const FVector3f Nn(static_cast<float>(N2.X), static_cast<float>(N2.Y), 0.f);
-				const uint8 Wear = C[(I0 + q) * Nc + Col].R;
-				Sk.P[q] = Top; Sk.P[M + q] = Top - FVector3d(0, 0, Depth);
-				Sk.N[q] = Nn; Sk.N[M + q] = Nn;
-				Sk.UV[q] = FVector2f(0.f, static_cast<float>(S[I0 + q])); Sk.UV[M + q] = FVector2f(static_cast<float>(Depth), static_cast<float>(S[I0 + q]));
-				Sk.C[q] = FColor(Wear, 255, 255, 255); Sk.C[M + q] = FColor(Wear, 255, 255, 255);
+				if (Check && !bBridge && Ground && Ground->IsValid() && !(Road && Road->bTunnel) && q + 1 < M && S[I0 + q] >= PortalSkipStart && S[I0 + q] <= Length - PortalSkipEnd)
+				{
+					const double Seg = FVector2d::Distance(HtsXy(V[(I0 + q + 1) * Nc + Col]), HtsXy(Top));
+					Check->Edges += Seg;
+					const bool bBur = Raw < -0.10, bFlo = Raw > 3.0;
+					if (bBur) Check->BuriedM += Seg;
+					if (bFlo) Check->FloatingM += Seg;
+					if (Raw > WallShowsM) Check->RaisedM += Seg;
+					if (Wall > WallShowsM) Check->WallM += Seg;
+					if ((bBur || bFlo) && (Check->Worst.Num() == 0 || Check->Worst.Last().Road != Idx || FVector2d::Distance(HtsXy(Check->Worst.Last().P), HtsXy(Top)) > 10.0))
+						Check->Worst.Add({ Top, Raw, Idx, bBur });
+				}
 			}
-			for (int32 q = 0; q < M - 1; ++q)
+			const int32 NRow = bAnyBank ? 3 : 2;
+			FHtsMeshBatch Sk;
+			Sk.P.SetNumUninitialized(NRow * M); Sk.N.SetNumUninitialized(NRow * M); Sk.UV.SetNumUninitialized(NRow * M); Sk.C.SetNumUninitialized(NRow * M);
+			for (int32 q = 0; q < M; ++q)
 			{
-				FIntVector T1(q, q + 1, M + q + 1), T2(q, M + q + 1, M + q);
-				if (Side < 0) { Swap(T1.Y, T1.Z); Swap(T2.Y, T2.Z); }
-				Sk.Tris.Add(T1); Sk.Tris.Add(T2);
+				const uint8 Wear = C[(I0 + q) * Nc + Col].R;
+				double U = 0.0;
+				for (int32 r = 0; r < NRow; ++r)
+				{
+					const int32 Src = 3 * q + (bAnyBank ? r : 2 * r);
+					if (r) U += (Rows[Src] - Rows[Src - (bAnyBank ? 1 : 2)]).Size();
+					Sk.P[r * M + q] = Rows[Src]; Sk.N[r * M + q] = Nrm[Src];
+					Sk.UV[r * M + q] = FVector2f(static_cast<float>(U), static_cast<float>(S[I0 + q]));
+					Sk.C[r * M + q] = FColor(Wear, 255, 255, 255);
+				}
+			}
+			for (int32 r = 0; r + 1 < NRow; ++r)
+			{
+				for (int32 q = 0; q < M - 1; ++q)
+				{
+					const int32 A = r * M + q, Bn = (r + 1) * M + q;
+					FIntVector T1(A, A + 1, Bn + 1), T2(A, Bn + 1, Bn);
+					if (Side < 0) { Swap(T1.Y, T1.Z); Swap(T2.Y, T2.Z); }
+					Sk.Tris.Add(T1); Sk.Tris.Add(T2);
+				}
 			}
 			NTri += Cells.Add(Keys[Run0], Sk, HtsSlots::Skirt);
 		}
