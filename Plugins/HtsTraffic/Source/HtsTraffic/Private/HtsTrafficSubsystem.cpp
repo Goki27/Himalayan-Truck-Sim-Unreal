@@ -623,7 +623,7 @@ void UHtsTrafficSubsystem::UpdateBodies(float Dt)
 	SolidNow = 0;
 	const auto ToM = [](const FVector& Cm) { return Vec3(Cm.X * 0.01, Cm.Y * 0.01, Cm.Z * 0.01); };
 	const ContactBox PlayerBox{ Vec2(PlayerCentreCm.X * 0.01, PlayerCentreCm.Y * 0.01), Vec2(PlayerFacing.X, PlayerFacing.Y), PlayerHalfSizeCm.X * 0.01, PlayerHalfSizeCm.Y * 0.01,
-		Vec2(PlayerVelocityCmS.X * 0.01, PlayerVelocityCmS.Y * 0.01) };
+		Vec2(PlayerVelocityCmS.X * 0.01, PlayerVelocityCmS.Y * 0.01), PlayerCentreCm.Z * 0.01, PlayerHalfSizeCm.Z * 0.01 }; // with its height: a car under the deck or on the switchback below is no contact
 	const double Horizon = FMath::Max(3.0 * Dt, 0.1); // a few frames
 	const auto Gate = [&](UHtsTrafficShellComponent* Shell)
 	{
@@ -638,8 +638,13 @@ void UHtsTrafficSubsystem::UpdateBodies(float Dt)
 			if (bSolid)
 			{
 				const FVector F = Shell->GetForwardVector(), Ext = Shell->GetScaledBoxExtent(), V = Shell->GetKinematicVelocity();
-				const ContactBox CarBox{ Vec2(C.X * 0.01, C.Y * 0.01), Vec2(F.X, F.Y), Ext.X * 0.01, Ext.Y * 0.01, Vec2(V.X * 0.01, V.Y * 0.01) };
-				if (PredictHardContact(PlayerBox, CarBox, Horizon, ContactRule)) Shell->RequestWreck();
+				const ContactBox CarBox{ Vec2(C.X * 0.01, C.Y * 0.01), Vec2(F.X, F.Y), Ext.X * 0.01, Ext.Y * 0.01, Vec2(V.X * 0.01, V.Y * 0.01), C.Z * 0.01, Ext.Z * 0.01 };
+				if (PredictHardContact(PlayerBox, CarBox, Horizon, ContactRule))
+				{
+					Shell->RequestWreck();
+					UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: a crash with the player seen coming on %s (player %.1f m/s, car %.1f m/s, gap %.2f m): handed over to physics"),
+						Shell->GetOwner() ? *Shell->GetOwner()->GetName() : TEXT("?"), PlayerVelocityCmS.Size() * 0.01, V.Size() * 0.01, Gap);
+				}
 			}
 		}
 		Shell->Rule = ContactRule;
@@ -677,7 +682,8 @@ void UHtsTrafficSubsystem::UpdateBodies(float Dt)
 		ContactBox Near = PlayerBox;
 		Near.HalfLen += 1.0;
 		Near.HalfWidth += 1.0;
-		const ContactBox Mine{ Vec2(P.X * 0.01, P.Y * 0.01), Vec2(F.X, F.Y), Extent.X * 0.01, Extent.Y * 0.01, Vec2(0.0, 0.0) };
+		Near.HalfHeight += 1.0; // one lying on the cab too
+		const ContactBox Mine{ Vec2(P.X * 0.01, P.Y * 0.01), Vec2(F.X, F.Y), Extent.X * 0.01, Extent.Y * 0.01, Vec2(0.0, 0.0), P.Z * 0.01, Extent.Z * 0.01 };
 		const bool bAtRest = Shell && Shell->GetPhysicsLinearVelocity().Size() < 50.0;
 		W.AgainstPlayer = bHasPlayerBody && bAtRest && BoxesOverlap(Near, Mine) ? W.AgainstPlayer + Dt : 0.0f;
 		if ((W.Age > 30.0f && !bSeen) || W.Age > 120.0f || W.AgainstPlayer > 2.0f)

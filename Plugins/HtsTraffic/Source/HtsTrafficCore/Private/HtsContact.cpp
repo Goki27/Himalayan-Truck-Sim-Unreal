@@ -61,6 +61,8 @@ namespace Hts
 	bool BoxesOverlap(const ContactBox& A, const ContactBox& B)
 	{
 		if (!Finite(A) || !Finite(B)) return false;
+		// one under the other (a bridge, a stacked switchback): apart, whatever the plan view says
+		if (A.HalfHeight > 0.0 && B.HalfHeight > 0.0 && IsFinite(A.Z) && IsFinite(B.Z) && std::fabs(A.Z - B.Z) > A.HalfHeight + B.HalfHeight) return false;
 		const Vec2 Fa = A.Forward.Normalized(), Fb = B.Forward.Normalized();
 		const Vec2 D = B.Centre - A.Centre;
 		for (const Vec2& Axis : { Fa, Fa.Right(), Fb, Fb.Right() }) // separating axes: the faces of both boxes
@@ -79,7 +81,18 @@ namespace Hts
 			P.Centre = P.Centre + P.Velocity * T;
 			C.Centre = C.Centre + C.Velocity * T;
 			if (!BoxesOverlap(P, C)) continue;
-			const Vec2 N = C.Centre - P.Centre; // the line between them stands in for the contact normal
+			// the contact normal is the face axis the boxes overlap least along, pointing from the truck to the car (1 Nov: the line between the
+			// centres lies along the road for a car beside a 10 m truck's front quarter, so a brush at 43 km/h past the standing truck counted as
+			// 43 km/h into it and the car was launched onto the parapet); a car not coming closer along it is leaving or brushing past
+			const Vec2 Fa = P.Forward.Normalized(), Fc = C.Forward.Normalized(), D = C.Centre - P.Centre;
+			Vec2 N;
+			double Least = Unlimited;
+			for (const Vec2& Axis : { Fa, Fa.Right(), Fc, Fc.Right() })
+			{
+				const double Depth = Reach(P, Fa, Axis) + Reach(C, Fc, Axis) - std::fabs(D.Dot(Axis));
+				if (Depth < Least) { Least = Depth; N = D.Dot(Axis) >= 0.0 ? Axis : Axis * -1.0; }
+			}
+			if ((C.Velocity - P.Velocity).Dot(N) >= 0.0) return false;
 			return IsHardHit(Vec3(N.X, N.Y, 0.0), Vec3(Player.Velocity.X, Player.Velocity.Y, 0.0), Vec3(Car.Velocity.X, Car.Velocity.Y, 0.0), Rule);
 		}
 		return false;

@@ -2080,3 +2080,61 @@ bool FHtsTrafficDumpTest::RunTest(const FString& Parameters)
 	Sys->ClearVehicles();
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficCorridorStartNoWreckTest, "Hts.Traffic.TheStandingTruckAtTheCorridorStartLaunchesNoVehicle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FHtsTrafficCorridorStartNoWreckTest::RunTest(const FString& Parameters)
+{
+	// the producer, 1 Nov 2026: the truck parked at the corridor start (D-START1, NH 109) and the RCC deck spot, 0 km/h, with buses and cars on the
+	// parapet blocks, over the valley and on their sides down the slope: wrecks thrown by physics (the 14:33 Play log, five wrecks against the
+	// standing truck). The game's traffic around the standing truck (its 9.8 x 2.6 m box) at both spots, three minutes each: no vehicle is handed
+	// to physics (Corridor_TrafficAroundTheStandingTruckAtTheStartIsNeverLaunched is the same in the core with the brain's boxes)
+	UHtsTrafficSubsystem* Sys = HtsTestSubsystem();
+	if (!TestNotNull(TEXT("editor world / HtsTrafficSubsystem"), Sys)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	FString Error;
+	const FString Corridor = FPaths::ProjectDir() / TEXT("Data/Map/AlmoraRanikhet/graph_v2.json");
+	if (!TestTrue(TEXT("the corridor graph loads"), Sys->LoadGraph(Corridor, Error))) { AddError(Error); return false; }
+	struct FSpot { const TCHAR* Name; double X, Y, Z, Yaw; };
+	const FSpot Spots[] = { { TEXT("corridor_start"), 10456.41, 4366.07, 1495.1, 122.4 }, { TEXT("deck_685432679"), 12842.69, 3684.17, 1591.5, -124.8 } };
+	for (const FSpot& S : Spots)
+	{
+		Sys->ClearVehicles();
+		Sys->DestroyWrecks();
+		Sys->SetQuality(Hts::QualityLevel::High); // as the game's auto-start does
+		Sys->SetDensityScale(1.5f);
+		Sys->SetObserverPos(FVector2D(S.X, S.Y));
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		const FVector At(S.X * 100.0, S.Y * 100.0, S.Z * 100.0 + 150.0);
+		const FRotator Facing(0.0, S.Yaw, 0.0);
+		AActor* Truck = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Facing, At), Params);
+		UBoxComponent* Box = NewObject<UBoxComponent>(Truck);
+		Box->SetBoxExtent(FVector(490.0, 130.0, 150.0));
+		Truck->SetRootComponent(Box);
+		Box->RegisterComponent();
+		Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Truck->SetActorLocationAndRotation(At, Facing);
+		Sys->SetPlayerActorOverride(Truck);
+		Sys->PrefillAwayFromObserver(60.0);
+		Sys->SetPaused(false);
+		int32 MaxWrecks = 0, MaxSolid = 0, OnRoad = 0;
+		const int32 Frames = 3600;
+		for (int32 F = 0; F < Frames; ++F)
+		{
+			Sys->StepSimulation(0.05);
+			MaxWrecks = FMath::Max(MaxWrecks, Sys->WreckCount());
+			MaxSolid = FMath::Max(MaxSolid, Sys->SolidBodyCount());
+			OnRoad += Sys->HasPlayerBody() ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("%s: 180 s around the standing truck (on a road %d of %d frames): up to %d solid bodies, %d wreck(s)"), S.Name, OnRoad, Frames, MaxSolid, MaxWrecks));
+		TestEqual(FString::Printf(TEXT("%s: the truck stands on a road every frame"), S.Name), OnRoad, Frames);
+		TestTrue(FString::Printf(TEXT("%s: traffic came near the standing truck (solid bodies)"), S.Name), MaxSolid > 0);
+		TestEqual(FString::Printf(TEXT("%s: no vehicle was handed to physics around the standing truck"), S.Name), MaxWrecks, 0);
+		Sys->SetPlayerActorOverride(nullptr);
+		Truck->Destroy();
+	}
+	Sys->DestroyWrecks();
+	Sys->ClearVehicles();
+	return true;
+}

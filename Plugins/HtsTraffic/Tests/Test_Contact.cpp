@@ -178,3 +178,56 @@ HTS_TEST(Contact_AJamAtAHairpinNeverRollsAVehicle)
 	HTS_CHECK(PredictHardContact(Standing, Box(7.5, 0.3, 180, 2.0, 0.9, -10.0, 0.0), 0.1, R));
 	HTS_CHECK(PredictHardContact(Box(0, 0, 0, 4.8, 1.5, 4.0, 0.0), Box(6.2, 0, 0, 2.0, 0.9, 0.0, 0.0), 0.1, R)); // 14 km/h into a standing car
 }
+
+HTS_TEST(Contact_TrafficPassingTheStandingTruckAtRoadSpeedIsNoCrash)
+{
+	// the producer, 1 Nov 2026 (corridor, NH 109, the truck parked at 0 km/h across the centre line): buses and cars thrown onto the parapet
+	// blocks and down the valley slope. Oncoming traffic passing the standing truck at 30-50 km/h with its box a few centimetres into the truck's
+	// (the boxes carry the mirrors) was a crash: the line between the centres, the stand-in for the contact normal, points along the road when a
+	// 4 m car is beside a 10 m truck's front quarter, so the car's whole speed counted as speed into the truck and it was launched at 12 m/s
+	const ContactRule R;
+	const ContactBox Truck = Box(0, 0, 0, 4.9, 1.3);
+	HTS_CHECK(!PredictHardContact(Truck, Box(3.0, 2.2, 180, 2.0, 0.95, -12.0, 0.0), 0.1, R));   // a car beside the front quarter, 5 cm in, 43 km/h
+	HTS_CHECK(!PredictHardContact(Truck, Box(-3.5, 2.2, 180, 2.0, 0.95, -12.0, 0.0), 0.1, R));  // beside the rear quarter, moving away
+	HTS_CHECK(!PredictHardContact(Truck, Box(4.0, -2.3, 0, 5.5, 1.25, 13.9, 0.0), 0.1, R));     // a bus overtaking on the other side at 50 km/h
+	HTS_CHECK(!PredictHardContact(Truck, Box(6.2, 2.1, 175, 2.0, 0.95, -11.0, 1.0), 0.1, R));   // a car clipping the front corner while it swerves
+	// on a hairpin the car comes past turned against the truck: still a brush along it
+	HTS_CHECK(!PredictHardContact(Box(0, 0, 30, 4.9, 1.3), Box(1.0, 3.0, 200, 2.0, 0.95, -9.0, -2.0), 0.1, R));
+	// a car leaving the truck is never a crash, whatever its speed
+	HTS_CHECK(!PredictHardContact(Truck, Box(7.0, 0.0, 0, 2.0, 0.95, 12.0, 0.0), 0.1, R));
+	// what stays a crash: a car into the standing truck's nose or tail at speed, the truck driving into a car
+	HTS_CHECK(PredictHardContact(Truck, Box(7.0, 0.3, 180, 2.0, 0.95, -12.0, 0.0), 0.1, R));
+	HTS_CHECK(PredictHardContact(Truck, Box(-7.0, -0.2, 0, 2.0, 0.95, 10.0, 0.0), 0.1, R));
+	HTS_CHECK(PredictHardContact(Box(0, 0, 0, 4.9, 1.3, 4.0, 0.0), Box(6.9, 0, 0, 2.0, 0.95), 0.1, R));
+	// a car turning square into the truck's side at speed is a crash too
+	HTS_CHECK(PredictHardContact(Truck, Box(0.5, 3.4, -90, 2.0, 0.95, 0.0, -10.0), 0.1, R));
+}
+
+HTS_TEST(Contact_ACarOnAnotherLevelIsNeverStruck)
+{
+	// a bridge over a road, a switchback stacked over the next: a car driving under (or over) the standing truck shares its plan view, not its
+	// height. The prediction saw a box in a box and handed it to physics at road speed, in mid-air above or under the deck
+	const ContactRule R;
+	ContactBox Truck = Box(0, 0, 0, 4.9, 1.3);
+	Truck.Z = 1591.5 + 1.5;
+	Truck.HalfHeight = 1.5;
+	ContactBox Under = Box(0.5, -3.5, 90, 2.0, 0.95, 0.0, 12.0); // crossing square under the deck at 43 km/h
+	Under.Z = 1584.0 + 0.8;
+	Under.HalfHeight = 0.8;
+	HTS_CHECK(!BoxesOverlap(Truck, Under));
+	HTS_CHECK(!PredictHardContact(Truck, Under, 0.1, R));
+	ContactBox Above = Under;
+	Above.Z = 1598.0;
+	HTS_CHECK(!PredictHardContact(Truck, Above, 0.1, R));
+	// on the truck's own level the same car is a crash, and a box without a height (the 2-D callers) is taken as on the same level
+	ContactBox Level = Under;
+	Level.Z = 1591.5 + 0.8;
+	ContactBox Touching = Level;
+	Touching.Centre.Y = -2.0;
+	HTS_CHECK(BoxesOverlap(Truck, Touching));
+	HTS_CHECK(PredictHardContact(Truck, Level, 0.1, R));
+	HTS_CHECK(PredictHardContact(Truck, Box(0.5, -3.5, 90, 2.0, 0.95, 0.0, 12.0), 0.1, R));
+	// a broken height is no proof of another level: the plan view decides
+	Level.Z = NoValue;
+	HTS_CHECK(PredictHardContact(Truck, Level, 0.1, R));
+}

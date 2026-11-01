@@ -4,6 +4,7 @@
 // game frame of the level (road's HtsCorridorRoads::FFrame: x - OffX, -y - OffY, z unchanged).
 #include "HtsTest.h"
 
+#include "HtsContact.h"
 #include "HtsGraph.h"
 #include "HtsGraphV2.h"
 #include "HtsNetwork.h"
@@ -17,6 +18,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -1195,5 +1197,232 @@ HTS_TEST(Debug_CorridorNear)
 				for (int T = 0; T <= 16; ++T) Bulge = Max(Bulge, (Cn.BezierPoint(T / 16.0).XY() - Vec2(Jn.X, Jn.Y)).Length());
 		std::printf("    junction %4d at (%.0f, %.0f) %s, %d arms, step back %.1f m, connectors reach %.1f m from the node\n", static_cast<int>(J), Jn.X, Jn.Y, ToString(Jn.Kind),
 			static_cast<int>(Jn.Arms.size()), Jn.R, Bulge);
+	}
+}
+
+/** Where the traffic's graph and another graph (the level's own) part: --filter Debug_GraphDrift --set other=<dir with graph_v2.json + terrain.json>
+ *  [--set x=.. --set y=.. --set r=..]. Per station of the traffic's graph, the distance to the other graph's nearest centreline and the height there. */
+HTS_TEST(Debug_GraphDrift)
+{
+	if (HtsTest::Setting("other").empty()) return;
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	std::string Text, Terrain, Err;
+	const std::string Dir = HtsTest::Setting("other");
+	GV_REQUIRE_MSG(ReadText(Dir + "/graph_v2.json", Text) && ReadText(Dir + "/terrain.json", Terrain), "cannot read " + Dir);
+	GraphV2Frame Frame;
+	GV_REQUIRE_MSG(FrameFromTerrainJson(Terrain, Frame, Err), Err);
+	RoadGraph O;
+	FaultList OF;
+	GV_REQUIRE_MSG(LoadGraphV2(Text, Frame, O, OF), OF.ToText(10));
+	const double Cx = std::atof(HtsTest::Setting("x", "0").c_str()), Cy = std::atof(HtsTest::Setting("y", "0").c_str());
+	const double Rad = std::atof(HtsTest::Setting("r", "1e9").c_str());
+	struct Worst { double Dxy, Dz; int Road; double S, X, Y, Dhw; };
+	std::vector<Worst> All;
+	for (int Ri = 0; Ri < static_cast<int>(C.G.Roads.size()); ++Ri)
+	{
+		const GraphRoad& R = C.G.Roads[static_cast<size_t>(Ri)];
+		for (int I = 0; I < R.N(); ++I)
+		{
+			const size_t K = static_cast<size_t>(I);
+			if (std::hypot(R.X[K] - Cx, R.Y[K] - Cy) > Rad) continue;
+			if (!HtsTest::Setting("road").empty() && (Ri != std::atoi(HtsTest::Setting("road").c_str()) || R.S[K] < std::atof(HtsTest::Setting("s0", "0").c_str()) || R.S[K] > std::atof(HtsTest::Setting("s1", "1e9").c_str()))) continue;
+			double Best = 1e18, BestZ = 0.0, BestHw = 0.0;
+			for (const GraphRoad& Q : O.Roads)
+				for (int J = 0; J + 1 < Q.N(); ++J)
+				{
+					const size_t A = static_cast<size_t>(J), B = A + 1;
+					if (std::fabs(Q.X[A] - R.X[K]) > 60.0 || std::fabs(Q.Y[A] - R.Y[K]) > 60.0) continue;
+					const double Ex = Q.X[B] - Q.X[A], Ey = Q.Y[B] - Q.Y[A], L2 = Ex * Ex + Ey * Ey;
+					const double T = L2 > 1e-12 ? std::clamp(((R.X[K] - Q.X[A]) * Ex + (R.Y[K] - Q.Y[A]) * Ey) / L2, 0.0, 1.0) : 0.0;
+					const double D = std::hypot(Q.X[A] + T * Ex - R.X[K], Q.Y[A] + T * Ey - R.Y[K]);
+					if (D < Best) { Best = D; BestZ = Q.Z[A] + T * (Q.Z[B] - Q.Z[A]); BestHw = Q.Hw[A] + T * (Q.Hw[B] - Q.Hw[A]); }
+				}
+			All.push_back({ Best, R.Z[K] - BestZ, Ri, R.S[K], R.X[K], R.Y[K], R.Hw[K] - BestHw });
+		}
+	}
+	GV_REQUIRE_MSG(!All.empty(), "no station in range");
+	int HwWider = 0; double HwWorst = 0.0;
+	for (const Worst& W : All) { HwWider += W.Dhw > 0.05 ? 1 : 0; HwWorst = std::max(HwWorst, W.Dhw); }
+	std::printf("    half width: %d stations wider in the traffic graph than in the other by over 5 cm, worst %.2f m\n", HwWider, HwWorst);
+	std::vector<double> Dxy, Dz;
+	for (const Worst& W : All) { Dxy.push_back(W.Dxy); Dz.push_back(std::fabs(W.Dz)); }
+	std::sort(Dxy.begin(), Dxy.end());
+	std::sort(Dz.begin(), Dz.end());
+	auto Pct = [](const std::vector<double>& V, double P) { return V[static_cast<size_t>(P * static_cast<double>(V.size() - 1))]; };
+	int Over1 = 0, Over05z = 0;
+	for (const Worst& W : All) { Over1 += W.Dxy > 1.0 ? 1 : 0; Over05z += std::fabs(W.Dz) > 0.5 ? 1 : 0; }
+	std::printf("    %zu stations: xy p50 %.2f p95 %.2f max %.2f m (%d over 1 m); |z| p50 %.2f p95 %.2f max %.2f m (%d over 0.5 m)\n", All.size(), Pct(Dxy, 0.5), Pct(Dxy, 0.95), Dxy.back(), Over1,
+		Pct(Dz, 0.5), Pct(Dz, 0.95), Dz.back(), Over05z);
+	std::sort(All.begin(), All.end(), [](const Worst& A, const Worst& B) { return A.Dxy + std::fabs(A.Dz) > B.Dxy + std::fabs(B.Dz); });
+	for (size_t I = 0; I < All.size() && I < 15; ++I)
+		std::printf("      road %d %s s %.1f at (%.1f, %.1f): xy %.2f m, z %+.2f m\n", All[I].Road, C.G.Roads[static_cast<size_t>(All[I].Road)].Key.c_str(), All[I].S, All[I].X, All[I].Y, All[I].Dxy, All[I].Dz);
+}
+
+/** Where the locator puts a spot (game metres): --filter Debug_LocateSpot --set x=.. --set y=.. --set z=.. [--set yaw=deg]. Prints the nearest roads and their height. */
+HTS_TEST(Debug_LocateSpot)
+{
+	if (HtsTest::Setting("x").empty()) return;
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	Network Net;
+	FaultList NF;
+	Net.Build(C.G, NetworkOptions(), NF);
+	RoadLocator Loc;
+	Loc.Build(Net);
+	const Vec2 P(std::atof(HtsTest::Setting("x").c_str()), std::atof(HtsTest::Setting("y").c_str()));
+	const double Z = std::atof(HtsTest::Setting("z", "0").c_str()), Yaw = std::atof(HtsTest::Setting("yaw", "0").c_str()) * 3.14159265358979 / 180.0;
+	RoadLocation L;
+	const bool bOk = Loc.Locate(P, Z, -1, L, Vec2(std::cos(Yaw), std::sin(Yaw)));
+	std::printf("    locate (%.2f, %.2f) z %.2f: %s road %d s %.1f d %.2f\n", P.X, P.Y, Z, bOk ? "on" : "NOT ON A ROAD", L.Road, L.S, L.D);
+	if (bOk)
+	{
+		// the centre of the truck's own lane (a two-lane road: half the half width either side; the side by the way it faces) and its heading there
+		const Road& Rd = Net.RoadOf(L.Road);
+		const bool bWith = Rd.Tangent(L.S).Dot(Vec2(std::cos(Yaw), std::sin(Yaw))) >= 0.0;
+		const double LaneD = (bWith ? -1.0 : 1.0) * 0.5 * Rd.HalfWidth(L.S); // left-hand traffic: with the road at negative d (the brain's, as Play logs show)
+		const Vec3 Q = Rd.Pos(L.S, LaneD);
+		const Vec2 T = Rd.Tangent(L.S) * (bWith ? 1.0 : -1.0);
+		std::printf("    own lane centre d %.2f: x %.2f y %.2f z %.2f yaw %.1f (a %.1f m wide truck there clears the centre line by %.2f m; where it stands now: %.2f)\n", LaneD, Q.X, Q.Y, Q.Z,
+			std::atan2(T.Y, T.X) * 180.0 / 3.14159265358979, 2.6, std::fabs(LaneD) - 1.3, LaneD * L.D > 0.0 ? std::fabs(L.D) - 1.3 : -std::fabs(L.D) - 1.3);
+	}
+	for (int R = 0; R < Net.RoadCount(); ++R)
+	{
+		const Road& Rd = Net.RoadOf(R);
+		double S = 0.0, D = 0.0;
+		Rd.Project(P, S, D);
+		if (std::fabs(D) > 15.0 || (Rd.Pos(S, D).XY() - P).Length() > 15.0) continue;
+		std::printf("      road %d %s s %.1f d %.2f half %.2f z %.2f (dz %+.2f) tangent.facing %+.2f\n", R, Net.GraphRoadOf(R).Key.c_str(), S, D, Rd.HalfWidth(S), Rd.Point(S).Z, Rd.Point(S).Z - Z, Rd.Tangent(S).Dot(Vec2(std::cos(Yaw), std::sin(Yaw))));
+	}
+}
+
+/** A game road id (the network's, as the Play log prints it) at s: --filter Debug_NetRoadAt --set road=N --set s=S. */
+HTS_TEST(Debug_NetRoadAt)
+{
+	if (HtsTest::Setting("road").empty()) return;
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	Network Net;
+	FaultList NF;
+	Net.Build(C.G, NetworkOptions(), NF);
+	const int R = std::atoi(HtsTest::Setting("road").c_str());
+	GV_REQUIRE_MSG(R >= 0 && R < Net.RoadCount(), "no road " + Show(R));
+	const double S = std::atof(HtsTest::Setting("s", "0").c_str());
+	const Road& Rd = Net.RoadOf(R);
+	const Vec3 P = Rd.Point(S);
+	std::printf("    net road %d (%s, %.1f m, half %.2f) at s %.1f: x %.2f y %.2f z %.2f\n", R, Net.GraphRoadOf(R).Key.c_str(), Rd.Length(), Rd.HalfWidth(S), S, P.X, P.Y, P.Z);
+}
+
+namespace
+{
+	/** The truck standing at a spot (game metres, yaw degrees) with the game's traffic around it for Seconds: what the shells would do. Launched = a
+	 *  car the engine's contact prediction hands to physics (UpdateBodies: PredictHardContact with the shells' boxes, the mirrors included);
+	 *  Brushes = steps a car's box is inside the truck's at all; OffRoad = steps a car near the truck has its body more than 0.3 m past its road's edge. */
+	struct StandingScene
+	{
+		bool bOnRoad = false;
+		int Launched = 0, Brushes = 0, OffRoad = 0, Near = 0;
+		std::string First;
+	};
+
+	StandingScene StandAt(const CorridorData& C, double X, double Y, double Z, double YawDeg, double Seconds)
+	{
+		StandingScene Out;
+		Network Net;
+		FaultList NF;
+		NetworkOptions NO;
+		NO.Places.VergeUsableMax = 0.0; // the game's (D75)
+		Net.Build(C.G, NO, NF);
+		RoadLocator Loc;
+		Loc.Build(Net);
+		TrafficWorld W;
+		W.Init(Net, WorldParams());
+		SpawnPlanner P;
+		SpawnParams Sp;
+		Sp.Profile = ProfileFor(QualityLevel::High);
+		Sp.Profile.DensityScale = 1.5; // DefaultGame.ini
+		Sp.VisibleSpawnLimit = 450.0;  // the game's (D78)
+		P.Init(Net, Sp);
+		const double Yaw = YawDeg * Pi / 180.0;
+		const Vec2 At(X, Y), F(std::cos(Yaw), std::sin(Yaw));
+		// the player's Tahr 6x4 as the subsystem measures it (its colliding parts' box: 9.8 x 2.6 m with the mirrors), in halves (D80)
+		const double TruckHalfLen = 4.9, TruckHalfWidth = 1.3;
+		std::vector<Body> Parts;
+		Body Cover;
+		Out.bOnRoad = Loc.MakePlayerParts(At, Z, F, Vec2(), TruckHalfLen, TruckHalfWidth, -1, Parts) > 0 && Loc.MergePlayerParts(Parts, Cover);
+		if (!Out.bOnRoad) return Out;
+		W.SetPlayerParts(Parts);
+		const std::vector<SpawnObserver> Obs{ SpawnObserver{ At, Vec2() } };
+		P.Prefill(W, Obs);
+		P.Welcome(W, Obs[0], -1, 4, 300.0, 60.0);
+		const ContactRule Rule;
+		const ContactBox Truck{ At, F, TruckHalfLen, TruckHalfWidth, Vec2() };
+		std::set<int> Gone;
+		for (double T = 0.0; T < Seconds; T += 0.05)
+		{
+			P.Update(W, Obs, 0.05);
+			W.Step(0.05);
+			for (int I = 0; I < W.VehicleCount(); ++I)
+			{
+				const WorldVehicle& V = W.VehicleAt(I);
+				if (V.bRemove || V.Brain.Type == nullptr || Gone.count(V.Brain.Id) > 0) continue;
+				const VehiclePose Pose = W.PoseOf(V);
+				if ((Pose.Position.XY() - At).Length() > 40.0) continue;
+				++Out.Near;
+				// the shell is the model's box: the brain's length, its width and 0.15 m of mirror a side (design value: the catalogue cars' mirrors)
+				const ContactBox Car{ Pose.Position.XY(), Pose.Forward, 0.5 * V.Brain.Type->Length, 0.5 * V.Brain.Type->Width + 0.15, Pose.Forward * Pose.Speed };
+				const Road& Rd = Net.RoadOf(V.Brain.RoadId);
+				if (std::fabs(V.Brain.D) + 0.5 * V.Brain.Type->Width > Rd.HalfWidth(V.Brain.S) + 0.3 && !Net.IsConnectorRoad(V.Brain.RoadId)) ++Out.OffRoad;
+				Out.Brushes += BoxesOverlap(Truck, Car) ? 1 : 0;
+				if (PredictHardContact(Truck, Car, 0.1, Rule))
+				{
+					++Out.Launched;
+					Gone.insert(V.Brain.Id); // in the game it leaves the simulation as a wreck
+					if (Out.First.empty())
+						Out.First = "t " + Show(T) + " " + V.Brain.Type->Name + " road " + Show(V.Brain.RoadId) + " s " + Show(V.Brain.S) + " d " + Show(V.Brain.D) + " at " + Show(Pose.Speed) + " m/s";
+				}
+			}
+		}
+		return Out;
+	}
+}
+
+HTS_TEST(Corridor_TrafficAroundTheStandingTruckAtTheStartIsNeverLaunched)
+{
+	// the producer, 1 Nov 2026: the truck parked at the corridor start (D-START1, NH 109, Data/Dev/dev_spots.json corridor_start), 0 km/h, and the
+	// buses and cars around it lay on the parapet blocks, hung over the valley, one on its side down the slope: the contact prediction handed passing
+	// traffic to physics as wrecks at road speed. Three minutes of the game's traffic around the standing truck: no car is ever launched
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	struct Spot { const char* Name; double X, Y, Z, Yaw; };
+	// the developer spots the producer stood at on 1 Nov (dev_spots.json; z = the road there): the start, the RCC deck approach (the 14:33 Play log's
+	// five wrecks against the truck), the Kosi arch bridge, the hairpin above Kosi
+	const Spot Spots[] = { { "corridor_start", 10456.41, 4366.07, 1495.1, 122.4 }, { "deck_685432679", 12842.69, 3684.17, 1591.5, -124.8 },
+		{ "kosi_arch", 7475.17, 880.97, 0.0, 103.5 }, { "hairpin_kosi", 7415.96, 38.92, 0.0, 83.6 } };
+	const std::string Only = HtsTest::Setting("spot");
+	for (const Spot& S : Spots)
+	{
+		if (!Only.empty() && Only != S.Name) continue;
+		double Z = S.Z;
+		if (Z == 0.0) // the road's own height under the spot
+		{
+			Network Net;
+			FaultList NF;
+			Net.Build(C.G, NetworkOptions(), NF);
+			double Best = 1e18;
+			for (int R = 0; R < Net.RoadCount(); ++R)
+			{
+				double Sr = 0.0, Dr = 0.0;
+				Net.RoadOf(R).Project(Vec2(S.X, S.Y), Sr, Dr);
+				const double Dist = (Net.RoadOf(R).Pos(Sr, Dr).XY() - Vec2(S.X, S.Y)).Length() + std::fabs(Dr);
+				if (Dist < Best) { Best = Dist; Z = Net.RoadOf(R).Point(Sr).Z; }
+			}
+		}
+		const StandingScene Sc = StandAt(C, S.X, S.Y, Z, S.Yaw, std::atof(HtsTest::Setting("seconds", "180").c_str()));
+		std::printf("    %-15s on road %d: %d launched, %d brush steps, %d off-road steps of %d near%s%s\n", S.Name, Sc.bOnRoad ? 1 : 0, Sc.Launched, Sc.Brushes, Sc.OffRoad, Sc.Near,
+			Sc.First.empty() ? "" : "; first: ", Sc.First.c_str());
+		HTS_CHECK_MSG(Sc.bOnRoad, std::string(S.Name) + ": the truck is not on a road");
+		HTS_CHECK_MSG(Sc.Near > 100, std::string(S.Name) + ": no traffic came near the truck, the scene proves nothing");
+		HTS_CHECK_MSG(Sc.Launched == 0, std::string(S.Name) + ": " + Show(Sc.Launched) + " launched, first " + Sc.First);
 	}
 }
