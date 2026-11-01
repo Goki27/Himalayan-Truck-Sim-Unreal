@@ -47,7 +47,7 @@ HTS_TEST(Steering_Feel_Key_Ramp_Lag_And_Pad)
 {
 	SteeringFeel F;
 	Run(F, 0.5, 1.0, false, 2.0);
-	HTS_CHECK_NEAR(F.SmoothValue(), 1.0 - std::pow(1.0 - 0.5 / F.PressS, F.Ease), 0.02);   // the ease-out ramp: fast at first, the whole lock in PressS
+	HTS_CHECK_NEAR(F.SmoothValue(), 0.5 / F.PressS, 0.02);                // a steady hand (D-STEER4): a straight ramp, the whole lock in PressS
 	Run(F, 2.5, 1.0, false, 2.0);
 	HTS_CHECK_NEAR(F.SmoothValue(), 1.0, 1e-9);                           // full lock at walking pace
 	HTS_CHECK(F.LaggedValue() > 0.97);
@@ -329,8 +329,9 @@ HTS_TEST(Steering_Key_ETS_Like_Ramp)
 	SteeringFeel F;
 	double T = 0.0, At025 = -1.0, Full = -1.0;
 	while (T < 3.0) { F.Update(Dt, 1.0, false, 1.4, 0.0, L, Lock); T += Dt; if (At025 < 0.0 && T >= 0.25 - 1e-9) At025 = F.LaggedValue(); if (Full < 0.0 && F.LaggedValue() >= 0.97) Full = T; }
-	HTS_BAND("5 km/h: the road wheels after 0.25 s (share of the lock), the head's ~0.35", At025, 0.28, 0.42);
-	HTS_BAND("5 km/h: 97 % of the whole lock after (s), the head's 1.0-1.2", Full, 0.95, 1.3);
+	// D-STEER4 (2026-11-01, "the steering spins so fast"): a steady hand instead of D-STEER2's burst (0.33 of the lock in 0.25 s, about 700 deg/s at the cab wheel)
+	HTS_BAND("5 km/h: the road wheels after 0.25 s (share of the lock), a steady hand", At025, 0.06, 0.20);
+	HTS_BAND("5 km/h: 97 % of the whole lock after (s)", Full, 1.3, 1.7);
 	// the hairpin: at 20 km/h the whole lock is there (a 12 m hairpin needs atan(L / 12) = 23 deg, the Tahr's tightest turn 44)
 	SteeringFeel H;
 	for (int I = 0; I < 120 * 3; ++I) H.Update(Dt, 1.0, false, 20.0 / 3.6, 0.0, L, Lock);
@@ -417,47 +418,62 @@ HTS_TEST(Steering_Latency_Budget_Key_To_Road_Wheels_Yaw_And_Cab_Picture)
 	}
 }
 
-// the producer, 2026-11-01, on the 1:1 corridor: "turning left or right it is not moving, taking so much time". A held key at speed stopped at the comfortable bend
-// (AASHTO design side friction, 0.23 g at 40 km/h = a 55 m radius), so the truck could not follow a hill road's bends. D-STEER3: a tap still gives the comfortable bend;
-// a key held on widens the lock to the laden truck's static rollover threshold (0.35 g, FHWA / UMTRI) over about a second; let go, the next press starts gentle again.
-HTS_TEST(Steering_Key_Held_Tightens_To_The_Truck_Limit_At_Speed)
+// the producer, 2026-11-01, on the 1:1 corridor, after D-STEER3: "when I press D the steering spins so fast, and when I have speed and press D it moves very little". D-STEER4: the key is
+// a hand turning the wheel at a steady rate, no burst: the whole lock at walking pace in PressS (a straight ramp), and at speed it goes straight for the bend at the laden truck's static
+// rollover threshold (0.35 g, FHWA / UMTRI; no comfortable-bend stage), reached in AtSpeedS from 40 km/h; a short press gives its share of it.
+HTS_TEST(Steering_Key_Steady_Hand_And_The_Truck_Limit_At_Speed)
 {
 	const Spec S = MakeTahrSpec(true);
 	const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), L = S.SteerWheelbase, Dt = 1.0 / 120.0, LimitG = 0.35;
 	auto LatG = [&](double Share, double V) { return V * V * std::tan(Share * Lock) / L / Gravity; };
+	// walking pace: the cab wheel turns like a brisk hand (about one turn a second), never a spin; the whole lock in about 1.5 s
+	{
+		SteeringFeel F;
+		double Prev = 0.0, MaxRate = 0.0, Full = -1.0, T = 0.0;
+		while (T < 3.0)
+		{
+			F.Update(Dt, 1.0, false, 1.4, 0.0, L, Lock); T += Dt;
+			const double W = std::fabs(SteeringWheelAngle(F.LaggedValue() * Lock));
+			MaxRate = std::max(MaxRate, (W - Prev) / Dt); Prev = W;
+			if (Full < 0.0 && F.LaggedValue() >= 0.97) Full = T;
+		}
+		HTS_BAND("5 km/h: fastest turn of the cab steering wheel (deg/s), a brisk hand", Rad2Deg(MaxRate), 300.0, 420.0);
+		HTS_BAND("5 km/h: 97 % of the whole lock after (s)", Full, 1.3, 1.7);
+	}
 	for (const double Kmh : { 40.0, 60.0, 80.0 })
 	{
 		const double V = Kmh / 3.6;
 		SteeringFeel F;
-		const double Comfort = F.LockFor(V, L, Lock);
-		for (int I = 0; I < 36; ++I) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);                     // a tap of 0.3 s
-		HTS_CHECK(F.SmoothValue() <= Comfort + 1e-9);                                                // a tap: never past the comfortable bend
-		double Held = 0.3;
-		for (; Held < 3.0; Held += Dt) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);
-		std::printf("    %.0f km/h: a tap stays at %.2f g; held 3 s: %.1f deg of the road wheels, a bend of %.2f g (limit %.2f g), radius %.0f m\n", Kmh, LatG(Comfort, V),
-			Rad2Deg(F.LaggedValue() * Lock), LatG(F.LaggedValue(), V), LimitG, L / std::max(1e-6, std::tan(F.LaggedValue() * Lock)));
-		HTS_CHECK_NEAR(LatG(F.LaggedValue(), V), LimitG, 0.03);                                      // held: the truck's limit, never more
-		// let go and press again: gentle again
-		for (int I = 0; I < 120; ++I) F.Update(Dt, 0.0, false, V, 0.0, L, Lock);
-		for (int I = 0; I < 36; ++I) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);
-		HTS_CHECK(F.SmoothValue() <= Comfort + 1e-9);
+		const double Limit = F.LockFor(V, L, Lock);
+		double T = 0.0;
+		for (; T < 0.3 - 1e-9; T += Dt) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);
+		const double Short = F.LaggedValue() / Limit;
+		for (; T < 1.0 - 1e-9; T += Dt) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);
+		const double At1 = LatG(F.LaggedValue(), V);
+		double Peak = 0.0;
+		for (; T < 3.0; T += Dt) { F.Update(Dt, 1.0, false, V, 0.0, L, Lock); Peak = std::max(Peak, LatG(F.LaggedValue(), V)); }
+		std::printf("    %.0f km/h: a 0.3 s press gives %.0f %% of the limit; held 1 s %.2f g, 3 s %.1f deg = a %.0f m bend at %.2f g (limit %.2f g)\n", Kmh, Short * 100.0, At1,
+			Rad2Deg(F.LaggedValue() * Lock), L / std::max(1e-6, std::tan(F.LaggedValue() * Lock)), LatG(F.LaggedValue(), V), LimitG);
+		HTS_CHECK(Short >= 0.25);                                                                    // a short press already steers
+		HTS_CHECK_NEAR(At1, LimitG, 0.03);                                                           // held a second: the truck's limit
+		HTS_CHECK(Peak <= LimitG + 0.03);                                                            // never past it
 	}
-	// a hill road's bend at 40 km/h: a 40 m radius needs 0.31 g, past the comfortable bend: a held key gets there within 2 s
+	// a hill road's bend at 40 km/h: a 40 m radius needs 0.31 g: within a second
 	{
 		const double V = 40.0 / 3.6, Need = std::atan(L / 40.0) / Lock;
 		SteeringFeel F;
 		double T = 0.0;
 		while (F.LaggedValue() < Need && T < 5.0) { F.Update(Dt, 1.0, false, V, 0.0, L, Lock); T += Dt; }
-		HTS_BAND("40 km/h: into a 40 m bend with the key held after (s)", T, 0.3, 2.0);
+		HTS_BAND("40 km/h: into a 40 m bend with the key held after (s)", T, 0.3, 1.0);
 	}
-	// the other side too, and switching sides restarts the gentle tap
+	// the other side: from the left limit to the right limit at 40 km/h within two ramps and the lag
 	{
 		const double V = 40.0 / 3.6;
 		SteeringFeel F;
-		const double Comfort = F.LockFor(V, L, Lock);
-		for (int I = 0; I < 120 * 3; ++I) F.Update(Dt, -1.0, false, V, 0.0, L, Lock);
+		for (int I = 0; I < 120 * 2; ++I) F.Update(Dt, -1.0, false, V, 0.0, L, Lock);
 		HTS_CHECK_NEAR(LatG(-F.LaggedValue(), V), LimitG, 0.03);
-		for (int I = 0; I < 36; ++I) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);
-		HTS_CHECK(F.SmoothValue() <= Comfort + 1e-9);
+		double T = 0.0;
+		while (F.LaggedValue() < 0.95 * F.LockFor(V, L, Lock) && T < 5.0) { F.Update(Dt, 1.0, false, V, 0.0, L, Lock); T += Dt; }
+		HTS_BAND("40 km/h: left limit to right limit (s)", T, 0.5, 2.0);
 	}
 }
