@@ -4,21 +4,21 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sat 31 Oct 18:15
+Last update: Sun 1 Nov 10:20 (restart after the producer's stop 31 Oct 18:00-1 Nov 10:13)
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
-| 1 | look20-24 test runs + famous-spots tour | road | P0 | 85 % | Sat 31 Oct 21:30 (was 20:00) | lock wait (traffic idle lock 17:20-17:37); then #58 → FurnCells full → look23 (~19:40) → look24 |
+| 1 | look20-24 test runs + famous-spots tour | road | P0 | 90 % | Sun 1 Nov 12:30 | restarted 10:13: t23 tour → FurnCells full → #59 → look24 (~12:10) |
 | 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 100 % | Sat 31 Oct 15:20 | DONE 15:02 (Result: Succeeded) |
 | 3 | Sky check: night headlights + wet ground not white | sky | P0 | 100 % | Sat 31 Oct 17:15 | DONE ~16:30: beam proven with the lamp check on every frame (road in beam 0.15 cd/m², a real 5 lux dipped beam gives ~0.13) |
 | 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 100 % | Sat 31 Oct 22:00 | DONE except hairpin-apex blocks + apex ground (moved to #27): walls removed, P2 valley blocks in, brown road fixed, hairpin grade K33c in look23 |
-| 5 | Kosi arch: road joint + arch shape | road + bridge-builder | P0 | 65 % | Sat 31 Oct 21:30 (was 20:00) | FOUND: the whole bridge kit stood 4 m sideways since look18 (G14n 7ad3e75cc fixes); earlier seam/C20 numbers measured the kit edge; look23 re-measures |
+| 5 | Kosi arch: road joint + arch shape | road + bridge-builder | P0 | 80 % | Sun 1 Nov 12:30 | look23: seams 2 of 143 >2 cm (worst 8.4 cm), kit on the centreline; FOUND: the whole bridge kit stood 4 m sideways since look18 (G14n 7ad3e75cc fixes); earlier seam/C20 numbers measured the kit edge; look23 re-measures |
 | 6 | Kakrighat gantry + all big boards on the route | env-gap | P1 | 100 % | Sat 31 Oct 20:00 | DONE: in game, same-place frame = visual review 38; open: drains in the rock face (env-gap) |
 | 7 | Traffic: 20 of 76 hairpin stand-offs → 0 | traffic | P1 | 100 % | Sat 31 Oct 21:00 | DONE aad243c60: 74/76 through, 0 contacts; hairpin 0 covered by the entry rule (head decision) |
-| 8 | Packaged 3-bridge drive | bridge-builder | P1 | 60 % | Sat 31 Oct 21:00 (was 19:00) | waits for the truss gradient fix (#24) + road mirror + look22 |
+| 8 | Packaged 3-bridge drive | bridge-builder | P1 | 60 % | Sun 1 Nov 14:30 | waits for the truss gradient fix (#24) + road mirror + look22 |
 | 9 | Kumaon trial (old map restored) | road | P1 | 100 % | Sat 31 Oct 21:00 | DONE 16:25: 126/126 repaired, -4.3 % memory, committed; full FurnCells repair (1353) after look22 |
 | 10 | Visual review desk (numbered pictures + feedback) | visual-review | P0 | ongoing | every look run | 11 images posted |
-| 11 | CORRIDOR ACCEPTED (roads + everything on and near the road) | all | P0 | 80 % | Sun 1 Nov 12:00 | after tasks 1-9 |
+| 11 | CORRIDOR ACCEPTED (roads + everything on and near the road) | all | P0 | 80 % | Sun 1 Nov 18:00 (was 12:00) | after tasks 1-9 |
 | 12 | Region button: 4-tile test | road | P0 | 40 % | Sun 1 Nov 18:00 | R1-R2b in main |
 | 13 | Full map roads: Uttarakhand | road + env-gap | P0 | 5 % | Fri 6 Nov (was Wed 4 Nov) | after 12 + 27 |
 | 14 | Full map roads: Himachal, Ladakh, Nepal | road + env-gap | P1 | 0 % | Sun 8 Nov | sign data being collected |
