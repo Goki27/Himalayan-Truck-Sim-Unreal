@@ -65,7 +65,7 @@ namespace HtsVeh
 	{
 	public:
 		double PressS = 1.4;               // s from the centre to the whole lock with a key held at a walking pace, a straight ramp: the cab wheel turns about 390 deg/s, one turn a second (design value)
-		double AtSpeedS = 0.7;             // s from the centre to the speed's lock (the bend at LimitLatMs2) from AtSpeedFromKmh on (design value); from HairpinFullKmh the time blends towards it
+		double AtSpeedS = 0.45;             // s from the centre to the speed's lock (the bend at LimitLatMs2) from AtSpeedFromKmh on (design value); from HairpinFullKmh the time blends towards it
 		double AtSpeedFromKmh = 40.0;
 		double ReturnS = 0.4;              // s of the ramp from the full lock back to the centre when the key is let go at a walking pace (the road wheels are under 1 deg after about 0.5 s: the head's 0.5 s)
 		double Ease = 3.0;                 // the shape of the return: 1 = a straight ramp, more = faster at first and easing into the centre
@@ -73,7 +73,8 @@ namespace HtsVeh
 		double AlignGain = 0.6;                                                   // the return is quicker by this share at 2000 N m of self-aligning torque ...
 		double SpeedGain = 0.5;                                                   // ... and by this share at 30 m/s
 		double HairpinFullKmh = 20.0, HairpinFadeKmh = 30.0;                      // the whole lock up to 20 km/h (a hairpin), the truck's bend from 30 km/h
-		double LimitLatMs2 = 0.35 * 9.80665;                                      // the bend a key goes for at speed: the laden truck's static rollover threshold (0.35 g: FHWA, UMTRI)
+		double LimitLatMs2 = 0.6 * 9.80665;                                       // the bend a key goes for at speed: 0.6 g, the empty truck's grip / rollover range (design value, D-STEER5;
+		                                                                          // 0.35 g, the laden rollover threshold, made the producer brake for every 30-50 m bend at 50 km/h: past 0.6 g the truck physics rolls or slides)
 
 		/** The share of the lock a key may reach at a speed: the whole lock at a hairpin's speed, from there the bend at LimitLatMs2 (never less than either). */
 		double LockFor(double SpeedMs, double WheelbaseM, double MaxSteerRad) const

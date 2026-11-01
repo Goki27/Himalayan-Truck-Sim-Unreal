@@ -191,6 +191,12 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 - **Decision:** both start on NH 109 way 146819557 at the Almora end (game 10456.41 / 4366.07, left lane, yaw 122.4 towards Kosi); the spot test now asks for a two-lane road (half width >= 3.0 m) within 600 m of the terrain's start; break test: the old lane fails (half width 1.50 m).
 - **Open:** the terrain's own start (`terrain.json start`, the corridor build) still names the lane; move it in the generator at the next corridor build.
 
+**D-STEER5 At speed the key goes for 0.6 g in 0.45 s** (the producer, 2026-11-01 evening: "the steering response is very late; at speed I have to brake to turn")
+- **Finding:** D-STEER4 capped the key at speed to 0.35 g (the LADEN rollover threshold) and took 0.7 s: at 50 km/h no bend under 56 m (the corridor has 30-50 m bends on 17 % of the route), so a 40 m bend at 50 km/h was never reached with the key held (test: 5 s timeout).
+- **Decision:** `SteeringFeel::LimitLatMs2` 0.6 g (the empty truck's grip / rollover range, a design value; past it the truck physics rolls or slides), `AtSpeedS` 0.45 s.
+- **Tests:** VehicleCore 761 / 761; new: 50 km/h into a 40 m bend within 0.6 s (red on D-STEER4: never); 40 km/h into a 40 m bend 0.15-0.6 s.
+- **Risk / open:** a laden truck can now be steered past its rollover limit (realistic, but it needs the physics to roll it); the producer also says the BRAKES are "the worst": not looked at yet.
+
 **D-STEER4 The key is a steady hand, and at speed it goes for the truck's bend at once** (the producer, 2026-11-01, an hour after D-STEER3: "when I press D the steering spins so fast, and when I get speed and press D it moves very less")
 - **Finding:** at walking pace D-STEER2's ease-out burst turned the cab wheel about 700°/s at the start (a third of the lock in 0.25 s); at speed a press still went for the comfortable bend first (D-STEER3 only widened it after 0.4-1.4 s held).
 - **Decision:** a pressed key ramps the steering in a straight line: the whole lock at walking pace in 1.4 s (the cab wheel at about 390°/s, one turn a second), and from 40 km/h the speed's lock in 0.7 s (blending between 20 and 40 km/h). The speed's lock is the bend at 0.35 g (laden static rollover threshold, FHWA / UMTRI) with no comfort stage; below 20 km/h the whole lock. The return when the key is let go is unchanged (eased, 0.4 s, quicker with speed and the road's pull). Supersedes D-STEER2's ramp and D-STEER3.

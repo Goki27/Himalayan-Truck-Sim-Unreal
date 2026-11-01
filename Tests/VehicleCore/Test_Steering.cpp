@@ -59,10 +59,10 @@ HTS_TEST(Steering_Feel_Key_Ramp_Lag_And_Pad)
 	double T63 = -1.0;
 	for (int I = 1; I < 600 && T63 < 0.0; ++I) { const double V = H.Update(1.0 / 120.0, 1.0, true, 2.0, 0.0, Wb, Max); if (V >= 0.63 * H.SmoothValue()) T63 = I / 120.0; }
 	HTS_BAND("the stick: time for the road wheels to follow a step to 63 % (lag, s)", T63, 0.05, 0.35);
-	// the lock the speed allows: 2 degrees of the road wheels at 80 km/h
+	// the lock the speed allows: about 4 degrees (D-STEER5, 0.6 g) of the road wheels at 80 km/h
 	SteeringFeel S;
 	Run(S, 3.0, 1.0, false, 22.2);
-	HTS_BAND("held key at 80 km/h: the lock (fraction)", S.LaggedValue(), 0.03, 0.09);
+	HTS_BAND("held key at 80 km/h: the lock (fraction)", S.LaggedValue(), 0.05, 0.15);          // D-STEER5: the 0.6 g bend (was 0.35 g: 0.03 .. 0.09)
 	// bad numbers
 	SteeringFeel B;
 	const double Bad[] = { std::nan(""), std::numeric_limits<double>::infinity(), -1e300 };
@@ -345,7 +345,7 @@ HTS_TEST(Steering_Key_ETS_Like_Ramp)
 		for (int I = 0; I < 120 * 3; ++I) { G.Update(Dt, 1.0, false, V, 0.0, L, Lock); if (Reach < 0.0 && G.LaggedValue() >= 0.95 * G.LockFor(V, L, Lock)) Reach = (I + 1) * Dt; }
 		const double Deg = Rad2Deg(G.LaggedValue() * Lock), LatG = V * V * std::tan(G.LaggedValue() * Lock) / L / Gravity;
 		std::printf("    held key at %.0f km/h: %.1f deg of the road wheels (95 %% after %.2f s), a bend of %.2f g (comfort %.2f g)\n", Kmh, Deg, Reach, LatG, ComfortLatMs2(V) / Gravity);
-		HTS_CHECK(Deg < 10.0 && Reach > 0.0 && Reach < 1.0);
+		HTS_CHECK(Deg < 20.0 && Reach > 0.0 && Reach < 1.0);
 		HTS_CHECK_NEAR(LatG, G.LimitLatMs2 / Gravity, 0.03);
 	}
 	// let go after the whole lock at a walking pace: back under 1 degree in about 0.5 s; quicker at speed in a bend
@@ -421,10 +421,12 @@ HTS_TEST(Steering_Latency_Budget_Key_To_Road_Wheels_Yaw_And_Cab_Picture)
 // the producer, 2026-11-01, on the 1:1 corridor, after D-STEER3: "when I press D the steering spins so fast, and when I have speed and press D it moves very little". D-STEER4: the key is
 // a hand turning the wheel at a steady rate, no burst: the whole lock at walking pace in PressS (a straight ramp), and at speed it goes straight for the bend at the laden truck's static
 // rollover threshold (0.35 g, FHWA / UMTRI; no comfortable-bend stage), reached in AtSpeedS from 40 km/h; a short press gives its share of it.
+// D-STEER5 (the producer, 2026-11-01 evening: "the response is very late; at speed I have to brake to turn"): 0.35 g allowed no bend under 56 m at 50 km/h (the corridor has 30-50 m
+// bends on 17 % of the route) and took 0.7 s: the key now goes for 0.6 g (the empty truck's grip / rollover range; past it the truck physics rolls or slides) in 0.45 s.
 HTS_TEST(Steering_Key_Steady_Hand_And_The_Truck_Limit_At_Speed)
 {
 	const Spec S = MakeTahrSpec(true);
-	const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), L = S.SteerWheelbase, Dt = 1.0 / 120.0, LimitG = 0.35;
+	const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), L = S.SteerWheelbase, Dt = 1.0 / 120.0, LimitG = 0.6;
 	auto LatG = [&](double Share, double V) { return V * V * std::tan(Share * Lock) / L / Gravity; };
 	// walking pace: the cab wheel turns like a brisk hand (about one turn a second), never a spin; the whole lock in about 1.5 s
 	{
@@ -464,7 +466,15 @@ HTS_TEST(Steering_Key_Steady_Hand_And_The_Truck_Limit_At_Speed)
 		SteeringFeel F;
 		double T = 0.0;
 		while (F.LaggedValue() < Need && T < 5.0) { F.Update(Dt, 1.0, false, V, 0.0, L, Lock); T += Dt; }
-		HTS_BAND("40 km/h: into a 40 m bend with the key held after (s)", T, 0.3, 1.0);
+		HTS_BAND("40 km/h: into a 40 m bend with the key held after (s)", T, 0.15, 0.6);
+	}
+	// D-STEER5: at 50 km/h a 40 m hill bend (0.49 g) without braking, the key held: within 0.6 s
+	{
+		const double V = 50.0 / 3.6, Need = std::atan(L / 40.0) / Lock;
+		SteeringFeel F;
+		double T = 0.0;
+		while (F.LaggedValue() < Need && T < 5.0) { F.Update(Dt, 1.0, false, V, 0.0, L, Lock); T += Dt; }
+		HTS_BAND("50 km/h: into a 40 m bend with the key held after (s)", T, 0.2, 0.6);
 	}
 	// the other side: from the left limit to the right limit at 40 km/h within two ramps and the lag
 	{
@@ -474,6 +484,6 @@ HTS_TEST(Steering_Key_Steady_Hand_And_The_Truck_Limit_At_Speed)
 		HTS_CHECK_NEAR(LatG(-F.LaggedValue(), V), LimitG, 0.03);
 		double T = 0.0;
 		while (F.LaggedValue() < 0.95 * F.LockFor(V, L, Lock) && T < 5.0) { F.Update(Dt, 1.0, false, V, 0.0, L, Lock); T += Dt; }
-		HTS_BAND("40 km/h: left limit to right limit (s)", T, 0.5, 2.0);
+		HTS_BAND("40 km/h: left limit to right limit (s)", T, 0.4, 1.5);
 	}
 }
