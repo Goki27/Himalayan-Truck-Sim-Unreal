@@ -176,6 +176,10 @@ public:
 	bool UsesCommonUi() const;
 
 	APlayerController* GetPlayerController() const { return Player.Get(); }
+#if !UE_BUILD_SHIPPING
+	/** The developer's jump menu opened a level for a spot (UI/HtsDevSpotMenu.h): that level is a direct drive like a scripted one; the front end of the last level (a menu, its pause) is left behind. */
+	void DevLeaveFrontEnd() { bFrontEnd = false; Player.Reset(); Queue.Reset(); Flow = HtsUi::Flow(); }
+#endif
 
 private:
 	bool TickFrame(float Dt);

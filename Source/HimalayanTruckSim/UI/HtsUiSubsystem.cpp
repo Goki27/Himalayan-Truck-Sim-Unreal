@@ -32,6 +32,9 @@
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "UI/HtsCommonUi.h"
+#if !UE_BUILD_SHIPPING
+#include "UI/HtsDevSpotMenu.h"
+#endif
 #include "UI/HtsUiDiskFs.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "UI/HtsUiStyle.h"
@@ -139,6 +142,9 @@ void UHtsUiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UHtsInputDevices* Devices = Collection.InitializeDependency<UHtsInputDevices>();
 	Super::Initialize(Collection);
 	if (Devices) DeviceEventHandle = Devices->OnDeviceEvent.AddUObject(this, &UHtsUiSubsystem::OnDeviceEvent);
+#if !UE_BUILD_SHIPPING
+	HtsDevMenu::Start();   // the developer's jump menu (DEV button, F10): its own ticker, with or without the UI data
+#endif
 	LoadData();
 	if (!bReady)
 	{
@@ -180,6 +186,9 @@ void UHtsUiSubsystem::Deinitialize()
 {
 	if (UHtsInputDevices* Devices = GetGameInstance() ? GetGameInstance()->GetSubsystem<UHtsInputDevices>() : nullptr) Devices->OnDeviceEvent.Remove(DeviceEventHandle);
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+#if !UE_BUILD_SHIPPING
+	HtsDevMenu::Stop();
+#endif
 	HtsUi::SetCueSink(nullptr);
 	if (InputLog.IsValid() && FSlateApplication::IsInitialized()) FSlateApplication::Get().UnregisterInputPreProcessor(InputLog);
 	InputLog.Reset();

@@ -43,4 +43,6 @@ public:
 private:
 	/** The spawn spot of the career on the ground of this level; false when there is none (the old spawn of the drive game mode is used then). */
 	bool MakeCareerSpawn(FTransform& OutTransform) const;
+	/** The level was opened by the developer's jump menu for a spot (never in Shipping): the drive game mode's start, no menu, no start choice. */
+	bool DevSpotStart() const;
 };

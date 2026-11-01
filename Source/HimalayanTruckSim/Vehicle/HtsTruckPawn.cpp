@@ -1058,6 +1058,76 @@ void AHtsTruckPawn::ResetUpright()
 	if (Sim.IsValid()) Sim->RequestTeleport();
 }
 
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	constexpr float DevJumpWaitS = 30.f;       // the longest wait over a spot whose ground has not streamed in (the level's own start waits about 20 s in the tour runs)
+	constexpr float DevJumpDropCm = 90.f;      // set down a little over the road, as the game mode's spawn: the truck settles on its springs
+}
+
+bool AHtsTruckPawn::DevJumpTo(double XM, double YM, float YawDeg, FString& OutWhy)
+{
+	if (!FMath::IsFinite(XM) || !FMath::IsFinite(YM) || !FMath::IsFinite(YawDeg)) { OutWhy = TEXT("the spot is not a number"); return false; }
+	if (!bGroundReady || !Sim.IsValid()) { OutWhy = TEXT("the truck is still waiting for the ground of its start"); return false; }
+	if (bTowed) { OutWhy = TEXT("this truck is a towed trailer"); return false; }
+	if (Trailer || bTrailerCoupled) { OutWhy = TEXT("a trailer is coupled: it would be left behind"); return false; }
+	if (!bDevJumpPending) DevJumpFrom = GetActorTransform();     // a second pick while waiting keeps the first place to go back to
+	DevJumpXY = FVector2D(XM * 100.0, YM * 100.0);
+	DevJumpYaw = YawDeg;
+	DevJumpWaited = 0.f;
+	if (DevSetDownAt(DevJumpXY, DevJumpYaw)) { bDevJumpPending = false; return true; }
+	// the ground there is not loaded: hold the truck over the spot at its present height (the level streams in around the player) without gravity until a trace finds the road
+	bDevJumpPending = true;
+	Hull->SetEnableGravity(false);
+	UpdateDevJump(0.f);
+	AppendTestLog(FString::Printf(TEXT("DEVJUMP waiting for the ground at %.1f %.1f m"), XM, YM));
+	return true;
+}
+
+bool AHtsTruckPawn::DevSetDownAt(const FVector2D& XYCm, float YawDeg)
+{
+	// the road under the middle, the front and the rear axle (as PutOnRoute does): the truck is set down pitched with the road, not level (on a 15 % grade the nose sat in the road)
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(HtsTruckDevJump), false);
+	Q.AddIgnoredActor(this);
+	const FVector2D D(FMath::Cos(FMath::DegreesToRadians(YawDeg)), FMath::Sin(FMath::DegreesToRadians(YawDeg)));
+	FHitResult H;
+	if (!GetWorld() || !GetWorld()->LineTraceSingleByChannel(H, FVector(XYCm.X, XYCm.Y, 600000.0), FVector(XYCm.X, XYCm.Y, -80000.0), ECC_Visibility, Q)) return false;
+	const float Z = static_cast<float>(H.ImpactPoint.Z);
+	auto GroundZ = [&](const FVector2D& At) { FHitResult G; return GetWorld()->LineTraceSingleByChannel(G, FVector(At.X, At.Y, 600000.0), FVector(At.X, At.Y, -80000.0), ECC_Visibility, Q) ? static_cast<float>(G.ImpactPoint.Z) : Z; };
+	const float Zf = GroundZ(XYCm + D * 340.f), Zr = GroundZ(XYCm - D * 300.f);
+	const float Pitch = FMath::RadiansToDegrees(FMath::Atan2(Zf - Zr, 640.f));
+	SetActorLocationAndRotation(FVector(XYCm.X, XYCm.Y, FMath::Max(Z, 0.5f * (Zf + Zr)) + DevJumpDropCm), FRotator(Pitch, YawDeg, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Hull->SetEnableGravity(true);
+	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	if (Sim.IsValid()) Sim->RequestTeleport();
+	SteerFeel.Reset(); BrakeFeel.Reset(); SteerSmooth = 0.f;
+	AppendTestLog(FString::Printf(TEXT("DEVJUMP set down at %.1f %.1f m, ground %.1f m, yaw %.1f, pitch %.1f deg"), XYCm.X * 0.01, XYCm.Y * 0.01, Z * 0.01f, YawDeg, Pitch));
+	return true;
+}
+
+void AHtsTruckPawn::UpdateDevJump(float Dt)
+{
+	DevJumpWaited += Dt;
+	if (DevSetDownAt(DevJumpXY, DevJumpYaw)) { bDevJumpPending = false; return; }
+	if (DevJumpWaited > DevJumpWaitS)
+	{
+		// the ground never came: back to where the truck was, so the drive goes on
+		bDevJumpPending = false;
+		SetActorTransform(DevJumpFrom, false, nullptr, ETeleportType::TeleportPhysics);
+		Hull->SetEnableGravity(true);
+		Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+		if (Sim.IsValid()) Sim->RequestTeleport();
+		AppendTestLog(FString::Printf(TEXT("DEVJUMP no ground at %.1f %.1f m after %.0f s: the truck is back where it was"), DevJumpXY.X * 0.01, DevJumpXY.Y * 0.01, DevJumpWaited));
+		return;
+	}
+	SetActorLocationAndRotation(FVector(DevJumpXY.X, DevJumpXY.Y, DevJumpFrom.GetLocation().Z), FRotator(0.f, DevJumpYaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+}
+#endif
+
 void AHtsTruckPawn::ApplyLockAid(float Dt)
 {
 	// the driver's lock aid, the core's rule (HtsVeh::LockAid, Test_Locks.cpp; the route drive's autopilot uses the same): both locks asked for while a driven wheel spins, or a wheel hangs with the
@@ -1884,6 +1954,7 @@ void AHtsTruckPawn::Tick(float Dt)
 #if !UE_BUILD_SHIPPING
 	RunKeyScript(FApp::GetDeltaTime());
 	if (bGroundReady && !bPaused) UpdateTestObstacles(Dt);
+	if (bDevJumpPending && !bPaused) UpdateDevJump(Dt);
 #endif
 	if (bPaused)
 	{

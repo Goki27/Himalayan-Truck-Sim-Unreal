@@ -62,6 +62,13 @@ public:
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 
+#if !UE_BUILD_SHIPPING
+	/** The level was opened by the developer's jump menu for a spot of this map (option ?HtsDevSpot=<id>, UI/HtsDevSpotMenu.h): the truck starts there, without the front end or the start choice. */
+	bool IsDevSpotStart() const;
+	/** That spot (game cm, z 0: the truck waits for the ground) and its yaw; false when there is none. */
+	bool ReadDevSpot(FVector& OutCm, float& OutYaw) const;
+#endif
+
 private:
 	bool ReadSpawn(FVector& OutCm, float& OutYaw, float& OutCargo) const;
 	FTransform MakeSpawn(float& OutCargo) const;

@@ -14,6 +14,10 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/SlateRenderer.h"
+#include "Kismet/GameplayStatics.h"
+#if !UE_BUILD_SHIPPING
+#include "UI/HtsDevSpotMenu.h"
+#endif
 #include "UI/HtsUiStyle.h"
 #include "UI/HtsUiSubsystem.h"
 #include "Vehicle/Core/HtsVehAlerts.h"
@@ -34,6 +38,7 @@ bool AHtsDriveGameMode::ReadSpawn(FVector& OutCm, float& OutYaw, float& OutCargo
 	OutYaw = -176.f;
 	OutCargo = 0.f;
 #if !UE_BUILD_SHIPPING                    // the test spot of the arguments file: a Shipping build always starts at the default spot (Docs/SECURITY_POLICY.md)
+	if (ReadDevSpot(OutCm, OutYaw)) return true;   // the developer's jump menu opened this level for one of its spots
 	FString Text;
 	if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Generated/ue_drive_args.json"))))
 	{
@@ -51,6 +56,31 @@ bool AHtsDriveGameMode::ReadSpawn(FVector& OutCm, float& OutYaw, float& OutCargo
 #endif
 	return false;
 }
+
+#if !UE_BUILD_SHIPPING
+bool AHtsDriveGameMode::ReadDevSpot(FVector& OutCm, float& OutYaw) const
+{
+	const FString Id = UGameplayStatics::ParseOption(OptionsString, TEXT("HtsDevSpot"));
+	if (Id.IsEmpty()) return false;
+	HtsUi::DevSpot Spot;
+	FString Why;
+	if (!HtsDevMenu::FindSpotForWorld(GetWorld(), Id, Spot, Why))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("HtsDriveGameMode: dev spot: %s; the usual start is used"), *Why);
+		return false;
+	}
+	OutCm = FVector(Spot.X * 100.0, Spot.Y * 100.0, 0.0);
+	OutYaw = static_cast<float>(Spot.YawDeg);
+	return true;
+}
+
+bool AHtsDriveGameMode::IsDevSpotStart() const
+{
+	FVector P;
+	float Yaw;
+	return ReadDevSpot(P, Yaw);
+}
+#endif
 
 FTransform AHtsDriveGameMode::MakeSpawn(float& OutCargo) const
 {
@@ -73,6 +103,10 @@ void AHtsDriveGameMode::RestartPlayer(AController* NewPlayer)
 {
 	// no player start in the map: the truck is spawned at the spot of the arguments file
 	if (!NewPlayer || NewPlayer->IsPendingKillPending()) return;
+#if !UE_BUILD_SHIPPING
+	if (IsDevSpotStart())
+		if (UHtsUiSubsystem* Ui = UHtsUiSubsystem::Get(this)) Ui->DevLeaveFrontEnd();   // a level the jump menu opened is a direct drive: no menu of the last level over it
+#endif
 	float Cargo = 0.f;
 	const FTransform T = MakeSpawn(Cargo);
 	RestartPlayerAtTransform(NewPlayer, T);

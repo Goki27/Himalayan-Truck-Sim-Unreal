@@ -18,7 +18,7 @@ namespace
 	/** What a shipped game must never carry outside a guard (matched in code and in string literals, not in comments). */
 	const std::vector<std::string>& GateTokens()
 	{
-		static const std::vector<std::string> T = { "ue_drive_args", "traffic_test_args", "HtsDirectDrive", "HtsLang", "claude_temp", "HimalayanTruckSim_UE", "FCommandLine::Get", "FParse::", "GetEnvironmentVariable" };
+		static const std::vector<std::string> T = { "ue_drive_args", "traffic_test_args", "HtsDirectDrive", "HtsLang", "claude_temp", "HimalayanTruckSim_UE", "FCommandLine::Get", "FParse::", "GetEnvironmentVariable", "dev_spots", "HtsDevSpot", "HtsDevMenu" };
 		return T;
 	}
 

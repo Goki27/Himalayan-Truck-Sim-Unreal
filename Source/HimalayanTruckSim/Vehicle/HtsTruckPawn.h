@@ -227,6 +227,10 @@ public:
 	bool IsMiniMapKeyDown() const { return bMapKeyDown; }              // the mini map key (Tab) is down: the HUD turns a tap into show / hide and a hold into the big map
 #if !UE_BUILD_SHIPPING
 	void AppendTestLog(const FString& Line);                           // a line into the log file of a test drive (the HUD's MINIMAP timing)
+	/** The developer's jump menu (UI/HtsDevSpotMenu.cpp): puts the truck on the road at (x, y) game metres facing yaw, pitched with the road, ready to drive. Where the ground there has not streamed in yet
+	 *  the truck is held over the spot, without gravity, until it has (DevJumpWaitS at most, then it goes back where it was). False with the reason when it cannot jump now. */
+	bool DevJumpTo(double XM, double YM, float YawDeg, FString& OutWhy);
+	bool IsDevJumpPending() const { return bDevJumpPending; }
 #endif
 
 private:
@@ -408,6 +412,13 @@ private:
 	float WheelLogT = 0.f, WheelLogEveryS = 0.f;               // "wheel_log_s": a WHEELS line this often (s): every wheel's ground (contact height, what it stands on); 0 = off (the bridge drive proof, 31 Oct)
 	float StartSpeedMs = 0.f;                                  // "start_speed": the truck is thrown onto the road at this speed (m/s) when the ground is ready
 	void UpdateTestObstacles(float Dt);
+	// the developer's jump (DevJumpTo): the spot (cm, yaw), how long the truck has waited over it for the ground, where it came from (put back after the wait)
+	bool DevSetDownAt(const FVector2D& XYCm, float YawDeg);
+	void UpdateDevJump(float Dt);
+	bool bDevJumpPending = false;
+	FVector2D DevJumpXY = FVector2D::ZeroVector;
+	float DevJumpYaw = 0.f, DevJumpWaited = 0.f;
+	FTransform DevJumpFrom;
 #endif
 	double ScriptTime = 0.0, LastLog = -10.0;
 	bool bScriptDone = false;
