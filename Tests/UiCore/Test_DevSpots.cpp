@@ -308,7 +308,8 @@ HTS_TEST(DevSpots_ProjectFile_CorridorStartOnTopAndEverySpotOnItsLane)
 		HTS_REQUIRE(HtsWorld::ParseJson(HtsUiTest::MustReadProjectFile("Data/Map/AlmoraRanikhet/terrain.json"), T, Err));
 		const HtsWorld::Json* St = T.Find("start");
 		HTS_REQUIRE(St && St->IsObject());
-		HTS_CHECK(std::hypot(F.Spots[0].X - St->NumberOr("x", 0.0), F.Spots[0].Y + St->NumberOr("y", 0.0)) < 1.0);
+		// the producer, 2026-11-01 ("are these roads really this narrow"): the terrain's start lies on a 3 m residential lane; the start is the route's NH 109 nearby (checked below)
+		HTS_CHECK(std::hypot(F.Spots[0].X - St->NumberOr("x", 0.0), F.Spots[0].Y + St->NumberOr("y", 0.0)) < 600.0);
 	}
 
 	// every spot of the corridor on the road of graph_v2.json: inside the carriageway with the truck's half width (1.25 m) to spare, facing along the road
@@ -331,5 +332,10 @@ HTS_TEST(DevSpots_ProjectFile_CorridorStartOnTopAndEverySpotOnItsLane)
 		HTS_CHECK_MSG(Along >= std::cos(10.0 * Pi / 180.0), S.Id + ": the yaw is " + std::to_string(std::acos(std::fmin(1.0, Along)) * 180.0 / Pi) + " deg off the road");
 	}
 	HTS_CHECK(Checked >= 10);
+	// the corridor start is on a two-lane road (a 7 m carriageway: half width 3.5 m, the data narrows a station by a few cm), not a village lane (3 m) or an intermediate road (5.5 m)
+	{
+		const DevRoadHit H = DevNearestRoad(*Roads, F.Spots[0].X, F.Spots[0].Y);
+		HTS_CHECK_MSG(H.Limit >= 3.0, "corridor_start on way " + std::to_string(static_cast<long long>(H.Way)) + ": half width " + std::to_string(H.Limit) + " m, a two-lane road has 3.5");
+	}
 	if (HtsTest::G.bVerbose) std::printf("    %d corridor spots checked against graph_v2.json\n", Checked);
 }

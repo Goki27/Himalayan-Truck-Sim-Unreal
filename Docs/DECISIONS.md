@@ -102,6 +102,11 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   - Full pedal and the flat are unchanged.
 - **Where:** `Research/TRUCK_PHYSICS_REFERENCE.md` section 13; `Test_AutoClimb.cpp` (5 tests).
 
+**D-START1 The corridor drive starts on NH 109, not on a village lane** (the producer, 2026-11-01: "are these roads really this narrow, I have travelled them")
+- **Finding:** NH 109 on the corridor is a 7.0 m two-lane carriageway (lanes = 2 x 3.5 m, IRC:52); but "Corridor (start)" = the terrain's start sat on way 357304931, a 3.0 m residential lane in Almora, and the play start (`Data/Generated/ue_drive_args.json`, left from 24 Oct) was 627 m off any road near a 3.75 m single-lane tertiary.
+- **Decision:** both start on NH 109 way 146819557 at the Almora end (game 10456.41 / 4366.07, left lane, yaw 122.4 towards Kosi); the spot test now asks for a two-lane road (half width >= 3.0 m) within 600 m of the terrain's start; break test: the old lane fails (half width 1.50 m).
+- **Open:** the terrain's own start (`terrain.json start`, the corridor build) still names the lane; move it in the generator at the next corridor build.
+
 **D-STEER4 The key is a steady hand, and at speed it goes for the truck's bend at once** (the producer, 2026-11-01, an hour after D-STEER3: "when I press D the steering spins so fast, and when I get speed and press D it moves very less")
 - **Finding:** at walking pace D-STEER2's ease-out burst turned the cab wheel about 700°/s at the start (a third of the lock in 0.25 s); at speed a press still went for the comfortable bend first (D-STEER3 only widened it after 0.4-1.4 s held).
 - **Decision:** a pressed key ramps the steering in a straight line: the whole lock at walking pace in 1.4 s (the cab wheel at about 390°/s, one turn a second), and from 40 km/h the speed's lock in 0.7 s (blending between 20 and 40 km/h). The speed's lock is the bend at 0.35 g (laden static rollover threshold, FHWA / UMTRI) with no comfort stage; below 20 km/h the whole lock. The return when the key is let go is unchanged (eased, 0.4 s, quicker with speed and the road's pull). Supersedes D-STEER2's ramp and D-STEER3.
