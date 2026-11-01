@@ -4,11 +4,11 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sun 1 Nov 10:20 (restart after the producer's stop 31 Oct 18:00-1 Nov 10:13)
+Last update: Sun 1 Nov 11:00 (producer: corridor only; roads pass, bridges C20 fail: 149 of 216 deck probes hit other)
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
-| 1 | look20-24 test runs + famous-spots tour | road | P0 | 90 % | Sun 1 Nov 12:30 | restarted 10:13: t23 tour → FurnCells full → #59 → look24 (~12:10) |
+| 1 | look20-24 test runs + famous-spots tour | road | P0 | 100 % | Sun 1 Nov 12:30 | DONE 10:57: look24 (15 t24 sheets); corridor-only order |
 | 2 | Main rebuild #53 (sky wet ground, gantry, test fix) | head | P0 | 100 % | Sat 31 Oct 15:20 | DONE 15:02 (Result: Succeeded) |
 | 3 | Sky check: night headlights + wet ground not white | sky | P0 | 100 % | Sat 31 Oct 17:15 | DONE ~16:30: beam proven with the lamp check on every frame (road in beam 0.15 cd/m², a real 5 lux dipped beam gives ~0.13) |
 | 4 | Producer review fixes: walls → real blocks with gaps, Majkhali hill wall out, fewer concrete walls, rock cut slopes, flat hairpin, brown road | road | P0 | 100 % | Sat 31 Oct 22:00 | DONE except hairpin-apex blocks + apex ground (moved to #27): walls removed, P2 valley blocks in, brown road fixed, hairpin grade K33c in look23 |
@@ -18,7 +18,7 @@ Last update: Sun 1 Nov 10:20 (restart after the producer's stop 31 Oct 18:00-1 N
 | 8 | Packaged 3-bridge drive | bridge-builder | P1 | 60 % | Sun 1 Nov 14:30 | waits for the truss gradient fix (#24) + road mirror + look22 |
 | 9 | Kumaon trial (old map restored) | road | P1 | 100 % | Sat 31 Oct 21:00 | DONE 16:25: 126/126 repaired, -4.3 % memory, committed; full FurnCells repair (1353) after look22 |
 | 10 | Visual review desk (numbered pictures + feedback) | visual-review | P0 | ongoing | every look run | 11 images posted |
-| 11 | CORRIDOR ACCEPTED (roads + everything on and near the road) | all | P0 | 80 % | Sun 1 Nov 18:00 (was 12:00) | after tasks 1-9 |
+| 11 | CORRIDOR ACCEPTED (roads + everything on and near the road) | all | P0 | 85 % | Sun 1 Nov 18:00 (was 12:00) | after tasks 1-9 |
 | 12 | Region button: 4-tile test | road | P0 | 40 % | Sun 1 Nov 18:00 | R1-R2b in main |
 | 13 | Full map roads: Uttarakhand | road + env-gap | P0 | 5 % | Fri 6 Nov (was Wed 4 Nov) | after 12 + 27 |
 | 14 | Full map roads: Himachal, Ladakh, Nepal | road + env-gap | P1 | 0 % | Sun 8 Nov | sign data being collected |
