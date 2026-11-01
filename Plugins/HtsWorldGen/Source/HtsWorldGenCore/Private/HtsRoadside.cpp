@@ -14,6 +14,8 @@ namespace HtsRoadside
 		const double RsPi = 3.14159265358979323846;
 		const double LaneTolM = 0.02;     // a footprint corner this far inside a lane limit is "in the lane"
 		const double FreeM = 0.1;         // design: two pieces keep this gap (footprint to footprint)
+		const double InsideTolM = 0.10;   // design: the ground may rise this far over a piece's foot under its footprint (a post's buried part allows more) before it stands in the slope
+		const double InsideVisM = 0.05;   // design: a piece counts as inside the ground when the ground reaches this far past its allowance (the audit's own "buried" margin; parapet blocks met it by 1-4 cm at a corner, unseen)
 		const double CurveWinM = 10.0;    // chord over which curvature is measured (the corridor's C08 uses 10 m chords too)
 
 		double RsWrap(double A) { while (A > RsPi) A -= 2 * RsPi; while (A < -RsPi) A += 2 * RsPi; return A; }
@@ -70,6 +72,12 @@ namespace HtsRoadside
 		{
 			const double Xs[5] = { R.X0, R.X1, R.X1, R.X0, 0.5 * (R.X0 + R.X1) }, Ys[5] = { R.Y0, R.Y0, R.Y1, R.Y1, 0.5 * (R.Y0 + R.Y1) };
 			for (int k = 0; k < 5; ++k) { Px[k] = R.Cx + Xs[k] * R.Ux - Ys[k] * R.Uy; Py[k] = R.Cy + Xs[k] * R.Uy + Ys[k] * R.Ux; }
+		}
+		/** A piece that stands on the ground with all it shows above it (G3, producer 1 Nov): not a flush drain or pit, a wire, an overhead board, a hump, a barrier (its foot follows the falling ground at the formation edge: the corridor A/B set 62,693 blocks 0.1-1 m into it on the road side, short of code height, not a cut face), a culvert headwall
+		 *  (built into the slope) or a parapet-top post. */
+		bool Standing(const Placement& P, const KitPiece& K)
+		{
+			return K.Bbox[5] > 0.05 && !K.Overhead && P.Rule != "H1" && P.Rule != "P1" && P.Rule != "P2" && P.Rule != "P3" && P.Mesh.rfind("SM_HTS_Rd_Wire", 0) != 0 && P.Mesh.rfind("SM_HTS_Rd_Culvert_Head", 0) != 0 && P.Mesh != "SM_HTS_Rd_Delineator_Parapet";
 		}
 		Rect RectOf(const Placement& P, const KitPiece& K)
 		{
@@ -324,14 +332,37 @@ namespace HtsRoadside
 				if (Pr.Has("formation.max_drop_m") && P.ShortM > Pr.N("formation.max_drop_m")) { char B[96]; std::snprintf(B, sizeof(B), "no formation (the ground is %.2f m too low)", P.ShortM); Why = B; return false; }
 				return true;
 			}
-			bool Commit(Placement P, const std::string& RuleId, const Profile& Pr, int Ri, double S, double RoadZ, bool bCheck = true, const std::string& IgnoreRule = std::string())
+			/** How far the ground rises into a standing piece over what it may hide (m; <= 0: clear; G3, producer 1 Nov: a chevron board stood in the rock cut): at every corner of
+			 *  the (pitched) footprint the ground against the lowest part the piece shows there (a plate's bottom edge; a post's foot, which may sit in a slope as deep as its buried
+			 *  part reaches, at least InsideTolM). A chevron board is a plate on posts (the kit, make_env_gap_kit.py: lower edge 1.2 m, IRC:35-2015 cl.14.3.4; one post, or two
+			 *  0.25 m in from the plate ends): the plate's corners against its lower edge, the posts against their feet. Pieces that are not Standing return 0. */
+			double IntoGround(const Placement& P) const
 			{
-				P.Rule = RuleId; P.Road = Ri; P.S = S;
-				auto Cl = Pr.Clause.find(RuleId); P.Clause = Cl == Pr.Clause.end() ? std::string() : Cl->second + Note;
-				if (!In.Kit.count(P.Mesh)) { Out.Skips.push_back({ RuleId, "no kit piece " + P.Mesh, Ri, S }); return false; }
-				if (!std::isfinite(P.X) || !std::isfinite(P.Y)) return false;
-				std::string Why;
-				if (bCheck && !Free(P, &Why, IgnoreRule)) { Out.Skips.push_back({ RuleId, P.Mesh + ": " + Why, Ri, S }); return false; }
+				auto It = In.Kit.find(P.Mesh);
+				if (It == In.Kit.end() || !In.Ground || !Standing(P, It->second)) return 0.0;
+				const KitPiece& K = It->second;
+				const bool bChevron = P.Mesh.rfind("SM_HTS_Rd_Chevron", 0) == 0;
+				const Rect Rc = RectOf(P, K);
+				double Px[5], Py[5]; Corners(Rc, Px, Py);
+				const double Lx[4] = { Rc.X0, Rc.X1, Rc.X1, Rc.X0 };
+				const double Tp = std::tan(P.Pitch * RsPi / 180.0), Tol = K.Bbox[4] < 0.0 ? std::max(InsideTolM, -K.Bbox[4] * P.Sz) : InsideTolM;
+				const double Bottom = bChevron ? 1.2 * P.Sz : (K.Bbox[4] > 0.0 ? K.Bbox[4] * P.Sz : 0.0);
+				double W = -1e300;
+				for (int k = 0; k < 4; ++k) { const double G = In.Ground(Px[k], Py[k]); if (std::isfinite(G)) W = std::max(W, G - (P.Z + Bottom + Lx[k] * Tp) - (bChevron ? InsideTolM : Tol)); }
+				if (bChevron)
+				{
+					const double Half = 0.5 * (Rc.Y1 - Rc.Y0), Yc = 0.5 * (Rc.Y0 + Rc.Y1);
+					for (const double Yp : { Yc - std::max(0.0, Half - 0.25), Yc + std::max(0.0, Half - 0.25) })
+					{
+						const double G = In.Ground(Rc.Cx - Yp * Rc.Uy, Rc.Cy + Yp * Rc.Ux);
+						if (std::isfinite(G)) W = std::max(W, G - P.Z - Tol);
+					}
+				}
+				return W > -1e299 ? W : 0.0;
+			}
+			/** The height and grade of a piece: code heights above the roadway beside it, the pitch of a long piece, then SetZ when its Z is not given. False (Why) as SetZ. */
+			bool Seat(Placement& P, const Profile& Pr, int Ri, double S, double RoadZ, std::string& Why)
+			{
 				// code heights count above the roadway beside the piece: with the carved seat that is the surface at the lane edge on its side (the formation follows the crossfall and superelevation)
 				if (In.SurfaceSeatM >= 0.0 && In.Ground && Ri >= 0 && Geos[static_cast<size_t>(Ri)].R && (P.Side == 'L' || P.Side == 'R'))
 				{
@@ -365,7 +396,19 @@ namespace HtsRoadside
 						}
 					}
 				}
-				if (std::isnan(P.Z) && !SetZ(P, RoadZ, Pr, Why)) { Out.Skips.push_back({ RuleId, P.Mesh + ": " + Why, Ri, S }); return false; }
+				return !std::isnan(P.Z) || SetZ(P, RoadZ, Pr, Why);
+			}
+			bool Commit(Placement P, const std::string& RuleId, const Profile& Pr, int Ri, double S, double RoadZ, bool bCheck = true, const std::string& IgnoreRule = std::string())
+			{
+				P.Rule = RuleId; P.Road = Ri; P.S = S;
+				auto Cl = Pr.Clause.find(RuleId); P.Clause = Cl == Pr.Clause.end() ? std::string() : Cl->second + Note;
+				if (!In.Kit.count(P.Mesh)) { Out.Skips.push_back({ RuleId, "no kit piece " + P.Mesh, Ri, S }); return false; }
+				if (!std::isfinite(P.X) || !std::isfinite(P.Y)) return false;
+				std::string Why;
+				if (bCheck && !Free(P, &Why, IgnoreRule)) { Out.Skips.push_back({ RuleId, P.Mesh + ": " + Why, Ri, S }); return false; }
+				if (!Seat(P, Pr, Ri, S, RoadZ, Why)) { Out.Skips.push_back({ RuleId, P.Mesh + ": " + Why, Ri, S }); return false; }
+				// nothing stands inside the ground: a board reaching into a cut face is moved (the rule tries a narrower board nearer the road) or left out
+				if (const double Into = IntoGround(P); Into > InsideVisM) { char B[128]; std::snprintf(B, sizeof(B), "%s: inside the ground (the slope rises %.2f m into it)", P.Mesh.c_str(), Into); Out.Skips.push_back({ RuleId, B, Ri, S }); return false; }
 				Out.P.push_back(P); ++Out.Count[RuleId];
 				Sync();
 				return true;
@@ -431,6 +474,19 @@ namespace HtsRoadside
 			const double H = Z - G2;
 			if (H >= Pr.N("barrier.embankment_m")) return true;
 			return H >= Pr.N("barrier.drop_steep_m") && (G1 - G2) / Probe > Pr.N("barrier.steep_slope");
+		}
+
+		/** The edge rises at s on one side (the hill side, a cut face): the carved ground probe_m beyond the verge stands drop_steep_m or more above the road surface (Warrant
+		 *  mirrored: IRC:119-2015 Table 1's 0.6 m read as a face, a design value). Delineators mark an edge that drops away, never this one (producer 1 Nov; IRC:79-2019 cl.3.7 (ii) e,
+		 *  IRC:SP:48-2023 cl.10.14.1 c). False when the profile does not source the warrant's keys. */
+		bool Rises(const Ctx& C, const Options& O, const Profile& Pr, int Ri, double S, bool bLeft)
+		{
+			if (!C.In.Ground || !Pr.Has("barrier.probe_m") || !Pr.Has("barrier.drop_steep_m") || Ri < 0 || Ri >= static_cast<int>(C.Geos.size()) || !C.Geos[static_cast<size_t>(Ri)].R) return false;
+			const Geo& G = C.Geos[static_cast<size_t>(Ri)];
+			const double L = G.Lane(S, bLeft) + O.VergeM + Pr.N("barrier.probe_m");
+			double X, Y, Z; G.At(S, bLeft ? L : -L, X, Y, Z);
+			const double Gz = C.In.Ground(X, Y);
+			return std::isfinite(Gz) && Gz - C.SurfaceZ(Ri, S) >= Pr.N("barrier.drop_steep_m");
 		}
 
 		/** Runs [a, b] of s where Pred holds, sampled every Step; gaps up to Join merged; runs shorter than MinLen dropped. */
@@ -819,7 +875,10 @@ namespace HtsRoadside
 				P.Text = Text; P.Estimated = Ch.Estimated;
 				std::string Why;
 				if (!C.Free(P, &Why)) continue;
-				return C.Commit(P, RuleId, Pr, Ri, S, RoadZAt(C, Ri, S), false);
+				// a spot the ground refuses (a cut face beside it, G3) is tried like a blocked one: the stone steps on along the road
+				const size_t Sk = Out.Skips.size();
+				if (C.Commit(P, RuleId, Pr, Ri, S, RoadZAt(C, Ri, S), false)) return true;
+				Out.Skips.resize(Sk);
 			}
 			Out.Skips.push_back({ RuleId, "chain " + Ch.Ref + ": no clear spot within " + std::to_string(ShiftMax) + " m at " + std::to_string(Dv) + " m", -1, Dv });
 			return false;
@@ -871,6 +930,11 @@ namespace HtsRoadside
 			{ std::string PlateWhy; if (!C.Free(P, &PlateWhy, Rule)) { Out.Skips.push_back({ Rule, "sign plate: " + PlateWhy, RoadIdx, S }); return false; } }
 			Placement Post = P; Post.Mesh = "SM_HTS_Rd_SignPost_H2p6";
 			if (!C.Free(Post)) { std::string Why; C.Free(Post, &Why); Out.Skips.push_back({ Rule, "sign post: " + Why, RoadIdx, S }); return false; }
+			{
+				// the plate shares its post's height: seated first, so a plate reaching into a cut face leaves no lone post behind
+				Placement Tp = Post; Tp.Rule = Rule; std::string Why;
+				if (C.Seat(Tp, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), Why)) { Placement Pl = P; Pl.Z = Tp.Z; Pl.Rule = Rule; const double Into = C.IntoGround(Pl); if (Into > InsideVisM) { char B[128]; std::snprintf(B, sizeof(B), "sign plate: inside the ground (the slope rises %.2f m into it)", Into); Out.Skips.push_back({ Rule, B, RoadIdx, S }); return false; } }
+			}
 			if (!C.Commit(Post, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S))) return false;
 			P.Z = Out.P.back().Z; P.ShortM = Out.P.back().ShortM;
 			return C.Commit(P, Rule, Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), false);
@@ -1228,6 +1292,8 @@ namespace HtsRoadside
 		auto Post = [&](double S, bool bLeft)
 		{
 			if (S < 0 || S > G.Len) return;
+			// the hill side rises here: the cut face is its own delineation (producer 1 Nov: "on the right side makes no sense where the mountain already is")
+			if (Rises(C, Opt, Pr, RoadIdx, S, bLeft)) { Out.Skips.push_back({ "D1", "the edge rises (the hill side): delineators mark the valley side, IRC:79-2019 cl.3.7 (ii) e", RoadIdx, S }); return; }
 			// a parapet block on this edge within reach: the post goes on top of it (IRC:79 cl.3.6 / 3.8)
 			const Placement* Best = nullptr; double BestD = 1e300;
 			bool bRail = false;
@@ -1259,14 +1325,16 @@ namespace HtsRoadside
 			const double Od = Sh > 0.0 ? std::max(0.05, Sh - Kw - 0.05) : Pr.N("delineator.offset_m") + DrainBeside(C, Pr, RoadIdx, S, bLeft);
 			C.Commit(Beside(C, RoadIdx, S, bLeft, Od, "SM_HTS_Rd_Delineator_Conc"), "D1", Pr, RoadIdx, S, RoadZAt(C, RoadIdx, S), true, Sh > 0.0 ? "W2" : "");   // it may touch the drain's lip
 		};
+		// a curve's posts go on its outer edge; where that edge is the rising hill side and the inner edge falls away (a bend into a re-entrant), on the valley edge (cl.3.7 (ii) e)
+		auto CurvePost = [&](double S, bool bOuterLeft) { Post(S, bWarrant && Rises(C, Opt, Pr, RoadIdx, S, bOuterLeft) && Warrant(C, Opt, Pr, RoadIdx, S, !bOuterLeft) ? !bOuterLeft : bOuterLeft); };
 		std::vector<std::pair<double, double>> CurveSpans;
 		for (const Curve& Cv : Curves(In.Roads[static_cast<size_t>(RoadIdx)], Pr.N("delineator.r_max"), Pr.N("delineator.min_turn_deg")))
 		{
 			const double Sp = Interp(Pr.A("delineator.spacing_by_r"), Cv.MinR);
 			const bool bOuterLeft = !Cv.bLeftTurn;
-			for (double S = Cv.S0; S <= Cv.S1 + 1e-6; S += Sp) Post(S, bOuterLeft);
+			for (double S = Cv.S0; S <= Cv.S1 + 1e-6; S += Sp) CurvePost(S, bOuterLeft);
 			double Far = 0;
-			for (double F : Pr.A("delineator.approach")) { const double A = std::min(F * Sp, Pr.N("delineator.approach_max_m")); Far = std::max(Far, A); Post(Cv.S0 - A, bOuterLeft); Post(Cv.S1 + A, bOuterLeft); }
+			for (double F : Pr.A("delineator.approach")) { const double A = std::min(F * Sp, Pr.N("delineator.approach_max_m")); Far = std::max(Far, A); CurvePost(Cv.S0 - A, bOuterLeft); CurvePost(Cv.S1 + A, bOuterLeft); }
 			CurveSpans.push_back({ Cv.S0 - Far - 1.0, Cv.S1 + Far + 1.0 });
 		}
 		if (!bWarrant) return;
@@ -1506,6 +1574,14 @@ namespace HtsRoadside
 			double Gc = NAN; const double G = C.GroundMin(Q, &Gc);
 			if (!std::isfinite(G)) { F.push_back("piece " + std::to_string(k) + ": no ground under it"); continue; }
 			const KitPiece& K = It->second;
+			// G3 (producer 1 Nov): no piece inside the ground or a cut face; no delineator post where the hill side rises
+			if (const double Into = C.IntoGround(Q); Into > InsideVisM) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): inside the ground (the slope rises %.2f m into it)", k, Q.Mesh.c_str(), Q.X, Q.Y, Into); F.push_back(Buf); }
+			if ((Q.Mesh == "SM_HTS_Rd_Delineator_Conc" || Q.Mesh == "SM_HTS_Rd_Delineator_Steel") && (Q.Side == 'L' || Q.Side == 'R'))
+			{
+				std::string Country = In.Country ? In.Country(Q.X, Q.Y) : Opt.DefaultCountry; if (Country.empty()) Country = Opt.DefaultCountry;
+				auto Pit = In.Profiles.find(Country);
+				if (Pit != In.Profiles.end() && Rises(C, Opt, Pit->second, Q.Road, Q.S, Q.Side == 'L')) { std::snprintf(Buf, sizeof(Buf), "piece %zu %s at (%.2f, %.2f): a delineator on the rising side (the hill side)", k, Q.Mesh.c_str(), Q.X, Q.Y); F.push_back(Buf); }
+			}
 			if (Q.Mesh == "SM_HTS_Rd_Delineator_Parapet")
 			{
 				bool bOn = false;

@@ -894,6 +894,142 @@ namespace
 		}
 	}
 
+	// how far the ground rises into a piece above what it may hide (m; <= 0 clear), measured here on its own: the four corners of the kit box (yaw, mirror, pitch), the ground
+	// against the lowest visible part there (a plate's bottom edge; a post's foot, which may sit in a slope as deep as its buried part, at least 0.10 m); a chevron board's
+	// plate from 1.2 m (the kit builder, IRC:35 cl.14.3.4) and its posts (one in the middle, or two 0.25 m in from the plate ends) at their feet
+	double IntoGround(const Placement& P, const std::function<double(double, double)>& G)
+	{
+		const KitPiece& K = GKit.at(P.Mesh);
+		const bool bChev = P.Mesh.rfind("SM_HTS_Rd_Chevron", 0) == 0;
+		const double Yr = P.Yaw * kPi / 180.0, Tp = std::tan(P.Pitch * kPi / 180.0);
+		const double Bottom = bChev ? 1.2 : K.Bbox[4] > 0.0 ? K.Bbox[4] * P.Sz : 0.0, Tol = K.Bbox[4] < 0.0 ? std::max(0.10, -K.Bbox[4] * P.Sz) : 0.10;
+		double W = -1e300;
+		for (double Ax : { K.Bbox[0], K.Bbox[1] }) for (double Ay : { K.Bbox[2], K.Bbox[3] })
+		{
+			const double Lx = Ax * P.Sx, Ly = Ay * P.Sy;
+			W = std::max(W, G(P.X + Lx * std::cos(Yr) - Ly * std::sin(Yr), P.Y + Lx * std::sin(Yr) + Ly * std::cos(Yr)) - (P.Z + Bottom + Lx * Tp) - (bChev ? 0.10 : Tol));
+		}
+		if (bChev)
+		{
+			const double Half = 0.5 * (K.Bbox[3] - K.Bbox[2]), In = std::max(0.0, Half - 0.25);
+			for (double Ly : { -In, In }) W = std::max(W, G(P.X - Ly * std::sin(Yr), P.Y + Ly * std::cos(Yr)) - P.Z - Tol);
+		}
+		return W;
+	}
+	// the standing pieces a test looks at (flush drains, wires, gantry boards, humps, barriers set into the formation edge, culvert headwalls and parapet-top posts are in or over the ground by design)
+	bool Standing(const Placement& P)
+	{
+		const KitPiece& K = GKit.at(P.Mesh);
+		return K.Bbox[5] > 0.05 && !K.Overhead && P.Rule != "H1" && P.Rule != "P1" && P.Rule != "P2" && P.Rule != "P3" && P.Mesh.rfind("SM_HTS_Rd_Wire", 0) != 0 && P.Mesh.rfind("SM_HTS_Rd_Culvert_Head", 0) != 0 && P.Mesh != "SM_HTS_Rd_Delineator_Parapet";
+	}
+
+	/** Producer, play test 1 Nov (look27, NH 109 at 10441, 4370): a double chevron stood inside the rock cut at a bend, and delineator posts stood along the cut face.
+	 *  Delineators mark an edge that drops away: IRC:79-2019 cl.3.7 (ii) e "valley side of hill roads", f embankments over 3 m; IRC:SP:48-2023 cl.10.14.1 c "delineator on
+	 *  valley side"; SP:48-2023 maintenance "usually provided only on high bank or on bends". Chevrons stay on the outside of the turn (IRC:67-2012 cl.15.63) but never in the face. */
+	void TestRisingSide(FT& T)
+	{
+		const double Cut = -4.0;   // a rock cut face, 4 up in 1 across (76 deg, the carve's rock angle 1/4:1)
+		Options O; O.Density = "code";
+		auto Count = [&](const Road& Ref, const Result& Res, const std::function<double(double, double)>& G, int& Inside, int& DelL, int& DelR, std::string& Worst)
+		{
+			Inside = DelL = DelR = 0; double Wv = 0.0;
+			for (const Placement& P : Res.P)
+			{
+				if (Standing(P)) { const double In = IntoGround(P, G); if (In > 0.05) { ++Inside; if (In > Wv) { Wv = In; Worst = P.Mesh + " " + std::to_string(In); } } }
+				if (P.Mesh != "SM_HTS_Rd_Delineator_Conc" && P.Mesh != "SM_HTS_Rd_Delineator_Steel") continue;
+				double S, Lat; Locate(Ref, P.X, P.Y, S, Lat); (Lat > 0 ? DelL : DelR) += 1;
+			}
+		};
+		// 1. the producer's bend: a left turn R 60, the outer (right) edge a rising rock cut, the inner (left) edge falls away to the valley
+		for (const double Face : { -1.0, Cut })   // an earth cut at 45 deg (the chevron centre stays above the ground, its outer edge does not) and the rock face
+		{
+			Road R = MakeRoad(Bend(150, 60, 120, 150)); R.Highway = "trunk"; R.Ref = "NH109";   // over 90 deg: double boards (SP:48-2023 cl.10.9.3 g), the producer's piece
+			auto G = GroundOf(R, { 0, 1e4, 1.5 }, { 0, 1e4, Face });   // the valley side falls 1.5 in 1 (the barrier warrant holds)
+			Input In = MakeInput(R, G); Result Res; Place(In, O, Res);
+			int Ins, DL, DR; std::string Worst; Count(R, Res, G, Ins, DL, DR, Worst);
+			T.Check(Ins == 0, "producer 1 Nov: no piece inside the rock cut (" + std::to_string(Ins) + ", worst " + Worst + ")");
+			T.Check(DR == 0, "producer 1 Nov: no delineator post on the rising (hill) side, IRC:79-2019 cl.3.7 (ii) e (got " + std::to_string(DR) + ")");
+			int NCh = 0; for (const Placement& P : Of(Res, "SM_HTS_Rd_Chevron")) { double S, Lat; Locate(R, P.X, P.Y, S, Lat); NCh += Lat < 0; }
+			T.Check(NCh >= 3, "C1: the chevrons stay on the outside of the turn, clear of the face (IRC:67-2012 cl.15.63), got " + std::to_string(NCh));
+			int NV = 0; for (const Placement& P : Res.P) if (P.Mesh.rfind("SM_HTS_Rd_Delineator", 0) == 0 || P.Rule == "P3") { double S, Lat; Locate(R, P.X, P.Y, S, Lat); NV += Lat > 0 && S >= 150 && S <= 150 + 40 * kPi; }   // posts, or a W-beam (its sheeting delineates, IRC:79-2019 cl.3.6)
+			T.Check(NV >= 3, "D1: the bend is delineated on its valley (inner) edge instead, got " + std::to_string(NV));
+			T.Check(Audit(In, O, Res.P).empty(), "the audit passes the corrected bend");
+			// the corridor A/B (1 Nov): 69,085 valley parapet blocks were refused for a corner 1-4 cm past their allowance; a block set into the formation edge stays
+			int NP2In = 0; for (const Skip& Sk : Res.Skips) NP2In += Sk.Rule == "P2" && Sk.Why.find("inside the ground") != std::string::npos;
+			T.Check(NP2In == 0 && !Of(Res, "SM_HTS_Rd_Parapet").empty(), "P2: valley parapet blocks are not refused as inside the ground (" + std::to_string(NP2In) + ")");
+			// the detector: the audit itself finds a post on the rising side and a board in the face
+			std::vector<Placement> Bad = Res.P;
+			const Placement* Post = nullptr; for (const Placement& P : Bad) if (P.Mesh.rfind("SM_HTS_Rd_Delineator", 0) == 0) { double S, Lat; Locate(R, P.X, P.Y, S, Lat); if (Lat > 0) { Post = &P; break; } }
+			const Placement* Chev = nullptr; for (const Placement& P : Bad) if (P.Mesh.rfind("SM_HTS_Rd_Chevron", 0) == 0) { Chev = &P; break; }
+			T.Check(Post && Chev, "detector: a post and a chevron to move");
+			if (Post && Chev)
+			{
+				// the post mirrored across the road (the hill side), the chevron pushed 4 m out into the face
+				double S, Lat; Locate(R, Post->X, Post->Y, S, Lat);
+				Placement M = *Post; M.Side = 'R'; M.Mesh = "SM_HTS_Rd_Delineator_Conc"; M.Pitch = 0.0;
+				{ double X, Y; size_t i = 0; while (i + 1 < R.Smp.size() && R.Smp[i + 1].S < S) ++i; const double H = std::atan2(R.Smp[i + 1].Y - R.Smp[i].Y, R.Smp[i + 1].X - R.Smp[i].X); X = Post->X + 2.0 * Lat * std::sin(H); Y = Post->Y - 2.0 * Lat * std::cos(H); M.X = X; M.Y = Y; M.Z = G(X, Y); }
+				Placement Cv = *Chev; double Sc, Lc; Locate(R, Cv.X, Cv.Y, Sc, Lc);
+				{ size_t i = 0; while (i + 1 < R.Smp.size() && R.Smp[i + 1].S < Sc) ++i; const double H = std::atan2(R.Smp[i + 1].Y - R.Smp[i].Y, R.Smp[i + 1].X - R.Smp[i].X); const double D = Lc < 0 ? 4.0 : -4.0; Cv.X += D * std::sin(H); Cv.Y -= D * std::cos(H); }
+				Bad.push_back(M); Bad.push_back(Cv);
+				int NRise = 0, NIn = 0;
+				for (const std::string& F : Audit(In, O, Bad)) { NRise += F.find("rising side") != std::string::npos; NIn += F.find("inside the ground") != std::string::npos; }
+				T.Check(NRise == 1, "detector: the audit names the post on the rising side (" + std::to_string(NRise) + ")");
+				T.Check(NIn >= 1, "detector: the audit names the chevron inside the ground (" + std::to_string(NIn) + ")");
+			}
+		}
+		// 2. break: a hairpin R 15, its outer edge a cut, its inner edge falls away
+		{
+			Road R = MakeRoad(Bend(150, 15, 180, 150)); R.Highway = "trunk"; R.Hairpins.push_back({ 150 + 7.5 * kPi, 15, 180 });
+			auto G = GroundOf(R, { 0, 1e4, 1.5 }, { 0, 1e4, -1.0 });
+			Input In = MakeInput(R, G); Result Res; Place(In, O, Res);
+			int Ins, DL, DR; std::string Worst; Count(R, Res, G, Ins, DL, DR, Worst);
+			T.Check(Ins == 0 && DR == 0, "break hairpin: nothing in the cut (" + std::to_string(Ins) + " " + Worst + "), no post on the cut side (" + std::to_string(DR) + ")");
+			T.Check(Audit(In, O, Res.P).empty(), "break hairpin: audit passes");
+		}
+		// 3. break: a cut on both sides (a through cut): no delineator post at all, nothing in either face
+		{
+			Road R = MakeRoad(Bend(200, 80, 60, 200)); R.Highway = "trunk";
+			auto G = GroundOf(R, { 0, 1e4, Cut }, { 0, 1e4, Cut });
+			Input In = MakeInput(R, G); Result Res; Place(In, O, Res);
+			int Ins, DL, DR; std::string Worst; Count(R, Res, G, Ins, DL, DR, Worst);
+			T.Check(Ins == 0 && DL + DR == 0, "break cut both sides: inside " + std::to_string(Ins) + " (" + Worst + "), posts " + std::to_string(DL + DR) + " (want 0, 0)");
+			T.Check(Audit(In, O, Res.P).empty(), "break cut both sides: audit passes");
+		}
+		// 4. break: a fill on both sides (an embankment): posts on both edges stay, none refused as rising
+		{
+			Road R = MakeRoad(Bend(200, 80, 60, 200)); R.Highway = "trunk";
+			auto G = GroundOf(R, { 0, 1e4, 1.0, 2.0 }, { 0, 1e4, 1.0, 2.0 });
+			Input In = MakeInput(R, G); Result Res; Place(In, O, Res);
+			int Ins, DL, DR; std::string Worst; Count(R, Res, G, Ins, DL, DR, Worst);
+			int NRiseSkip = 0; for (const Skip& Sk : Res.Skips) NRiseSkip += Sk.Why.find("rises") != std::string::npos;
+			const int NTop = static_cast<int>(Of(Res, "SM_HTS_Rd_Delineator_Parapet").size());
+			T.Check(Ins == 0 && NRiseSkip == 0 && DL + DR + NTop > 0, "break fill both sides: inside " + std::to_string(Ins) + ", rising skips " + std::to_string(NRiseSkip) + ", posts " + std::to_string(DL + DR + NTop));
+			T.Check(Audit(In, O, Res.P).empty(), "break fill both sides: audit passes");
+		}
+		// 6. a km stone whose spot lies in front of a short rock face (20 m) steps along the road to the nearest clear spot (km.shift_max_m), the km sequence keeps it (corridor A/B: 7 of 43 lost)
+		{
+			Road R = MakeRoad(Straight(3500)); R.Highway = "trunk"; R.Ref = "NH109";
+			auto G = GroundOf(R, { 790, 810, Cut }, { 0, 0, 0 });
+			Input In = MakeInput(R, G); Result Res; KmStones(In, O, OneLegChain(0, 3500, 13.2, false), GIrc, Res);
+			bool bMoved = false, bClear = true;
+			for (const Placement& P : Of(Res, "SM_HTS_Rd_KmStone")) { bMoved |= std::fabs(P.S - 800) > 9.0 && std::fabs(P.S - 800) <= 50.0; bClear &= IntoGround(P, G) <= 0.05; }
+			T.Check(Of(Res, "SM_HTS_Rd_KmStone").size() == 3 && bMoved && bClear, "K1: the km 14 stone steps out of the rock face along the road, all three stones stand (" + std::to_string(Of(Res, "SM_HTS_Rd_KmStone").size()) + ")");
+		}
+		// 5. break: a bridge end, the approach in a cut on its left, the right falls to the river
+		{
+			Road Ref = MakeRoad(Straight(460));
+			Road A = MakeRoad(Straight(200)); A.Highway = "trunk";
+			Road Br = MakeRoad({ { 200, 0 }, { 260, 0 } }); Br.Highway = "trunk"; Br.Bridge = true;
+			Road B = MakeRoad({ { 260, 0 }, { 460, 0 } }); B.Highway = "trunk";
+			auto G = GroundOf(Ref, { 0, 1e4, Cut }, { 0, 1e4, 1.0, 2.0 });
+			Input In = MakeInput(A, G); In.Roads.push_back(Br); In.Roads.push_back(B);
+			Result Res; Place(In, O, Res);
+			int Ins, DL, DR; std::string Worst; Count(Ref, Res, G, Ins, DL, DR, Worst);
+			T.Check(Ins == 0 && DL == 0, "break bridge end: inside " + std::to_string(Ins) + " (" + Worst + "), posts on the cut side " + std::to_string(DL));
+			T.Check(Audit(In, O, Res.P).empty(), "break bridge end: audit passes");
+		}
+	}
+
 	/** Road I1 (31 Oct): carriageway | shoulder (IRC:52-2019 Table 6.2, NH / SH 1.5 m) | 0.6 m band (the hill-side drain, the valley-side parapet: Note 5) | the slope.
 	 *  The band is the drain's and the road generator's barriers'; signs may stand in the earthen shoulder (IRC:67-2012 cl.4.2: 0.6-3 m from the carriageway edge),
 	 *  delineators at the edge of the usable shoulder (IRC:79-2019 cl.3.8), km stones beyond the shoulders (IRC:8 cl.7.1). */
@@ -1118,7 +1254,7 @@ namespace
 			Result Res; Place(In, O, Res);
 			T.Check(Res.P.empty(), "classes: a track gets no signs, chevrons, barriers or delineators (" + std::to_string(Res.P.size()) + ")");
 		}
-		// the outer edge of a curve is a cut face with the hill drain beyond the 1.5 m shoulder: delineators at the shoulder edge (IRC:79 cl.3.8), chevrons in the earthen shoulder (IRC:67 cl.4.2), clear of the drain
+		// the outer edge of a curve is a cut face with the hill drain beyond the 1.5 m shoulder: no delineators on the rising side (G3, 1 Nov), chevrons in the earthen shoulder (IRC:67 cl.4.2), clear of the drain
 		{
 			Road R = MakeRoad(Bend(200, 30, -120, 200));   // a right turn: the outer edge is the left side
 			R.EdgeL = { { 0, 1000, "wall", 0.5 } };
@@ -1133,7 +1269,7 @@ namespace
 				const double Half = 0.5 * (GKit.at(P.Mesh).Bbox[3] - GKit.at(P.Mesh).Bbox[2]);
 				bBeyond &= (Lat - Half >= 3.5 + 0.6 - 0.05 && Lat + Half <= 3.5 + 1.5) || Lat - Half >= 3.5 + 1.5 + 0.8;   // in the shoulder, or (a board too wide for it) beyond the 0.8 m drain piece
 			}
-			T.Check(NDel > 5 && NChev > 2, "drain side: delineators and chevrons still placed on the outer edge (" + std::to_string(NDel) + ", " + std::to_string(NChev) + ")");
+			T.Check(NDel == 0 && NChev > 2, "drain side: the outer edge is a rising cut face: no delineators there (producer 1 Nov; IRC:79-2019 cl.3.7 (ii) e), the chevrons stay (IRC:67-2012 cl.15.63) (" + std::to_string(NDel) + ", " + std::to_string(NChev) + ")");
 			T.Check(bBeyond, "drain side: in the shoulder (IRC:67 cl.4.2 from 0.6 m, IRC:79 cl.3.8 at its edge) or, too wide for it, beyond the drain");
 		}
 		// an NH curve with W-beam on the valley side: chevrons stand behind the rail, the rail is whole
@@ -1813,7 +1949,7 @@ int RunRoadsideTests(const std::string& Root, const std::string& Only)
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/standards/IN-IRC.json", Text) || !LoadProfile(Text, GIrc, Err)) { std::printf("cannot load IN-IRC.json: %s\n", Err.c_str()); return 2; }
 	if (!HtsSigns::ReadFile(Root + "/Data/Furniture/RoadsideKit/roadside_kit_manifest.json", Text) || !LoadKit(Text, GKit, Err)) { std::printf("cannot load the kit manifest: %s\n", Err.c_str()); return 2; }
 	const FCase Cases[] = { { "profile", TestProfile }, { "curves", TestCurves }, { "barriers", TestBarriers }, { "km", TestKm }, { "signs", TestSigns }, { "chevrons", TestChevrons },
-		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry }, { "parapet_paint", TestParapetPaint }, { "road_furniture", TestRoadFurniture }, { "drain_tilt", TestDrainTilt } };
+		{ "delineators", TestDelineators }, { "drainage", TestDrainage }, { "place_audit", TestPlaceAndAudit }, { "profiles", TestProfiles }, { "break", TestBreak }, { "real_breaks", TestRealBreaks }, { "as_built", TestAsBuilt }, { "surfaces", TestSurfaces }, { "stone_route", TestStoneRoute }, { "seat", TestSeat }, { "skip_rules", TestSkipRules }, { "shoulders", TestShoulders }, { "mandatory", TestMandatory }, { "speed", TestSpeedLimits }, { "bus", TestBusStops }, { "shrines", TestShrines }, { "humps", TestHumps }, { "power", TestPowerLines }, { "signs_net", TestSignsNet }, { "boards", TestBoards }, { "boards_fixed", TestBoardsFixed }, { "tiles", TestTiles }, { "ref_chain", TestRefChain }, { "region", TestRegion }, { "tile_audit", TestTileAudit }, { "gantry", TestGantry }, { "parapet_paint", TestParapetPaint }, { "road_furniture", TestRoadFurniture }, { "drain_tilt", TestDrainTilt }, { "rising", TestRisingSide } };
 	int Run = 0, Failed = 0;
 	for (const FCase& C : Cases)
 	{

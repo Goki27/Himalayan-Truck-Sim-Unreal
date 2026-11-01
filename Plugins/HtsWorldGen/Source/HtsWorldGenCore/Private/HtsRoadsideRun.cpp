@@ -301,6 +301,12 @@ namespace HtsRoadside
 
 		Place(In, A.Opt, O.R);
 		O.Fails = Audit(In, A.Opt, O.R.P, A.bTile ? &OwnSq : nullptr);   // tile mode: the own pieces, measured against all (a wire's far pole, a plate's post in the next tile)
+		{
+			// G3 (producer 1 Nov): the two counts the chain's report shows, both must be 0
+			int NIn = 0, NRise = 0;
+			for (const std::string& F : O.Fails) { NIn += F.find("inside the ground") != std::string::npos; NRise += F.find("on the rising side") != std::string::npos; }
+			O.Log.push_back("terrain check: " + std::to_string(NIn) + " pieces inside the ground, " + std::to_string(NRise) + " delineators on a rising side");
+		}
 		// one owner per parapet (head's order 31 Oct): our P2 blocks against road's furniture in the cells beside the graph (roads/), when P2 ran
 		{
 			const std::filesystem::path RoadsDir = HtsSigns::Path8(A.Graph).parent_path() / "roads";

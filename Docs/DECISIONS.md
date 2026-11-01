@@ -134,6 +134,42 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   - Full pedal and the flat are unchanged.
 - **Where:** `Research/TRUCK_PHYSICS_REFERENCE.md` section 13; `Test_AutoClimb.cpp` (5 tests).
 
+**D-RSIDE1 Nothing stands inside the ground; delineator posts only where the edge drops away** (the producer, 2026-11-01, play test of look27 near the corridor start on NH 109: "some sign boards are inside the wall"; the round black-and-white posts along the hill side: "on the left side they can be, but on the right side makes no sense where the mountain already is")
+- **Finding:** the chevron rule (C1) puts a board on the outer edge of every bend, and a board too wide for the 1.5 m shoulder goes beyond the 0.6 m band, where the cut face starts. The seat test (`SetZ`) only checked the piece's centre, so a 1.55 m double or 2.3 m triple board with its outer post and half its plate in the face passed (the producer's piece: `SM_HTS_Rd_Chevron2`, road 22 s 3908.8, grid 10437.7 / -4374.2). The delineator rule (D1) also put its posts on the outer edge of every bend, and at a bend into a re-entrant the outer edge is the rising hill side. In code density, the straights also added a partner post on the far side.
+- **Rule (IRC):**
+  - IRC:79-2019 cl.3.7 (ii) e: roadway indicators on the "valley side of hill roads"; f: embankments over 3 m.
+  - IRC:SP:48-2023 cl.10.14.1 c: "delineator on valley side".
+  - SP:48-2023 maintenance: delineators "usually provided only on high bank or on bends".
+  - IRC:79-2019 cl.3.6: a guard rail carries its own reflective sheeting.
+  - Chevrons stay on the outside of the turn (IRC:67-2012 cl.15.63) but never in the face.
+- **Decision (G3):**
+  - **Ground test:** every standing piece is tested against the ground at every corner of its footprint (`Ctx::IntoGround`). The ground must not reach a plate's lower edge. A chevron's plate starts at 1.2 m (the kit builder, IRC:35-2015 cl.14.3.4), and its posts are one in the middle, or two 0.25 m in from the ends. At a post's foot, the ground may rise only as far as the post's buried part (at least 0.10 m, a design value).
+  - **When the test fails:** the piece is refused at commit. The chevron rule then tries the next narrower board, which fits in the shoulder (0.6 m from the edge, IRC:67-2012 cl.4.2); with no room, the spot is left out and reported. A sign plate is tested before its post goes in.
+  - **Rising edge:** an edge "rises" where the carved ground 3 m beyond the verge stands 0.6 m or more over the road (`Rises`: the barrier warrant's own probe and IRC:119-2015 Table 1's 0.6 m read as a face; a design value). No delineator post goes on a rising edge.
+  - **Bends:** a bend whose outer edge rises and whose inner edge drops gets its posts on the inner (valley) edge.
+  - **Detector:** the audit reports both cases ("inside the ground", "a delineator on the rising side"). The run prints `terrain check: N pieces inside the ground, M delineators on a rising side`, which shows in the chain's report; any of them fails the chain (audit 0 failed).
+- **Changed decision:** the 30 Oct test "drain side: delineators still placed on the outer edge (a cut face)" now asks for none there.
+- **Barriers are out of the ground test:** a parapet block's foot follows the falling ground at the formation edge. The first A/B refused 69,085 P2 blocks set 0.1-1 m into the ground on their road side (median 0.24 m past the allowance). That is short of code height, not a cut face; it is an open follow-up.
+- **Km stones:** a stone whose spot the ground refuses steps on along the road (km.shift_max_m 50 m), like a blocked spot. The first A/B had lost 7 of 43.
+- **Numbers (corridor, level27 inputs, standalone A/B, the chain's arguments):**
+
+  | | before | after |
+  |---|---|---|
+  | `terrain check` | 74,448 inside the ground, 57,747 posts on a rising side | 0 / 0 |
+  | audit failed | 132,195 | 0 |
+  | pieces | 460,401 | 412,485 |
+  | D1 | 135,412 | 87,822 (the cut-side posts) |
+  | C1 | 15,462 | 15,363 |
+  | B1 bus shelters | 159 | 27 (126 stood more than 0.3 m into the slope, 44 more than 1 m) |
+  | R1 | 818 | 747 |
+  | K1 | 43 | 43 |
+  | K2 | 170 | 173 |
+  | P2 | 73,442 | 73,449 |
+  | M1 / S1 / S2 / W1 | | within 0.1-1.2 % |
+- **Tests:** RoadsideCore 373 / 373. The new test `rising` (27 checks, incl. the km stone stepping out of a 20 m rock face and the parapet regression) was red on the old core (9 fails: Chevron2 0.35 m into a 45 deg cut, 25 posts on the cut side, the audit blind) and is green now. It covers the producer's bend on a 45 deg earth cut and a 76 deg rock face, the detector, and break tests: a hairpin R 15, a cut on both sides, a fill on both sides, and a bridge end.
+- **Risk:** the 0.10 m foot tolerance, the 1.2 m plate edge for every chevron, and the 0.6 m / 3 m rise test are design values. A gentle upslope of 1 in 2 also counts as rising.
+- **Where:** `HtsRoadside.cpp` (`Standing`, `Ctx::IntoGround`, `Ctx::Seat`, `Rises`, `Delineators` `CurvePost`, `PutSign`, `Audit`), `HtsRoadsideRun.cpp` (the terrain check line), `Tests/RoadsideCore/RoadsideTests.cpp` `TestRisingSide`; chain `claude_temp/env_gap/place/ue/run_main_roadside.sh` (the seat computed without Python, the terrain check line in its report).
+
 **D-EDGE1 The road edge goes on level over the verge and down a bank to the ground, no vertical wall** (the producer, 2026-11-01, the corridor from the side: "the road is too above from the ground, I have travelled from Almora to Ranikhet and it is not that big")
 - **Finding:** each strip edge hung a vertical apron (brown, slot SKIRT) from the road edge down to the landscape, 0.6-8 m deep. The carve cuts the formation right (road, 0.6 m verge at road level, the fill face), but the 4 m landscape grid cannot hold a 0.6 m verge: between a vertex under the road and the next one down the fill, the ground under the edge sags, and the apron showed there as a wall. Whole square (template level26): 781 km of the 2,893 km of strip edge stood more than 0.5 m over the ground (27 %).
 - **Decision (K40):** on the corridor (`MesherOptions` `VergeBandM` = the carve's `VergeM` 0.6 m, `VergeBankH` = 1 / `FillSlope` = 2) the apron is three rows. The edge goes on level over the band (falling 4 % like the shoulder). Then a bank falls to the ground: the ground plus the band's height over it, thinning 0.5 m per metre out (the carve's own fill wedge: 2H:1V on flat ground, the hillside + 2H:1V on a slope). It runs on 0.3 m into the ground. A drop the bank cannot close within 8 m (over 4 m: a retaining wall's height, a bridge opening, a data spike) keeps the vertical face: look26 first let such a bank go on 8 m steeper, and one fanned out from a lane's 7.6 m spike over a truss's abutment line (C20 seam 694 cm, deck 357309433). Where the ground stands over the band (the hill side) the old buried face stays, with 2 rows. Bridges and the 19:1 maps (band 0) are unchanged.
