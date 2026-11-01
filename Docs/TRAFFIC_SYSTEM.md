@@ -612,3 +612,10 @@ Suites: 559/559 headless, under ASan too. Corridor step 1.07-1.8 ms at 316 vehic
 - Private editor tests: claude_temp/traffic_p3/autotest_private.sh, no lock needed.
 - Build: claude_temp/traffic_p3/ubt/build_pause.bat. Never `start` a .bat directly: that opens cmd /K, which held the editor lock from 17:20 to 17:37.
 - Commits: claude_temp/traffic_p3/commit_private.sh, which captures the parent once and refuses foreign paths.
+
+## Handover, 1 Nov 2026 16:3x (traffic, the producer's "vehicles flying" around the parked truck)
+- **Done (Goki27, not pushed):** 1a7a08dad: the corridor graph is read in the level's own metres (grid x, -grid y). Before, the traffic drove 4 m south of every corridor road. 2299f4db9: a car brushing past the standing truck is no crash (least-overlap normal, approach only), a car on another level is no contact, and a prediction-made wreck is logged. Decision D-TRF1 (DECISIONS.md).
+- **Proof:** core 566/566; engine Hts.Traffic 37/39 in HtsDevTraffic (2 need a renderer / level files); Play in main at the start and the RCC deck spot: 0 wrecks, every vehicle inside its edge. Frames in claude_temp/traffic_start/out/fx_*.
+- **Data:** Data/Map/AlmoraRanikhet = the level's graph (untracked); road copies it with every bake.
+- **Tools:** Test_GraphV2 Debug_GraphDrift / Debug_LocateSpot / Debug_NetRoadAt; in-game runner claude_temp/traffic_start/corr_traffic.ps1 <name> x y yaw (holds no lock itself: take "traffic" first). HtsDevTraffic/Content has junctions to main's vehicle content.
+- **Next:** #25 (reverse through a junction), a long corridor drive with traffic, two-wheelers riding the edge onto parapets.
