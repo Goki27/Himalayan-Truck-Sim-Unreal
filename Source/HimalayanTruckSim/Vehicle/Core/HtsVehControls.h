@@ -55,7 +55,7 @@ namespace HtsVeh
 			{ Action::RangeLow,      "drive",    nullptr, nullptr, "Gamepad_DPad_Down", "-", "D-pad down", "transfer case low range (at a stop; automatic gearbox: in manual the D-pad shifts)", "auto" },
 			{ Action::CameraToggle,  "view",     "C", nullptr, "Gamepad_FaceButton_Top", "C", "Y", "camera: next view (wraps round)" },
 			{ Action::LookBack,      "view",     "B", nullptr, "Gamepad_RightThumbstick", "B (hold)", "R3 (hold)", "look back" },
-			{ Action::Look,          "view",     nullptr, nullptr, "Gamepad_RightX", "mouse", "right stick", "look around in the cab, orbit in the chase view (it swings back by itself after 3 s)" },
+			{ Action::Look,          "view",     nullptr, nullptr, "Gamepad_RightX", "mouse", "right stick", "look around in the cab (the look stays; 1 again looks ahead), orbit in the chase view (it swings back by itself after 3 s)" },
 			{ Action::View1,         "view",     "One", nullptr, nullptr, "1", "", "camera view 1: driver's eye" },
 			{ Action::View2,         "view",     "Two", nullptr, nullptr, "2", "", "camera view 2: chase, near (the default)" },
 			{ Action::View3,         "view",     "Three", nullptr, nullptr, "3", "", "camera view 3: chase, far and high" },

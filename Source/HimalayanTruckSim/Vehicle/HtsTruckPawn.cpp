@@ -44,6 +44,11 @@
 #include "StaticMeshResources.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
+#include "Engine/Engine.h"
+
+#if !UE_BUILD_SHIPPING
+namespace { FName GHtsDevVehicleOverride; }        // the developer truck switch (F9): the truck the next spawned player pawn builds
+#endif
 #include "Engine/TextureRenderTarget2D.h"
 #include "Vehicle/HtsVehicleAudio.h"
 #include "Vehicle/HtsExhaustSmoke.h"
@@ -168,6 +173,7 @@ void AHtsTruckPawn::BeginPlay()
 		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root)) Root.Reset();
 	}
 	if (Root.IsValid()) Root->TryGetStringField(TEXT("vehicle"), VehicleId);
+	if (!GHtsDevVehicleOverride.IsNone()) VehicleId = GHtsDevVehicleOverride.ToString();      // the developer truck switch (F9) chose this one
 	FString DrivelineArg;
 	if (Root.IsValid() && Root->TryGetStringField(TEXT("driveline"), DrivelineArg))
 		DrivelineMode = DrivelineArg.Equals(TEXT("legacy"), ESearchCase::IgnoreCase) ? 0 : (DrivelineArg.Equals(TEXT("slip"), ESearchCase::IgnoreCase) ? 1 : -1);
@@ -812,7 +818,7 @@ void AHtsTruckPawn::ApplyViewArm(int32 View)
 void AHtsTruckPawn::SetView(int32 View)
 {
 	View = View >= 1 && View <= ViewCount ? View : DefaultView;
-	if (View == ViewIndex) return;
+	if (View == ViewIndex) { if (View == 1) { LookYaw = 0.f; LookPitch = 0.f; } return; }          // the cab view key again: look straight ahead (the look stays otherwise)
 	const int32 PrevView = ViewIndex;
 	ViewIndex = View;
 	bCockpitView = View == 1;
@@ -1189,6 +1195,35 @@ void AHtsTruckPawn::LogCabSight(const FString& Tag, const HtsVeh::Vec3& EyeM)
 		*Tag, EyeM.X, EyeM.Y, EyeM.Z, Front, static_cast<int32>(CabTris.size()), Ahead, Near, Near - (Front - EyeM.X), HtsVeh::RoadShareOfHeight(Ahead, HtsVeh::Cockpit::DefaultPitchDeg, Fov, 16.0 / 9.0), HtsVeh::Cockpit::DefaultPitchDeg, Fov, *Fan));
 }
 
+void AHtsTruckPawn::DevSwitchTruck(APlayerController* PC)
+{
+	// the next drivable truck of the catalogue, spawned where this one stands (half a metre up), possessed, this one removed; its name on the screen for a moment
+	UHtsVehicleCatalogue* Cat = UHtsVehicleCatalogue::Get();
+	if (!PC || !Cat || !GetWorld()) return;
+	std::vector<std::string> Ids;
+	TMap<FString, FString> Names;
+	for (const TSoftObjectPtr<UHtsVehicleDef>& Soft : Cat->Vehicles)
+		if (const UHtsVehicleDef* D = Soft.LoadSynchronous())
+			if (D->bDrivable) { Ids.push_back(TCHAR_TO_UTF8(*D->VehicleId.ToString())); Names.Add(D->VehicleId.ToString(), D->DisplayName.ToString()); }
+	const FString Now = LoadedDef ? LoadedDef->VehicleId.ToString() : FString();
+	const FString Next = UTF8_TO_TCHAR(HtsVeh::NextTruckId(Ids, TCHAR_TO_UTF8(*Now)).c_str());
+	if (Next.IsEmpty() || Next == Now) return;
+	GHtsDevVehicleOverride = FName(*Next);
+	const FTransform At(FRotator(0.f, GetActorRotation().Yaw, 0.f), GetActorLocation() + FVector(0.0, 0.0, 50.0));
+	UWorld* World = GetWorld();
+	PC->UnPossess();
+	Destroy();
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AHtsTruckPawn* NewTruck = World->SpawnActor<AHtsTruckPawn>(GetClass(), At, P);
+	if (!NewTruck) { UE_LOG(LogTemp, Warning, TEXT("HtsTruck: DEVTRUCK could not spawn %s"), *Next); return; }
+	PC->Possess(NewTruck);
+	NewTruck->SetView(1);
+	const FString* Name = Names.Find(Next);
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: DEVTRUCK %s -> %s (%s)"), *Now, *Next, Name ? **Name : TEXT(""));
+	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Yellow, FString::Printf(TEXT("Truck: %s  (%s)  F9 = next"), Name ? **Name : *Next, *Next));
+}
+
 namespace
 {
 	FAutoConsoleCommandWithWorldAndArgs GHtsCabSight(TEXT("hts.CabSight"), TEXT("hts.CabSight [x y z]: log the cab view's sight line past the bonnet / dash / pillars (COCKPIT sight) for the eye in use, or for the eye at x y z metres in the cab"),
@@ -1305,7 +1340,7 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	if (FMath::Abs(DYaw) + FMath::Abs(DPitch) > 0.01f || bBack) LookIdle = 0.f; else LookIdle += Dt;
 	LookYaw += DYaw;
 	LookPitch += DPitch;
-	if (LookIdle > (ViewIndex == 1 ? static_cast<float>(HtsVeh::Cockpit::LookReturnDelayS) : 3.f))
+	if (HtsVeh::LookSwingsBack(ViewIndex) && LookIdle > static_cast<float>(HtsVeh::Cockpit::ChaseLookReturnDelayS))          // the cab look stays where the player put it (ETS2; 1 again looks ahead)
 	{
 		LookYaw = FMath::FInterpConstantTo(LookYaw, 0.f, Dt, 120.f);
 		LookPitch = FMath::FInterpConstantTo(LookPitch, 0.f, Dt, 90.f);
@@ -1457,6 +1492,9 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	for (int32 i = 0; i < ViewCount; ++i) if (ActionPressed(PC, static_cast<Action>(static_cast<int32>(Action::View1) + i))) SetView(i + 1);      // 1 .. 7: that view
 	if (ActionPressed(PC, Action::ResetUpright)) ResetUpright();
 	UpdateLook(PC, Dt);
+#if !UE_BUILD_SHIPPING
+	if (PC->WasInputKeyJustPressed(EKeys::F9)) DevSwitchTruck(PC);                              // developer: the next drivable truck of the catalogue at this spot (compare the cabs)
+#endif
 }
 
 void AHtsTruckPawn::UpdateFeel(float Dt)

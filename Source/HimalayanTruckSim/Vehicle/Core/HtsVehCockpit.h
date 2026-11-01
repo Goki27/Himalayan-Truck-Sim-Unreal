@@ -15,7 +15,7 @@ namespace HtsVeh
 	namespace Cockpit
 	{
 		constexpr double FovDeg = 89.0;               // 88-90 horizontal (QA of the steer film: 70 made everything look zoomed and the road hard to see); the setting "cab field of view" 60-110 overrides it
-		constexpr double LookReturnDelayS = 1.5;      // free look swings back to straight ahead after this many seconds without input
+		constexpr double ChaseLookReturnDelayS = 3.0; // the orbit of the outside views swings back after this many seconds without input; the cab look stays (LookSwingsBack)
 		// D-COCK1 (producer 1 Nov, the corridor in the cab: "here I don't get much idea of the road"; Docs/Research/COCKPIT_VIEW.md): the eye is a seated head, not a framing of the hub. The old rule went
 		// 0.93 m back along the column and then LOWERED the eye until the hub showed at 93 % of the height with the head 8 degrees down: the dash, wiper and wheel took the lower 41 % of the picture
 		constexpr double EyeBehindHubM = 0.45;        // the eye this far behind the wheel's hub (horizontal, along the column) ...
@@ -352,6 +352,18 @@ namespace HtsVeh
 	private:
 		LookOffset O;
 	};
+
+	/** Does the free look swing back to straight ahead by itself in this view? Not in the cab (1): the head stays where the player put it, looking down at the wheel or out of the side window, until the player
+	 *  looks elsewhere or presses the cab view key again (ETS2; producer 1 Nov 18:0x, was: back after 1.5 s). The views outside (and a bad index) swing back after ChaseLookReturnDelayS. */
+	inline bool LookSwingsBack(int View) { return View != 1; }
+
+	/** The developer truck switch (F9, not in Shipping): the id after Current in the list of drivable trucks, round again after the last; the first when Current is not in it; empty for an empty list. */
+	inline std::string NextTruckId(const std::vector<std::string>& Ids, const std::string& Current)
+	{
+		if (Ids.empty()) return std::string();
+		for (size_t I = 0; I < Ids.size(); ++I) if (Ids[I] == Current) return Ids[(I + 1) % Ids.size()];
+		return Ids.front();
+	}
 
 	/** The cab's field of view from the setting (60 to 110 degrees horizontal); a number that is not usable gives the default. */
 	inline double ClampFovDeg(double Deg) { return std::isfinite(Deg) ? std::clamp(Deg, 60.0, 110.0) : Cockpit::FovDeg; }

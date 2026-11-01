@@ -118,3 +118,20 @@ Before/after cab frames from the same spots (the corridor start x 10441.58 y 436
 - **What broke:**
   - The sight line collapsed a vertical cut (a pillar) to one point and missed it. Fixed by picking the two cut points furthest apart.
   - Two test expectations were wrong: a shelf below the bonnet line, and a tolerance after 5 time constants.
+
+## 6. Producer feedback 1 Nov 18:0x: "ok but not good"
+
+He played after D-COCK1 and said "currently it's ok but not good, I didn't like it that much". Two changes followed (commit "Cockpit: the look stays"):
+- **The look stays.** In the cab view the free look no longer swings back after 1.5 s (`LookSwingsBack`). The head stays where the player puts it, as in ETS2, for example looking down at the wheel. Pressing 1 again looks straight ahead. The outside views still swing back after 3 s.
+- **Developer truck switch (F9, not in Shipping).** F9 spawns the next drivable truck of the catalogue at the same spot and shows its name (`NextTruckId`). It is for comparing the cabs.
+
+His reference is an ETS2 Renault T, a cab-over ("The Steering Bro" on YouTube). There the wheel and dash fill the lower third, the windscreen is huge, the road starts close, and the mirrors are big. What carries over to our bonneted truck:
+- **Does not carry over:**
+  - The near road. A cab-over driver sits above the front axle with no bonnet, so the road shows a few metres ahead. A bonneted truck hides more by design (Volpe: conventional cabs see worse ahead). Copying it would mean deleting the bonnet, which breaks realism.
+  - The windscreen size. That is the cab model's geometry, not the camera.
+- **Carries over:**
+  - The wheel and dash framed in the lower third. This is our pitch and eye; it can be tuned after the frames.
+  - Bigger mirrors in the picture. Our mirror sizes are the model's; check them against real Indian trucks.
+  - A look that stays where it is put (done).
+  - A narrower default field of view. ETS uses about 79 deg horizontal, which makes the road bigger.
+- **Truck type:** a cab-over (forward-control) truck, like the Tata Signa or Ashok Leyland's AVTR cab, would give the ETS picture for real. If the producer wants that view, the answer is a cab-over truck in the catalogue, not a camera change. Not designed now.

@@ -235,6 +235,8 @@ public:
 	 *  the road's share of the picture (HtsVeh::ClearDepressionDeg); glass sections are left out. */
 	void LogCabSight(const FString& Tag, const HtsVeh::Vec3& EyeM);
 	FVector GetCockpitEyeRestM() const;                                // the cab view's eye at rest (cab space, metres)
+	/** The developer truck switch (F9): the next drivable truck of the catalogue, spawned at this spot and possessed; this pawn is destroyed. */
+	void DevSwitchTruck(APlayerController* PC);
 #endif
 
 private:

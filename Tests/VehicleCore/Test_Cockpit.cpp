@@ -549,7 +549,7 @@ HTS_TEST(Cockpit_Field_Of_View_Default_And_Setting_Range)
 	HTS_CHECK_NEAR(ClampFovDeg(30.0), 60.0, 1e-12);                                     // the slider 60-110
 	HTS_CHECK_NEAR(ClampFovDeg(150.0), 110.0, 1e-12);
 	HTS_CHECK_NEAR(ClampFovDeg(Nan), FovDeg, 1e-12);
-	HTS_CHECK(LookReturnDelayS >= 1.0 && LookReturnDelayS <= 1.6);                      // free look swings back after 1.5 s
+	HTS_CHECK(!LookSwingsBack(1));                                                      // the cab look stays (producer 1 Nov 18:0x; was: back after 1.5 s)
 }
 
 // ---- producer order 2026-10-28 14:45: India is right-hand drive (driver on the RIGHT of the cab, traffic keeps LEFT): the cab view puts the eye on the right seat ----
@@ -803,4 +803,33 @@ HTS_TEST(Cockpit_Road_Share_Of_The_Picture)
 	HTS_CHECK(RoadShareOfHeight(10.0, 40.0, 89.0, 16.0 / 9.0) == 0.0);                       // looking up into the sky: no road in the picture
 	HTS_CHECK(std::isnan(RoadShareOfHeight(Nan, -5.0, 89.0, 16.0 / 9.0)));
 	HTS_CHECK(std::isnan(RoadShareOfHeight(10.0, -5.0, 89.0, 0.0)));
+}
+
+// ---- producer 1 Nov 18:0x on D-COCK1: "ok but not good"; the look must STAY where the player put it (ETS2), and a developer key cycles the trucks to compare cabs ----
+
+HTS_TEST(Cockpit_Free_Look_Stays_In_The_Cab_And_Swings_Back_Outside)
+{
+	HTS_CHECK(!LookSwingsBack(1));                                                       // the cab: the head stays looking down at the wheel until the player looks elsewhere or presses 1 again
+	for (int V : { 2, 3, 4, 5, 6, 7 }) HTS_CHECK(LookSwingsBack(V));                    // the views outside swing back by themselves
+	HTS_CHECK(LookSwingsBack(0) && LookSwingsBack(99) && LookSwingsBack(-1));           // a bad view index: the old behaviour, never stuck
+	HTS_CHECK(ChaseLookReturnDelayS >= 2.0 && ChaseLookReturnDelayS <= 4.0);
+}
+
+HTS_TEST(Cockpit_Dev_Truck_Switch_Cycles_The_Drivable_Trucks)
+{
+	const std::vector<std::string> Ids{ "heavy_tahr", "heavy_yak", "heavy_markhor", "artic_monal" };
+	HTS_CHECK(NextTruckId(Ids, "heavy_tahr") == "heavy_yak");
+	HTS_CHECK(NextTruckId(Ids, "heavy_markhor") == "artic_monal");
+	HTS_CHECK(NextTruckId(Ids, "artic_monal") == "heavy_tahr");                         // wraps round
+	HTS_CHECK(NextTruckId(Ids, "traffic_car_hatch_a") == "heavy_tahr");                 // not in the list (a traffic car, a renamed id): the first
+	HTS_CHECK(NextTruckId(Ids, "") == "heavy_tahr");
+	HTS_CHECK(NextTruckId(std::vector<std::string>{}, "heavy_tahr").empty());          // nothing to switch to: no id (the caller keeps the truck)
+	HTS_CHECK(NextTruckId(std::vector<std::string>{ "heavy_tahr" }, "heavy_tahr") == "heavy_tahr");
+	// every truck once in a full round, back at the start
+	std::string Id = "heavy_tahr";
+	std::vector<std::string> Seen;
+	for (size_t I = 0; I < Ids.size(); ++I) { Id = NextTruckId(Ids, Id); Seen.push_back(Id); }
+	HTS_CHECK(Id == "heavy_tahr");
+	std::sort(Seen.begin(), Seen.end());
+	HTS_CHECK(std::adjacent_find(Seen.begin(), Seen.end()) == Seen.end());
 }
