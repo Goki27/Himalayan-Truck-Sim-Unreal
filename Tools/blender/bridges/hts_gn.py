@@ -28,7 +28,7 @@ class GN:
         self.t = bpy.data.node_groups.new(name, 'GeometryNodeTree'); self.t.use_fake_user = True
         self.t.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
         self.gi = self.t.nodes.new('NodeGroupInput'); self.go = self.t.nodes.new('NodeGroupOutput')
-        self.rows = []; self._x = 0; self._idx = None
+        self.rows = []; self._x = 0; self._idx = {}; self._cse = {}; self._imp = None; self._frame = None; self._frames = []
 
     # ---------------------------------------------------------------- plumbing
     def node(self, typ, **props):
@@ -37,8 +37,33 @@ class GN:
         nd.location = (self._x, -60 * len(self.t.nodes)); self._x += 6
         return nd
 
+    def _local(self, v):
+        """v in the tree being built: a socket of the parent tree (a bridge parameter or a value computed from parameters) becomes an input of the
+        row group, linked on the group node in the parent (one input per parent socket, named after the parameter where there is one)."""
+        if not isinstance(v, S) or self._imp is None or v.s.id_data == self.t: return v
+        k = v.s.as_pointer()
+        if k in self._imp['map']: return self._imp['map'][k][0]
+        node = v.s.node
+        if node.bl_idname in ('ShaderNodeMath', 'ShaderNodeCombineXYZ'):         # math on parameters: rebuilt inside the row from the raw parameters (the
+            def arg(sock):                                                        # generator's graph keeps only the parameters and the rows)
+                return self._local(S(self, sock.links[0].from_socket)) if sock.is_linked else float(sock.default_value)
+            if node.bl_idname == 'ShaderNodeCombineXYZ': loc = self.vec(*(arg(node.inputs[q]) for q in range(3)))
+            elif node.operation in self._UNARY: loc = self.math(node.operation, arg(node.inputs[0]))
+            else: loc = self.math(node.operation, arg(node.inputs[0]), arg(node.inputs[1]))
+            self._imp['map'][k] = (loc, None, None)
+            return loc
+        if True:
+            name = v.s.name if node.bl_idname == 'NodeGroupInput' else '%s %d' % (node.label or node.name.split('.')[0], len(self._imp['map']) + 1)
+            kind = {'VALUE': 'NodeSocketFloat', 'INT': 'NodeSocketInt', 'VECTOR': 'NodeSocketVector', 'OBJECT': 'NodeSocketObject', 'ROTATION': 'NodeSocketRotation',
+                    'BOOLEAN': 'NodeSocketBool', 'COLLECTION': 'NodeSocketCollection'}[v.s.type]
+            it = self.t.interface.new_socket(name, in_out='INPUT', socket_type=kind)
+            self._imp['map'][k] = (S(self, self.gi.outputs[it.identifier]), v, it.identifier)
+        return self._imp['map'][k][0]
+
     def _set(self, sock, v):
+        v = self._local(v)
         if isinstance(v, S): self.t.links.new(v.s, sock)
+        elif v is not None and sock.type == 'INT': sock.default_value = int(round(v)) if abs(v - round(v)) < 1e-9 else int(v)   # a folded number on an integer socket (the socket's float -> int cast)
         elif v is not None: sock.default_value = v
 
     def inp(self, name, default, lo=None, hi=None, kind='NodeSocketFloat', desc=''):
@@ -50,15 +75,79 @@ class GN:
         if hi is not None: it.max_value = hi
         return S(self, self.gi.outputs[name])
 
+    # readable graphs (producer 31 Oct): a value that depends on no modifier input is computed here in Python (with the Math node's own rules),
+    # exact identities (x + 0, x * 1 ...) make no node, and the same operation on the same inputs is ONE node (shared by every row that needs it)
+    _COMM = {'ADD', 'MULTIPLY', 'MAXIMUM', 'MINIMUM'}
+    _UNARY = {'FLOOR', 'CEIL', 'ROUND', 'SQRT', 'SINE', 'COSINE', 'ARCTANGENT', 'ARCSINE', 'ABSOLUTE'}
+
+    def _key(self, v):
+        v = self._local(v)
+        return ('s', v.s.as_pointer(), v.s.identifier) if isinstance(v, S) else ('c', v)
+
+    @staticmethod
+    def fold(op, a, b):
+        """Blender's ShaderNodeMath on numbers (source/blender/nodes/... node_math_*: safe divide, floored modulo, safe sqrt / asin / power)."""
+        F = math.floor
+        if op == 'ADD': return a + b
+        if op == 'SUBTRACT': return a - b
+        if op == 'MULTIPLY': return a * b
+        if op == 'DIVIDE': return a / b if b != 0 else 0.0
+        if op == 'POWER':
+            if a >= 0: return a ** b
+            return a ** b if float(b).is_integer() else 0.0
+        if op == 'FLOOR': return float(F(a))
+        if op == 'CEIL': return float(math.ceil(a))
+        if op == 'ROUND': return float(F(a + 0.5))
+        if op == 'FLOORED_MODULO': return a - F(a / b) * b if b != 0 else 0.0
+        if op == 'SQRT': return math.sqrt(a) if a > 0 else 0.0
+        if op == 'SINE': return math.sin(a)
+        if op == 'COSINE': return math.cos(a)
+        if op == 'ARCTANGENT': return math.atan(a)
+        if op == 'ARCTAN2': return math.atan2(a, b)
+        if op == 'ARCSINE': return math.asin(max(-1.0, min(1.0, a)))
+        if op == 'ABSOLUTE': return abs(a)
+        if op == 'MAXIMUM': return max(a, b)
+        if op == 'MINIMUM': return min(a, b)
+        if op == 'GREATER_THAN': return 1.0 if a > b else 0.0
+        if op == 'LESS_THAN': return 1.0 if a < b else 0.0
+        return None
+
     def math(self, op, a, b=None, c=None):
+        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+        if c is None and num(a) and (b is None or num(b)):
+            r = self.fold(op, float(a), float(b) if b is not None else 0.0)
+            if r is not None: return r
+        if c is None:
+            if op == 'ADD' and num(b) and b == 0: return a
+            if op == 'ADD' and num(a) and a == 0: return b
+            if op == 'SUBTRACT' and num(b) and b == 0: return a
+            if op == 'MULTIPLY' and num(b) and b == 1: return a
+            if op == 'MULTIPLY' and num(a) and a == 1: return b
+            if op == 'MULTIPLY' and ((num(a) and a == 0) or (num(b) and b == 0)): return 0.0
+            if op == 'DIVIDE' and num(b) and b == 1: return a
+        a, b, c = (self._local(v) for v in (a, b, c))
+        ks = [self._key(v) for v in (a, b, c)]
+        if op in self._COMM: ks[:2] = sorted(ks[:2], key=repr)
+        key = (self.t.as_pointer(), 'math', op, tuple(ks))
+        if key in self._cse: return self._cse[key]
         nd = self.node('ShaderNodeMath', operation=op)
         for k, v in enumerate((a, b, c)): self._set(nd.inputs[k], v)
-        return S(self, nd.outputs[0])
+        self._cse[key] = S(self, nd.outputs[0])
+        return self._cse[key]
 
     def vec(self, x, y, z):
+        key = (self.t.as_pointer(), 'vec', tuple(self._key(v) for v in (x, y, z)))
+        if key in self._cse: return self._cse[key]
         nd = self.node('ShaderNodeCombineXYZ')
         for k, v in enumerate((x, y, z)): self._set(nd.inputs[k], v)
-        return S(self, nd.outputs[0])
+        self._cse[key] = S(self, nd.outputs[0])
+        return self._cse[key]
+
+    def euler(self, v):
+        key = (self.t.as_pointer(), 'euler', self._key(v))
+        if key not in self._cse:
+            er = self.node('FunctionNodeEulerToRotation'); self._set(er.inputs[0], v); self._cse[key] = er.outputs[0]
+        return self._cse[key]
 
     def obj(self, name, default=None):
         """An Object input (which piece variant to place: chosen by the Python driver from bridge_params.derive())."""
@@ -66,7 +155,10 @@ class GN:
         if default is not None: self.t.interface.items_tree[name].default_value = default
         return s
 
-    def index(self): return S(self, self.node('GeometryNodeInputIndex').outputs[0])
+    def index(self):
+        k = self.t.as_pointer()
+        if k not in self._idx: self._idx[k] = S(self, self.node('GeometryNodeInputIndex').outputs[0])       # one Index field per tree
+        return self._idx[k]
 
     def deck_to_world(self, x, z, th):
         """A point (x, z) of the deck frame (X along the slope) in the bridge frame: the deck is turned up by th = atan(gradient) about Y."""
@@ -118,42 +210,100 @@ class GN:
     def count(self, a, cap=4000): return self.clamp(self.floor(a + 1e-6), 0, cap)      # instance counts never negative, never unbounded
 
     # ---------------------------------------------------------------- instance rows
+    def part(self, label):
+        """Start a labelled frame in the generator's graph (deck, girders, piers ... with the clause that sizes it): the next rows go in it."""
+        if len(label) > 63: raise ValueError('frame label over 63 characters (Blender cuts it, the clause would be lost): %r' % label)
+        fr = self.t.nodes.new('NodeFrame'); fr.label = label; fr.label_size = 18; fr.shrink = True
+        self._frame = fr; self._frames.append(fr)
+
     def row(self, obj, count, pos, rot=None, scale=None, keep=None, frame=None, pick=None):
         """count points; per point index i: pos(i) -> vector, rot(i) -> euler xyz (radians) vector, scale(i) -> vector; keep(i) -> 1 keeps the point.
-        frame = (translation vector, euler vector): a rigid transform applied after (the deck frame on a gradient). Returns the instances socket."""
-        line = self.node('GeometryNodeMeshLine'); self._set(line.inputs['Count'], count)
-        line.inputs['Offset'].default_value = (0, 0, 0)
-        i = S(self, self.node('GeometryNodeInputIndex').outputs[0])
-        sp = self.node('GeometryNodeSetPosition'); self.t.links.new(line.outputs[0], sp.inputs['Geometry']); self._set(sp.inputs['Position'], pos(i))
-        geo = sp.outputs[0]
-        ip = self.node('GeometryNodeInstanceOnPoints'); self.t.links.new(geo, ip.inputs['Points'])
-        if isinstance(obj, bpy.types.Collection):       # UV-offset variants: pick(i) chooses the child (children in name order)
-            ci = self.node('GeometryNodeCollectionInfo', transform_space='ORIGINAL'); ci.inputs['Collection'].default_value = obj
-            ci.inputs['Separate Children'].default_value = True; ci.inputs['Reset Children'].default_value = True
-            self.t.links.new(ci.outputs[0], ip.inputs['Instance']); ip.inputs['Pick Instance'].default_value = True
-            self._set(ip.inputs['Instance Index'], pick(i))
-        else:
-            oi = self.node('GeometryNodeObjectInfo', transform_space='ORIGINAL'); self._set(oi.inputs['Object'], obj); oi.inputs['As Instance'].default_value = True
-            self.t.links.new(oi.outputs['Geometry'], ip.inputs['Instance'])
-        if keep is not None:      # the Selection input, not Delete Geometry: deleting renumbers the points and the rot / scale fields would read shifted indices
-            self._set(ip.inputs['Selection'], keep(i))
-        if rot is not None:
-            er = self.node('FunctionNodeEulerToRotation'); self._set(er.inputs[0], rot(i)); self.t.links.new(er.outputs[0], ip.inputs['Rotation'])
-        if scale is not None: self._set(ip.inputs['Scale'], scale(i))
-        out = ip.outputs[0]
-        if frame is not None:
-            tr = self.node('GeometryNodeTransform'); self.t.links.new(out, tr.inputs['Geometry'])
-            self._set(tr.inputs['Translation'], frame[0])
-            er = self.node('FunctionNodeEulerToRotation'); self._set(er.inputs[0], frame[1]); self.t.links.new(er.outputs[0], tr.inputs['Rotation'])
-            out = tr.outputs[0]
-        self.rows.append(out)
-        return out
+        frame = (translation vector, euler vector): a rigid transform applied after (the deck frame on a gradient). Returns the instances socket.
+        Readable graphs (31 Oct): every row is its own node group (Mesh Line -> Set Position -> Instance on Points and its formula); the values it
+        takes from the generator (parameters, counts) are the row group's inputs, linked on its group node in the generator's graph."""
+        label = obj.name.replace('GNV_', '').replace('SM_HTS_Br_', '').replace('SM_HTS_Rd_', '') if isinstance(obj, (bpy.types.Object, bpy.types.Collection))             else (obj.s.name if isinstance(obj, S) else 'piece')
+        gname = 'HTS Row %s %02d %s' % (self.t.name.replace('GN_HTS_Bridge_', ''), len(self.rows) + 1, label)
+        old = bpy.data.node_groups.get(gname)
+        if old is not None: bpy.data.node_groups.remove(old)
+        sub = bpy.data.node_groups.new(gname, 'GeometryNodeTree'); sub.use_fake_user = False
+        sub.interface.new_socket('Instances', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+        parent = (self.t, self.gi, self._imp)
+        self.t = sub; self.gi = sub.nodes.new('NodeGroupInput'); go = sub.nodes.new('NodeGroupOutput'); self._imp = dict(map={})
+        try:
+            line = self.node('GeometryNodeMeshLine'); self._set(line.inputs['Count'], count)
+            line.inputs['Offset'].default_value = (0, 0, 0)
+            i = self.index()
+            sp = self.node('GeometryNodeSetPosition'); self.t.links.new(line.outputs[0], sp.inputs['Geometry']); self._set(sp.inputs['Position'], pos(i))
+            ip = self.node('GeometryNodeInstanceOnPoints'); self.t.links.new(sp.outputs[0], ip.inputs['Points'])
+            if isinstance(obj, bpy.types.Collection):       # UV-offset variants: pick(i) chooses the child (children in name order)
+                ci = self.node('GeometryNodeCollectionInfo', transform_space='ORIGINAL'); ci.inputs['Collection'].default_value = obj
+                ci.inputs['Separate Children'].default_value = True; ci.inputs['Reset Children'].default_value = True
+                self.t.links.new(ci.outputs[0], ip.inputs['Instance']); ip.inputs['Pick Instance'].default_value = True
+                self._set(ip.inputs['Instance Index'], pick(i))
+            else:
+                oi = self.node('GeometryNodeObjectInfo', transform_space='ORIGINAL'); self._set(oi.inputs['Object'], obj); oi.inputs['As Instance'].default_value = True
+                self.t.links.new(oi.outputs['Geometry'], ip.inputs['Instance'])
+            if keep is not None:      # the Selection input, not Delete Geometry: deleting renumbers the points and the rot / scale fields would read shifted indices
+                self._set(ip.inputs['Selection'], keep(i))
+            if rot is not None:
+                self.t.links.new(self.euler(rot(i)), ip.inputs['Rotation'])
+            if scale is not None: self._set(ip.inputs['Scale'], scale(i))
+            out = ip.outputs[0]
+            if frame is not None:
+                tr = self.node('GeometryNodeTransform'); self.t.links.new(out, tr.inputs['Geometry'])
+                self._set(tr.inputs['Translation'], frame[0])
+                self.t.links.new(self.euler(frame[1]), tr.inputs['Rotation'])
+                out = tr.outputs[0]
+            self.t.links.new(out, go.inputs[0])
+            imports = self._imp['map']
+            layout(sub)
+        finally:
+            self.t, self.gi, self._imp = parent
+        gn = self.t.nodes.new('GeometryNodeGroup'); gn.node_tree = sub; gn.label = '%02d %s' % (len(self.rows) + 1, label)
+        if self._frame is not None: gn.parent = self._frame
+        for k, (local, src, ident) in imports.items():
+            if ident is not None: self._set(gn.inputs[ident], src)
+        self.rows.append(gn.outputs[0])
+        return gn.outputs[0]
 
     def done(self):
         j = self.node('GeometryNodeJoinGeometry')
         for r in reversed(self.rows): self.t.links.new(r, j.inputs[0])       # the multi-input socket stacks the newest link first
         self.t.links.new(j.outputs[0], self.go.inputs[0])
+        while True:                       # the parameter math the rows rebuilt themselves: no longer used here
+            dead = [n for n in self.t.nodes if n.bl_idname in ('ShaderNodeMath', 'ShaderNodeCombineXYZ', 'FunctionNodeEulerToRotation', 'GeometryNodeInputIndex')
+                    and not any(o.is_linked for o in n.outputs)]
+            if not dead: break
+            for n in dead: self.t.nodes.remove(n)
+        # the generator's graph: parameters on the left, one column per part frame (its rows stacked), the join and the output on the right
+        self.gi.location = (0, 0); x = 420
+        def column(kids, x):                       # rows stacked by their own height (a group node grows with its inputs); wide enough for the frame label
+            y = 0
+            for n in kids:
+                n.width = 420; n.location = (x, y); y -= 60 + 24 * len(n.inputs)
+        for fr in self._frames:
+            kids = [n for n in self.t.nodes if n.parent == fr]
+            if kids: column(kids, x); x += 640
+        loose = [n for n in self.t.nodes if n.bl_idname == 'GeometryNodeGroup' and n.parent is None]
+        if loose: column(loose, x); x += 640
+        j.location = (x, 0); self.go.location = (x + 260, 0)
         return self.t
+
+
+def layout(t, dx=260, dy=190):
+    """Left-to-right columns by the longest path from the inputs; frames keep their children together (a readable graph, not a pile at one spot)."""
+    nodes = [n for n in t.nodes if n.bl_idname != 'NodeFrame']
+    depth = {n.name: 0 for n in nodes}
+    for _ in range(len(nodes)):
+        changed = False
+        for l in t.links:
+            a, b = l.from_node.name, l.to_node.name
+            if a in depth and b in depth and depth[b] < depth[a] + 1: depth[b] = depth[a] + 1; changed = True
+        if not changed: break
+    cols = {}
+    for n in sorted(nodes, key=lambda n: ((n.parent.label if n.parent else ''), n.name)):
+        d = depth[n.name]; k = cols.get(d, 0); cols[d] = k + 1
+        n.location = (d * dx, -k * dy)
 
 
 def set_input(mod, name, value):

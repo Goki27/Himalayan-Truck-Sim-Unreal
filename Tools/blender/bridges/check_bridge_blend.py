@@ -23,8 +23,13 @@ for label, coll in (('node groups', bpy.data.node_groups), ('objects', bpy.data.
     dup = [d.name for d in coll if re.search(r'\.\d{3}$', d.name)]
     check('no numbered duplicate %s' % label, not dup, dup[:6])
 inputs = lambda g: [i.name for i in g.interface.items_tree if getattr(i, 'in_out', '') == 'INPUT']
+CLEAN = os.environ.get('HTS_BLEND_CLEAN') == '1'          # the producer's review file (31 Oct): clean finish only, no weathered datablocks at all
+if CLEAN:
+    olds = [d.name for coll in (bpy.data.node_groups, bpy.data.objects, bpy.data.collections, bpy.data.meshes) for d in coll if '_Old' in d.name]
+    check('review file: no _Old datablocks (groups, objects, collections, meshes)', not olds, olds[:6])
 for t, (gname, fn) in sorted(BG.GENERATORS.items()):
     g, go = bpy.data.node_groups.get(gname), bpy.data.node_groups.get(gname + '_Old')
+    if CLEAN: check('%s exists' % gname, g is not None); continue
     check('%s and its weathered twin %s_Old exist' % (gname, gname), g is not None and go is not None)
     if g and go: check('%s_Old has the same inputs as %s' % (gname, gname), inputs(g) == inputs(go))
 extra = [g.name for g in bpy.data.node_groups if g.name.startswith('GN_HTS_Bridge') and g.name.replace('_Old', '') not in {v[0] for v in BG.GENERATORS.values()}]
@@ -37,11 +42,12 @@ for fp in K.example_files():
     p = json.load(open(fp, encoding='utf-8')); ob = bpy.data.objects.get('BR_' + p['id'])
     check('demo BR_%s exists' % p['id'], ob is not None)
     if ob is None: continue
+    if CLEAN: p = dict(p, age=dict(p.get('age') or {}, weathering=0.0))            # the review file shows every bridge in its clean finish
     m = ob.modifiers.get('HTS_Bridge'); want = K.group_for(p).name
     check('demo BR_%s uses %s (weathering %.2f)' % (p['id'], want, (p.get('age') or {}).get('weathering', 0.0)), m is not None and m.node_group and m.node_group.name == want, m.node_group.name if m and m.node_group else None)
     gfile = os.path.join(BP.DATA, 'golden', os.path.basename(fp).replace('.json', '.instances.json'))
     gold = json.load(open(gfile, encoding='utf-8')); now = K.golden(ob, p)
-    same = gold['count'] == now['count'] and all(a['piece'] == b['piece'] and max(abs(x - y) for x, y in zip(a['loc'], b['loc'])) < 0.01 for a, b in zip(gold['instances'], now['instances']))
+    same = gold['count'] == now['count'] and all((a['piece'].replace('_Old', '') if CLEAN else a['piece']) == b['piece'] and max(abs(x - y) for x, y in zip(a['loc'], b['loc'])) < 0.01 for a, b in zip(gold['instances'], now['instances']))
     check('demo BR_%s makes its golden instance list (current generator, 1 cm)' % p['id'], same, (gold['count'], now['count']))
 print('RESULT %d passed, %d failed' % (sum(R), len(R) - sum(R)))
 sys.exit(0 if all(R) else 1)

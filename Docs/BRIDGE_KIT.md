@@ -252,7 +252,7 @@ The full piece table is in section 9.
 - **Kosi file:** valid.
 - **DIMS:** every entry has a tag.
 
-**`check_bridge_kit.py`, 787 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
+**`check_bridge_kit.py`, 805 tests:** (incl. the budget: triangles <= 120 k per 40 m, distinct meshes <= 40)
 - **Every piece:** closed shells (no open edges), no degenerate faces, no n-gons, outward normals (signed volume > 0), materials of the infra set, `Col` + `UVMap`, triangles ≤ 6,000, UCX collision.
 - **Sizes against the codes:** a restated SPEC table, independent of DIMS.
 - **Every example bridge:**
@@ -741,6 +741,14 @@ S-numbers are in `claude_temp/bridges/research/standards.md`. The main ones:
 | SM_HTS_Br_WalkDeck_Steel_1p2 | jhula | 1.2 / 1.3 / 1.2 | 332 | - | walkway bay 1.2 m (suspender pitch, S18): steel crossbeam + steel deck plates 1.06 m wide (S18 SSTB) with toe angles, handrail posts and mesh frame 1.1 m (design); origin bay start, centre, deck top = 0; scale Y to the walkway width |
 | SM_HTS_Br_WingCap_0p5 | stack | 0.5 / 0.45 / 0.333 | 20 | - | wing wall cap: wedge 0.5 m long rising 1 in 1.5 toward the abutment (the embankment slope), 0.45 m thick; sits on the wing column top; origin = the column top at its near (high) edge, x = 0; it covers x -0.5..0 |
 | SM_HTS_Br_WingCol_0p5_1m | stack | 0.5 / 0.45 / 1 | 20 | z | wing wall column 0.5 m along -X, 0.45 m thick, 1 m module; origin top front centre; the generators stack one column per 0.5 m of the wing (length 1.5 x height, top on the 1:1.5 embankment + 0.1 m: IRC:SP:13-2004 cl.13.5.9, IRC:78 cl.710.6.6), splayed 45 deg |
+
+## Readable generator graphs (producer 31 Oct; committed 1 Nov)
+
+- **What changed:** each generator's top-level graph is now its parameters plus one group node per piece row. Each row sits inside a labelled frame that names its source as "<clause> | <part>". The formulas live inside the row groups, so no Math node is left at the top level. `hts_gn.py` folds constants (Math-node rules), keeps exact identities, shares nodes and lays out the frames.
+- **Node counts** (before -> top level / total including the row groups): RCC 1,245 -> 22 / 800; Truss 1,347 -> 25 / 839; Arch 898 -> 17 / 507; Bailey 853 -> 17 / 480; Culvert 727 -> 18 / 615; Jhula 371 -> 13 / 246.
+- **Same bridges:** every golden list regenerates byte-identical (12 / 12, including the graded truss and Bailey of 248deb539), so road's C++ assembler is untouched.
+- **Tests:** readability checks in `check_bridge_kit.py` (at most 40 top-level nodes, no Math node at the top, every row in a frame that cites a source); they were red on the old generators (18 failures). `check_bridge_blend.py` gains an `HTS_BLEND_CLEAN=1` mode for the producer's review file, built by `make_review_blend.py`.
+- **Pictures:** `Docs/Benchmarks/2026-10-31_bridge_graphs/rcc_top.png` (the RCC generator's top level) and `rcc_row_girders.png` (one row group opened).
 
 ## STATE AT HANDOVER (31 Oct 18:05, bridge-builder, spend 81 %):
 - DONE (not pushed): bcf0ae8e7 (the Kosi abutment fill one wearing coat below the asphalt: z-fight fix); 248deb539 (truss / Bailey frames on the deck gradient, truss piers on the deck seat line, the skewed abutment line on the deck plane, truss.depth_min_m 6.7, the headroom check, graded goldens), mirrored by road in 2de68bc41 (goldens 774/774), in the level from level24. The +10 cm joints were road's 4 m kit offset (G14n 7ad3e75cc), not the kit. Tests 67 / 787 / 47 / 64.

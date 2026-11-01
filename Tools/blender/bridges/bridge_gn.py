@@ -120,10 +120,13 @@ def gn_rcc(pieces, suffix=''):
     L, N, W, H, SK, TH, S = P['L'], P['N'], P['W'], P['H'], P['SK'], P['TH'], P['S']
     bed = -H
     SZ = g.inp('SlabScaleZ', 1.0, 0.5, 2.0, desc='solid slab: depth / piece depth')
+    g.part('MoST SD/200, SP:13 | Deck slab + 56 mm asphalt')
     tiles(g, o_slab, P, L, W, sz=SZ)
     g.row(pieces['SM_HTS_Br_DeckWear_2x2'], g.count(g.fit(L, 2.0) * g.fit(W, 2.0) * WEAR), lambda i: g.vec(g.mod(i, g.fit(L, 2.0)) * L / g.fit(L, 2.0), -W / 2 + (g.floor(i / g.fit(L, 2.0)) + 0.5) * W / g.fit(W, 2.0), 0),
           scale=lambda i: g.vec(L / g.fit(L, 2.0) / 2, W / g.fit(W, 2.0) / 2, 1), frame=deck_frame(g, P))
+    g.part('IRC:5 Fig.2 | Crash barrier 1.10 m')
     edges(g, o_edge, P, L, W / 2)
+    g.part('MoST SD/211 | Girders, cross girders 6 m, bearings')
     # girders: span s, girder k, module m; 20 mm joint at each span end
     M = g.fit(S - 0.04, 2.0); scm = (S - 0.04) / (M * 2.0); gz = GD / GDP
     def gy(k): return -(G - 1) * GS / 2 + k * GS
@@ -140,6 +143,7 @@ def gn_rcc(pieces, suffix=''):
     soffit = -WC - GD
     g.row(pieces['SM_HTS_Br_Bearing'], g.count(N * 2 * G), lambda i: g.vec(g.floor(i / (2 * G)) * S + 0.4 + g.mod(g.floor(i / G), 2) * (S - 0.8), gy(g.mod(i, G)), soffit),
           frame=deck_frame(g, P))
+    g.part('IRC:78 cl.710.8.5 | Piers: cap, wall, well cap')
     # piers at the span joints: cap (top = bearing seat), wall stacked to the well cap, well cap top 0.3 m above the bed
     seat = soffit - V('rcc.bearing_h_m'); capd = V('rcc.pier_cap_h_m')
     def joint(j): return g.deck_to_world((j + 1) * S, seat, TH)
@@ -149,6 +153,7 @@ def gn_rcc(pieces, suffix=''):
     g.stack(o_pier, N - 1, lambda j: (joint(j)[0], 0.0, joint(j)[1] - capd), lambda j: joint(j)[1] - capd - (bed + 0.3), rot=lambda j: g.vec(0, 0, SK),
             scale_xy=lambda j: (PT, PWsk / PWN), nmax=150)
     g.row(o_base, g.count(N - 1), lambda i: g.vec(joint(i)[0], 0, bed + 0.3), rot=lambda i: g.vec(0, 0, SK), scale=lambda i: g.vec(PT, PWsk / PWN, 1))
+    g.part('IRC:78 710.6, SP:13 13.5.9 | Abutments + wings')
     abutments(g, P, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingCol_0p5_1m'], seat, W / 2, bed, wing_cap=pieces['SM_HTS_Br_WingCap_0p5'])
     return g.done()
 
@@ -169,6 +174,7 @@ def gn_arch(pieces, suffix=''):
     o_v = g.obj('VoussoirPiece', pieces['SM_HTS_Br_Voussoir_D1p2_W2'])
     L, N, W, H = P['L'], P['N'], P['W'], P['H']
     bed = -H; zc = -(CU + RING); cz = zc - R; zsp = zc - RISE
+    g.part('SP:13 T14.2, Plate 6 | Arch ring (voussoirs)')
     # voussoir courses: span k, course i, tile across the barrel t
     ny = g.fit(W, 2.0); sy = W / (ny * 2.0)
     arcs = 2 * PHI * R / NV / V('arch.voussoir_len_m')
@@ -180,6 +186,7 @@ def gn_arch(pieces, suffix=''):
         k, a, t, cx = vpart(i)
         return g.vec(cx + R * g.sin(a), -W / 2 + (t + 0.5) * 2.0 * sy, cz + R * g.cos(a))
     g.row(o_v, g.count(N * NV * ny), vpos, rot=lambda i: g.vec(0, vpart(i)[1], 0), scale=lambda i: g.vec(arcs, sy, RING / RINGP))
+    g.part('IRC:40 cl.403.3.2 | Spandrels, cushion >= 0.5 m')
     # spandrel strips 0.5 m on both faces over the clear length of the spans (+ piers): bottom = extrados at the strip edge nearer the springing
     sw = V('arch.spandrel_strip_m'); CL = N * S + (N - 1) * PT; ns = g.ceil(CL / sw - 1e-4); face = W / 2 - 0.05
     Re = R + RING
@@ -198,14 +205,17 @@ def gn_arch(pieces, suffix=''):
         return x0 + side * sw, face * (1 - 2 * side), 0.0
     g.stack(variants(pieces, 'SM_HTS_Br_Spandrel_0p25_1m_U', suffix), 2 * ns, sp_top, lambda j: -strip(j)[2], rot=lambda j: g.vec(0, 0, g.floor(j / ns) * math.pi), nmax=40,
             pick=lambda j: g.mod(g.mod(j, ns), 8) + g.floor(j / ns) * (7 - 2 * g.mod(g.mod(j, ns), 8)))      # right face runs backwards (turned 180 deg)
+    g.part('IRC:40 | Abutments: masonry road to bed')
     # abutments: masonry blocks 2 x 2 m from the road to the bed over [0, AbutLen] (start) and [L - AbutLen, L] (end), across the full width
     na = g.fit(AB, 2.0); sa = AB / (na * 2.0)
     def ab_top(j):
         e = g.floor(j / (na * ny)); r = g.mod(j, na * ny); a = g.floor(r / ny); t = g.mod(r, ny)
         return e * (L - AB) + a * 2.0 * sa, -W / 2 + (t + 0.5) * 2.0 * sy, 0.0
     g.stack(pieces['SM_HTS_Br_MasonryBlock_2x2_1m'], 2 * na * ny, ab_top, lambda j: H, scale_xy=lambda j: (sa, sy), nmax=60)
+    g.part('IRC:40 cl.403.11.2 | Piers with cutwaters')
     # piers between spans: cutwater piers from the springing down to the bed
     g.stack(pieces['SM_HTS_Br_ArchPier_1m'], N - 1, lambda j: (AB + (j + 1) * S + j * PT + PT / 2, 0.0, zsp), lambda j: zsp - bed, scale_xy=lambda j: (PT / 2.0, W / 10.0), nmax=60)
+    g.part('SP:13 13.5.1, 13.5.9 | Parapets 450 mm + wings')
     # parapets over the whole length, wings
     edges(g, pieces['SM_HTS_Br_MasonryParapet_L2'], P, L, W / 2)
     spl = math.radians(V('rcc.wing_splay_deg'))
@@ -213,6 +223,7 @@ def gn_arch(pieces, suffix=''):
         e = g.floor(w / 2); sd = g.mod(w, 2) * 2 - 1
         return e * L, sd * (W / 2 - 0.3), 0.0, e * math.pi - sd * spl * (1 - 2 * e)
     sloped_wings(g, pieces['SM_HTS_Br_MasonryWingCol_0p5_1m'], root, 4, H, bed, cap=pieces['SM_HTS_Br_MasonryWingCap_0p5'])
+    g.part('MoST SD/200 | Road surface: 56 mm asphalt')
     g.row(pieces['SM_HTS_Br_DeckWear_2x2'], g.count(g.fit(L, 2.0) * ny * WALK), lambda i: g.vec(g.mod(i, g.fit(L, 2.0)) * L / g.fit(L, 2.0), -W / 2 + (g.floor(i / g.fit(L, 2.0)) + 0.5) * 2 * sy, 0),
           scale=lambda i: g.vec(L / g.fit(L, 2.0) / 2, sy, 1))
     return g.done()
@@ -224,13 +235,14 @@ GENERATORS['masonry_arch'] = ('GN_HTS_Bridge_Arch', gn_arch)
 # ================================================================================================ steel through truss
 def gn_truss(pieces, suffix=''):
     """Through truss per span: end panels with inclined end posts, inner panels (Pratt: diagonals fall to mid span, second half turned 180 deg;
-    Warren: every other panel turned), all on the deck frame (31 Oct: a level frame on a graded deck crossed the road), floor beams at the panel points, top bracing, portals, RCC deck tiles and steel railings inside, piers between spans."""
+    Warren: every other panel turned), floor beams at the panel points, top bracing, portals, RCC deck tiles and steel railings inside, piers between spans."""
     g = GN('GN_HTS_Bridge_Truss' + suffix); P = common(g)
     NP = g.inp('Panels', 8.0, 2.0, 40.0, desc='panels per span (even)'); HD = g.inp('DepthM', 7.0, 3.0, 20.0, desc='truss depth between chord centres')
     TY = g.inp('TrussHalfSpacingM', 4.5, 1.0, 10.0); WARREN = g.inp('Warren', 0.0, 0.0, 1.0); LAT = g.inp('Lattice', 0.0, 0.0, 1.0, desc='1 = lattice: every panel crossed, vertical end posts')
     o_p = g.obj('PanelPiece', pieces['SM_HTS_Br_TrussPanel_Pratt'])
     L, N, W, H, S = P['L'], P['N'], P['W'], P['H'], P['S']
     PL = S / NP; sx = PL / TRUSS_P; sz = HD / TRUSS_H; zb = TRUSS_ZB
+    g.part('IRC:24 cl.504.3, IRC:5 104.4 | Truss girders')
     # panels: span s, side, panel k (inner panels 1..NP-2)
     def pp(i):
         s = g.floor(i / (2 * NP)); r = g.mod(i, 2 * NP); side = g.floor(r / NP); k = g.mod(r, NP)
@@ -248,16 +260,19 @@ def gn_truss(pieces, suffix=''):
           rot=lambda i: g.vec(0, 0, ep(i)[2] * math.pi), scale=lambda i: g.vec(sx, 1, sz), frame=deck_frame(g, P))
     # Pratt centre vertical
     g.row(pieces['SM_HTS_Br_TrussVertical'], g.count(N * 2 * (1 - WARREN) * (1 - LAT)), lambda i: g.vec(g.floor(i / 2) * S + S / 2, TY * (1 - 2 * g.mod(i, 2)), zb), scale=lambda i: g.vec(1, 1, sz), frame=deck_frame(g, P))
+    g.part('IRC:24 | Floor beams, top bracing, portals')
     # floor beams at every panel point, top bracing on the inner bays, portals at the first / last top panel point
     g.row(pieces['SM_HTS_Br_TrussFloorBeam'], g.count(N * (NP + 1)), lambda i: g.vec(g.floor(i / (NP + 1)) * S + g.mod(i, NP + 1) * PL, 0, zb), scale=lambda i: g.vec(1, 2 * TY, 1), frame=deck_frame(g, P))
     g.row(pieces['SM_HTS_Br_TrussTopBracing'], g.count(N * NP), lambda i: g.vec(g.floor(i / NP) * S + g.mod(i, NP) * PL, 0, zb + HD), scale=lambda i: g.vec(sx, 2 * TY, 1),
           keep=lambda i: g.max(g.gt(g.mod(i, NP), 0.5) * g.lt(g.mod(i, NP), NP - 1.5), LAT), frame=deck_frame(g, P))
     g.row(pieces['SM_HTS_Br_TrussPortal'], g.count(N * 2), lambda i: g.vec(g.floor(i / 2) * S + PL * (1 - LAT) + g.mod(i, 2) * (S - 2 * PL * (1 - LAT)), 0, zb + HD), scale=lambda i: g.vec(1, 2 * TY, 1), frame=deck_frame(g, P))
+    g.part('MoST SD/200, IRC:5 109.7 | Deck, asphalt, railing')
     tiles(g, pieces['SM_HTS_Br_DeckSlab_2x2'], P, L, W)
     WEAR = g.inp('DrawWear', 1.0, 0.0, 1.0, desc='asphalt tiles (56 mm wearing coat) on the deck slab: the drive surface at the road profile (31 Oct)')
     g.row(pieces['SM_HTS_Br_DeckWear_2x2'], g.count(g.fit(L, 2.0) * g.fit(W, 2.0) * WEAR), lambda i: g.vec(g.mod(i, g.fit(L, 2.0)) * L / g.fit(L, 2.0), -W / 2 + (g.floor(i / g.fit(L, 2.0)) + 0.5) * W / g.fit(W, 2.0), 0),
           scale=lambda i: g.vec(L / g.fit(L, 2.0) / 2, W / g.fit(W, 2.0) / 2, 1), frame=deck_frame(g, P))
     edges(g, pieces['SM_HTS_Br_SteelRailing_L2'], P, L, W / 2)
+    g.part('IRC:78 710.6, 710.8.5 | Abutments + piers')
     # supports: abutments at both ends, piers at the joints (as the RCC group, without girders)
     seat = zb - 0.55
     abutments(g, P, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingCol_0p5_1m'], seat, W / 2, -H, width=2 * TY + 1.0, wing_cap=pieces['SM_HTS_Br_WingCap_0p5'])
@@ -279,15 +294,18 @@ def gn_bailey(pieces, suffix=''):
     zp = -(V('bailey.chess_t_m') + 0.102 + V('bailey.transom_d_m')) - 0.102           # panel bottom: chess, stringer, transom on the bottom chord
     def pq(i):
         b = g.floor(i / (2 * T)); r = g.mod(i, 2 * T); side = g.floor(r / T); t = g.mod(r, T); return b, side, t
+    g.part('TM 5-277 par.7, 17, 18 | Panels, transoms, chess')
     g.row(pieces['SM_HTS_Br_BaileyPanel'], g.count(NB * 2 * T), lambda i: g.vec(pq(i)[0] * BP_L, (YI + pq(i)[2] * 0.25) * (1 - 2 * pq(i)[1]), zp), frame=deck_frame(g, P))
     g.row(pieces['SM_HTS_Br_BaileyTransom'], g.count(2 * NB + 1), lambda i: g.vec(i * V('bailey.transom_pitch_m'), 0, -(V('bailey.chess_t_m') + 0.102)), frame=deck_frame(g, P))
     g.row(pieces['SM_HTS_Br_BaileyStringers'], g.count(NB), lambda i: g.vec(i * BP_L, 0, -V('bailey.chess_t_m')), frame=deck_frame(g, P))
     g.row(pieces['SM_HTS_Br_BaileyChess'], g.count(NB), lambda i: g.vec(i * BP_L, 0, 0), frame=deck_frame(g, P))
     def eq(i):
         e = g.floor(i / (2 * T)); r = g.mod(i, 2 * T); side = g.floor(r / T); t = g.mod(r, T); return e, side, t
+    g.part('TM 5-277 | End posts + ramps')
     g.row(pieces['SM_HTS_Br_BaileyEndPost'], g.count(2 * 2 * T), lambda i: g.vec(eq(i)[0] * L, (YI + eq(i)[2] * 0.25) * (1 - 2 * eq(i)[1]), zp), frame=deck_frame(g, P))
     g.row(pieces['SM_HTS_Br_BaileyRamp'], g.count(2), lambda i: g.vec(i * L, 0, 0), rot=lambda i: g.vec(0, 0, i * math.pi), frame=deck_frame(g, P))
     P2 = dict(P, L=L)
+    g.part('IRC:78 cl.710.6 | Bank seats / abutments')
     abutments(g, P2, pieces['SM_HTS_Br_AbutShelf_W2'], pieces['SM_HTS_Br_AbutBallast_W2_1m'], pieces['SM_HTS_Br_AbutStem_W2_1m'], pieces['SM_HTS_Br_WingCol_0p5_1m'],
               zp - 0.11, YI + 0.6, -H, width=2 * (YI + T * 0.25) + 0.6, wing_cap=pieces['SM_HTS_Br_WingCap_0p5'])
     return g.done()
@@ -303,6 +321,7 @@ def gn_jhula(pieces, suffix=''):
     S = P['L']; pl = S / NH; zs = TH + 0.18; yc = 0.9 * SY
     def cz(x): return zs - 4 * SAG * x * (S - x) / (S * S)
     def dz(x): return 4 * CAM * x * (S - x) / (S * S)
+    g.part('S18 Annex II | Walkway 1.06 m, netting')
     # walkway bays, pitched along the camber
     g.row(pieces['SM_HTS_Br_WalkDeck_Steel_1p2'], g.count(NH), lambda i: g.vec(i * pl, 0, dz(i * pl)),
           rot=lambda i: g.vec(0, -g.atan2(dz((i + 1) * pl) - dz(i * pl), pl), 0), scale=lambda i: g.vec(pl / 1.2, SY, 1))
@@ -312,6 +331,7 @@ def gn_jhula(pieces, suffix=''):
     g.row(pieces['SM_HTS_Br_JhulaMesh_1p2'], g.count(2 * NH * MESH),
           lambda i: g.vec((mp(i)[1] + mp(i)[0]) * pl, (V('jhula.walkway_m') / 2 + 0.02) * SY * (1 - 2 * mp(i)[0]), dz((mp(i)[1] + mp(i)[0]) * pl)),
           rot=lambda i: g.vec(0, -g.atan2(dz((mp(i)[1] + 1) * pl) - dz(mp(i)[1] * pl), pl) * (1 - 2 * mp(i)[0]), mp(i)[0] * math.pi), scale=lambda i: g.vec(pl / 1.2, 1, 1))
+    g.part('S19 F2.3.2, F2.5 | Main cables 32 mm, sag')
     # main cables (2 x NH segments)
     def cs(i):
         side = g.floor(i / NH); k = g.mod(i, NH); x0 = k * pl; x1 = x0 + pl; return side, x0, x1
@@ -323,6 +343,7 @@ def gn_jhula(pieces, suffix=''):
         side = g.floor(i / (NH - 1)); k = g.mod(i, NH - 1) + 1; return side, k * pl
     g.row(pieces['SM_HTS_Br_Hanger_1m'], g.count(2 * (NH - 1)), lambda i: g.vec(hs(i)[1], yc * (1 - 2 * hs(i)[0]), dz(hs(i)[1]) - 0.05),
           scale=lambda i: g.vec(1, 1, cz(hs(i)[1]) - dz(hs(i)[1]) + 0.05))
+    g.part('S19 Table F.3.1 | Towers, backstays, anchors')
     # towers, backstays, anchors
     o_t = g.obj('TowerPiece', pieces['SM_HTS_Br_JhulaTower_H6']); TP = g.inp('TowerPieceHM', 6.0, 1.0, 40.0)
     g.row(o_t, g.count(2), lambda i: g.vec(i * S, 0, 0), rot=lambda i: g.vec(0, 0, i * math.pi), scale=lambda i: g.vec(1, 1, TH / TP))
@@ -347,6 +368,7 @@ def gn_culvert(pieces, suffix=''):
     L, N, W, H = P['L'], P['N'], P['W'], P['H']
     k0 = g.lt(KIND, 0.5); k1 = g.gt(KIND, 0.5) * g.lt(KIND, 1.5); k2 = g.gt(KIND, 1.5)
     vented = g.gt(H, 0.3)
+    g.part('SP:82 3.2.2, SP:48 F8.15 | Causeway')
     # causeway: slab tiles on the bed (flush) or vented cells; cut-off walls on both edges; kerb runs (1.5 m + 0.3 m gaps)
     nx = g.fit(L, 2.0); ny = g.fit(W, 2.0)
     def tile(i): return g.vec(g.mod(i, nx) * L / nx, -W / 2 + (g.floor(i / nx) + 0.5) * W / ny, 0)
@@ -368,12 +390,14 @@ def gn_culvert(pieces, suffix=''):
     external = pieces                                     # env-gap pieces are imported into the same dict (make_bridge_kit.external_pieces)
     if external.get('SM_HTS_Rd_CausewayPost'):
         g.row(external['SM_HTS_Rd_CausewayPost'], g.count(2 * npst * k0), lambda i: g.vec(g.clamp(g.mod(i, npst) * PP, 0.2, L - 0.2), (W / 2 - 0.15) * (1 - 2 * g.floor(i / npst)), 0))      # end posts 0.2 m in from the slab ends
+    g.part('IRC:SP:13 cl.14.5 | Box culvert cells + wings')
     # box culvert: N cells at pitch CW + 2 CT along X, barrel in 1 m modules along Y, top slab top at the road (no cushion)
     nb = g.ceil(BARREL - 1e-4); sb = BARREL / nb; pitch = CW + 2 * CT
     g.row(o_cell, g.count(N * nb * k1), lambda i: g.vec((g.floor(i / nb) + 0.5) * pitch, -BARREL / 2 + g.mod(i, nb) * sb, 0), scale=lambda i: g.vec(1, sb, 1))
     def croot(w):                                           # splayed 45 deg out of the culvert ends
         return g.floor(w / 2) * N * pitch, (BARREL / 2) * (1 - 2 * g.mod(w, 2)), 0.0, -(1 - 2 * g.mod(w, 2)) * (math.pi / 4 + g.floor(w / 2) * math.pi / 2)
     sloped_wings(g, pieces['SM_HTS_Br_WingCol_0p5_1m'], croot, 4 * k1, H, -H, cap=pieces['SM_HTS_Br_WingCap_0p5'])
+    g.part('SP:48 2.10.5.2, SP:13 13.3.3 | Pipe culvert')
     # pipe culvert: N rows of NP4 pipes (pitch D + 2 x wall + 0.6 m [design]), barrels of 2.5 m along Y, invert on the bed, env-gap headwalls at both ends
     np_ = g.ceil(BARREL / 2.5 - 1e-4); pp = 3.6      # INTERIM: env-gap's headwall is single-pipe and 3.6 m wide; real rows are ~D + 0.8 apart (multi-pipe headwall asked from env-gap)
     th = g.atan(FALL); sb2 = BARREL / (np_ * 2.5)

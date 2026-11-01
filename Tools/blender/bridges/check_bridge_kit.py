@@ -68,6 +68,16 @@ for name, p in sorted(pieces.items()):          # head 31 Oct: a truck stands on
     if BH.is_walkable(name):
         gaps = BH.piece_top_gaps(p['me'], p['cols'])
         check('%s walkable: hull top within %.1f m of the render top (5 points)' % (name, BH.TOL), p['cols'] and not gaps, (len(p['cols']), gaps[:3]))
+# readable generators (producer 31 Oct): the generator's own graph is the parameters, one group node per piece row inside a labelled part frame that
+# names its source, a join and the output; the formulas live in the row groups (no Math node left at the top)
+import re as _re
+for gname in sorted(g.name for g in bpy.data.node_groups if g.name.startswith('GN_HTS_Bridge') and not g.name.endswith('_Old')):
+    g = bpy.data.node_groups[gname]
+    rows = [n for n in g.nodes if n.bl_idname == 'GeometryNodeGroup']
+    check('%s readable: <= 40 nodes at the top' % gname, len(g.nodes) <= 40, len(g.nodes))
+    check('%s readable: no Math node at the top (folded or in the row groups)' % gname, not [n for n in g.nodes if n.bl_idname in ('ShaderNodeMath', 'ShaderNodeCombineXYZ')], '')
+    check('%s readable: every row is a group node in a frame citing its source' % gname, rows and all(n.parent and _re.search(r'IRC|MoST|TM 5-277|S1\d|SP:', n.parent.label) for n in rows),
+          [n.label for n in rows if not (n.parent and _re.search(r'IRC|MoST|TM 5-277|S1\d|SP:', n.parent.label))][:3])
 # paint colour measured in the Tandi photo (B11): sunlit members, normalised by the sunlit concrete in the same frame (sRGB 0.63 = linear 0.36);
 # lit paint sRGB (0.157, 0.216, 0.192). The clean piece's undirtied faces must carry it (byte colour attribute = sRGB).
 def srgb(c): return [((1.055 * v ** (1 / 2.4) - 0.055) if v > 0.0031308 else 12.92 * v) for v in c]
