@@ -102,6 +102,13 @@ studios do it, and against licences. Newest first. Format: decision - options - 
   - Full pedal and the flat are unchanged.
 - **Where:** `Research/TRUCK_PHYSICS_REFERENCE.md` section 13; `Test_AutoClimb.cpp` (5 tests).
 
+**D-STEER3 A held key follows a hill road's bend** (the producer, 2026-11-01, testing the 1:1 corridor on the keyboard: "turning left or right it is not moving, taking so much time")
+- **Finding (measured, Test_Steering):** above 25 km/h a held key stopped at the comfortable bend of `ComfortLatMs2` (AASHTO design side friction, values a road designer sizes a curve with, not a driver's limit): 5.9° at 40 km/h = a 55 m bend, 2.0° at 60 km/h = 159 m; a 40 m bend at 40 km/h was never reached. The ramp and the truck's yaw answer were fine (yaw 50 % in 0.4 s).
+- **Decision:** a tap still stops at the comfortable bend; a key held past 0.4 s widens the lock over 1.0 s to the bend at 0.35 g, the laden truck's static rollover threshold (FHWA, UMTRI; already the cap of `ComfortLatMs2`). Let go or switch sides: gentle again. Below 20 km/h unchanged (whole lock).
+- **Numbers, key held 3 s:** 40 km/h 8.9° (36 m bend), 60 km/h 4.0° (81 m), 80 km/h 2.2° (144 m); a 40 m bend at 40 km/h in 1.3 s. Robust_Player_Slams_The_Steering_At_Speed: laden 40-80 km/h, peak 0.35-0.37 g, all 6 wheels down.
+- **Risk:** 0.4 s and 1.0 s are design values (feel, the producer judges in game); 0.35 g held at speed is near the laden rollover threshold, as a real driver can be.
+- **Where:** `Vehicle/Core/HtsVehFeel.h` (`SteeringFeel::LockFor`, `TightenAfterS`, `TightenS`, `LimitLatMs2`); test `Steering_Key_Held_Tightens_To_The_Truck_Limit_At_Speed`; vehicle core 754 / 754.
+
 **D-STEER2 An ETS-like steering key** (the producer, 2026-10-28 evening: "left / right is too slow and not responsive now"; the head: the slowing of D-STEER1 was over-done)
 - **Decision:** a held key ramps fast at first and eases into the lock, `x = 1 - (1 - t / 1.15 s)^3`; let go, it comes back over 0.4 s (quicker at speed and with the road's pull). The road wheels lag 0.12 s. The whole lock is there up to 20 km/h for hairpins, blending to the comfortable bend (D-STEER1's AASHTO side friction) by 30 km/h. The stick and absolute wheels are unchanged.
 - **Numbers at 5 km/h:**

@@ -335,7 +335,7 @@ HTS_TEST(Steering_Key_ETS_Like_Ramp)
 	SteeringFeel H;
 	for (int I = 0; I < 120 * 3; ++I) H.Update(Dt, 1.0, false, 20.0 / 3.6, 0.0, L, Lock);
 	HTS_CHECK(H.LaggedValue() > 0.99);
-	// 40 and 60 km/h: the comfortable bend, a few degrees, there within a second
+	// 40 and 60 km/h: the comfortable bend, a few degrees, there within a second; held 3 s the lock has widened to the truck's limit (D-STEER3, Steering_Key_Held_Tightens_To_The_Truck_Limit_At_Speed)
 	for (const double Kmh : { 40.0, 60.0 })
 	{
 		SteeringFeel G;
@@ -345,7 +345,7 @@ HTS_TEST(Steering_Key_ETS_Like_Ramp)
 		const double Deg = Rad2Deg(G.LaggedValue() * Lock), LatG = V * V * std::tan(G.LaggedValue() * Lock) / L / Gravity;
 		std::printf("    held key at %.0f km/h: %.1f deg of the road wheels (95 %% after %.2f s), a bend of %.2f g (comfort %.2f g)\n", Kmh, Deg, Reach, LatG, ComfortLatMs2(V) / Gravity);
 		HTS_CHECK(Deg < 10.0 && Reach > 0.0 && Reach < 1.0);
-		HTS_CHECK_NEAR(LatG, ComfortLatMs2(V) / Gravity, 0.03);
+		HTS_CHECK_NEAR(LatG, G.LimitLatMs2 / Gravity, 0.03);
 	}
 	// let go after the whole lock at a walking pace: back under 1 degree in about 0.5 s; quicker at speed in a bend
 	auto Back = [&](double Kmh, double Sa)
@@ -414,5 +414,50 @@ HTS_TEST(Steering_Latency_Budget_Key_To_Road_Wheels_Yaw_And_Cab_Picture)
 			std::snprintf(Label, sizeof(Label), "%.0f km/h: the cab picture trails the steering at %.0f %% by (s)", Kmh, Share * 100.0);
 			HTS_BAND(Label, TPic - TRoad, -0.02, 0.10);
 		}
+	}
+}
+
+// the producer, 2026-11-01, on the 1:1 corridor: "turning left or right it is not moving, taking so much time". A held key at speed stopped at the comfortable bend
+// (AASHTO design side friction, 0.23 g at 40 km/h = a 55 m radius), so the truck could not follow a hill road's bends. D-STEER3: a tap still gives the comfortable bend;
+// a key held on widens the lock to the laden truck's static rollover threshold (0.35 g, FHWA / UMTRI) over about a second; let go, the next press starts gentle again.
+HTS_TEST(Steering_Key_Held_Tightens_To_The_Truck_Limit_At_Speed)
+{
+	const Spec S = MakeTahrSpec(true);
+	const double Lock = Deg2Rad(S.Axles[0].MaxSteerDeg), L = S.SteerWheelbase, Dt = 1.0 / 120.0, LimitG = 0.35;
+	auto LatG = [&](double Share, double V) { return V * V * std::tan(Share * Lock) / L / Gravity; };
+	for (const double Kmh : { 40.0, 60.0, 80.0 })
+	{
+		const double V = Kmh / 3.6;
+		SteeringFeel F;
+		const double Comfort = F.LockFor(V, L, Lock);
+		for (int I = 0; I < 36; ++I) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);                     // a tap of 0.3 s
+		HTS_CHECK(F.SmoothValue() <= Comfort + 1e-9);                                                // a tap: never past the comfortable bend
+		double Held = 0.3;
+		for (; Held < 3.0; Held += Dt) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);
+		std::printf("    %.0f km/h: a tap stays at %.2f g; held 3 s: %.1f deg of the road wheels, a bend of %.2f g (limit %.2f g), radius %.0f m\n", Kmh, LatG(Comfort, V),
+			Rad2Deg(F.LaggedValue() * Lock), LatG(F.LaggedValue(), V), LimitG, L / std::max(1e-6, std::tan(F.LaggedValue() * Lock)));
+		HTS_CHECK_NEAR(LatG(F.LaggedValue(), V), LimitG, 0.03);                                      // held: the truck's limit, never more
+		// let go and press again: gentle again
+		for (int I = 0; I < 120; ++I) F.Update(Dt, 0.0, false, V, 0.0, L, Lock);
+		for (int I = 0; I < 36; ++I) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);
+		HTS_CHECK(F.SmoothValue() <= Comfort + 1e-9);
+	}
+	// a hill road's bend at 40 km/h: a 40 m radius needs 0.31 g, past the comfortable bend: a held key gets there within 2 s
+	{
+		const double V = 40.0 / 3.6, Need = std::atan(L / 40.0) / Lock;
+		SteeringFeel F;
+		double T = 0.0;
+		while (F.LaggedValue() < Need && T < 5.0) { F.Update(Dt, 1.0, false, V, 0.0, L, Lock); T += Dt; }
+		HTS_BAND("40 km/h: into a 40 m bend with the key held after (s)", T, 0.3, 2.0);
+	}
+	// the other side too, and switching sides restarts the gentle tap
+	{
+		const double V = 40.0 / 3.6;
+		SteeringFeel F;
+		const double Comfort = F.LockFor(V, L, Lock);
+		for (int I = 0; I < 120 * 3; ++I) F.Update(Dt, -1.0, false, V, 0.0, L, Lock);
+		HTS_CHECK_NEAR(LatG(-F.LaggedValue(), V), LimitG, 0.03);
+		for (int I = 0; I < 36; ++I) F.Update(Dt, 1.0, false, V, 0.0, L, Lock);
+		HTS_CHECK(F.SmoothValue() <= Comfort + 1e-9);
 	}
 }

@@ -32,6 +32,6 @@ Last update: Sun 1 Nov 11:40 (corridor accepted; producer tests in the editor)
 | 25 | Traffic: reverse through a junction onto a side road (forced hairpin-0 scene) | traffic | P2 | 0 % | Mon 2 Nov 18:00 | after the in-game corridor check |
 | 26 | Far-terrain horizon ring (no blue map edge at the Kosi gorge; 30 m DEM, 40 km) | road | P1 | 0 % | Sun 1 Nov 18:00 | region button R2g |
 | 27 | Canopy-corrected DEM (SRTM reads tree tops: Majkhali box cuts, pale flat ridges); ETH canopy height 10 m CC BY 4.0 | road | P0 | 0 % | Tue 3 Nov 18:00 | starts Sun after #11; then R2i junction smoothing; includes the hairpin-apex ground (outer side 4 m above the road on 23 of 39) + apex blocks |
-| 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P2 | 10 % | Mon 2 Nov | cause found 30 Oct |
+| 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P0 | 90 % | Sun 1 Nov 18:00 (was Mon 2 Nov) | cab wheel fixed 9c2315086 (30 Oct); 1 Nov producer: "turning is not moving": a held key stopped at the comfort bend (55 m at 40 km/h) = D-STEER3 (held key widens to 0.35 g, 36 m), 754/754 tests, editor build #62; waits for the producer's drive |
 | 20 | Optimization picks (Nanite→LODs, AO half) | perf | P2 | 0 % | Mon 2 Nov | head decides (standing yes) |
 | 21 | People + animals (Mass AI) | traffic | P3 | 10 % | after the full map | research done |

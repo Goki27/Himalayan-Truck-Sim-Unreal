@@ -70,13 +70,21 @@ namespace HtsVeh
 		double AlignGain = 0.6;                                                   // the return is quicker by this share at 2000 N m of self-aligning torque ...
 		double SpeedGain = 0.5;                                                   // ... and by this share at 30 m/s
 		double HairpinFullKmh = 20.0, HairpinFadeKmh = 30.0;                      // the whole lock up to 20 km/h (a hairpin), the comfortable bend's lock from 30 km/h
+		// D-STEER3 (producer 2026-11-01, "turning left or right it is not moving"): the comfortable bend alone kept a held key out of a hill road's bends (55 m at 40 km/h). A key held past
+		// TightenAfterS widens the lock over TightenS to the bend at LimitLatMs2, the laden truck's static rollover threshold (0.35 g: FHWA, UMTRI; the cap of ComfortLatMs2 too). The two
+		// times are design values (risk: feel, judged by the producer); a tap stays the comfortable correction.
+		double TightenAfterS = 0.4, TightenS = 1.0, LimitLatMs2 = 0.35 * 9.80665;
 
-		/** The share of the lock a held key may reach at a speed: the whole lock at a hairpin's speed, from there the comfortable bend (never less than either). */
-		double LockFor(double SpeedMs, double WheelbaseM, double MaxSteerRad) const
+		/** The share of the lock a key may reach at a speed after being held HeldS seconds: the whole lock at a hairpin's speed, from there the comfortable bend, widening to the truck's
+		 *  limit while the key stays held (never less than the comfortable bend or the hairpin). */
+		double LockFor(double SpeedMs, double WheelbaseM, double MaxSteerRad, double HeldForS = 0.0) const
 		{
 			const double V = std::isfinite(SpeedMs) ? std::fabs(SpeedMs) : 0.0;
 			const double Hairpin = 1.0 - std::clamp((V * 3.6 - HairpinFullKmh) / std::max(0.1, HairpinFadeKmh - HairpinFullKmh), 0.0, 1.0);
-			return std::max(SteerLimitFor(V, WheelbaseM, std::isfinite(MaxSteerRad) ? MaxSteerRad : 0.0, ComfortLatMs2(V)), Hairpin);
+			const double Comfort = ComfortLatMs2(V);
+			const double Grow = std::clamp(((std::isfinite(HeldForS) ? HeldForS : 0.0) - TightenAfterS) / std::max(0.05, TightenS), 0.0, 1.0);
+			const double Lat = Comfort + (std::max(Comfort, LimitLatMs2) - Comfort) * Grow;
+			return std::max(SteerLimitFor(V, WheelbaseM, std::isfinite(MaxSteerRad) ? MaxSteerRad : 0.0, Lat), Hairpin);
 		}
 
 		/** One tick: Axis -1..1 (the keys or the stick), SpeedMs along the truck, SelfAligningNm of the steered axles (VehicleOut::SelfAligningNm). Returns the steering input for the vehicle, -1..1. */
@@ -85,7 +93,11 @@ namespace HtsVeh
 			if (!(Dt > 0.0) || !std::isfinite(Dt)) return Lagged;
 			const double Ax = std::isfinite(Axis) ? std::clamp(Axis, -1.0, 1.0) : 0.0;
 			const double V = std::isfinite(SpeedMs) ? SpeedMs : 0.0;
-			const double Target = Ax * LockFor(V, WheelbaseM, MaxSteerRad);
+			// how long the key (or the stick) has been held to one side: a held key widens the lock (LockFor); let go or the other side starts gentle again
+			const double Side = std::fabs(Ax) > 0.01 ? (Ax > 0.0 ? 1.0 : -1.0) : 0.0;
+			HeldS = Side != 0.0 && Side == HeldSide ? std::min(HeldS + Dt, 10.0) : (Side != 0.0 ? std::min(Dt, 10.0) : 0.0);
+			HeldSide = Side;
+			const double Target = Ax * LockFor(V, WheelbaseM, MaxSteerRad, HeldS);
 			const double D = Target - Smooth;
 			double Rate = PadRate;
 			if (!bPad)
@@ -108,12 +120,13 @@ namespace HtsVeh
 
 		double SmoothValue() const { return Smooth; }
 		double LaggedValue() const { return Lagged; }
-		void Reset() { Smooth = Lagged = 0.0; }
+		void Reset() { Smooth = Lagged = HeldS = HeldSide = 0.0; }
 		/** An absolute device (a steering wheel) steers meanwhile: the keys take over from its angle (a share of the lock), not from where they last left the wheels. */
-		void Hold(double Share) { Smooth = Lagged = std::isfinite(Share) ? std::clamp(Share, -1.0, 1.0) : 0.0; }
+		void Hold(double Share) { Smooth = Lagged = std::isfinite(Share) ? std::clamp(Share, -1.0, 1.0) : 0.0; HeldS = HeldSide = 0.0; }
 
 	private:
 		double Smooth = 0.0, Lagged = 0.0;
+		double HeldS = 0.0, HeldSide = 0.0;                                       // seconds the key has been held to one side, and which side (-1, 0, 1)
 	};
 
 	/** The service-brake pedal a driver gets from the brake key (the pawn's rule; the head, 2026-10-28: an ETS-like S key, "fast onset then easing"): the foot goes down fast and eases onto the full
