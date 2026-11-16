@@ -632,8 +632,8 @@ Suites: 559/559 headless, under ASan too. Corridor step 1.07-1.8 ms at 316 vehic
 
 **Case 3, not started.** Backspace respawn belongs to the pawn/reset code in the game module.
 
-**Tests:** 571/571 before the two new case-2 tests; `Hill_TheDownhillSuvTucksLeftWhenTheMeetingIsBlocked` and `Corridor_TheUphillPlayerAndDownhillSuvNeverStandNoseToNose` added (573 expected). Two regressions from the standing-player rule were found and fixed: `Hill_AFollowerStopsBehindTheRearHalfOfATwoPartPlayer` and `Player_ACarStopsBehindTheTruckItIsToldAbout`.
+**Tests:** 573/573 passed, 0 failed, 827,111 checks, 132.5 s (16 Nov, seed 20261021, scale 1; the first run's `Corridor_StepCostWithinItsBudget` failure was the concurrent editor build, clean on the rerun). New: `Hill_TheDownhillSuvTucksLeftWhenTheMeetingIsBlocked` and `Corridor_TheUphillPlayerAndDownhillSuvNeverStandNoseToNose`. Two regressions from the standing-player rule were found and fixed: `Hill_AFollowerStopsBehindTheRearHalfOfATwoPartPlayer` and `Player_ACarStopsBehindTheTruckItIsToldAbout`.
 
 **Build:** the game's `HtsTrafficCore` DLL was from 1 Nov 16:16. Build 67 (`claude_temp/head_rebuild/build67.bat`, log `main_editor_build67.log`) rebuilds the editor target with this code before the producer's test.
 
-**Git:** HEAD af0f8fcb9; nine plugin source/test files plus `Data/Dev/dev_spots.json` (the two test spots) and these docs; Goki27 only, no push.
+**Git:** commit `f35da36c4` on top of af0f8fcb9 (nine plugin source/test files, `Data/Dev/dev_spots.json` with the two test spots, and these docs); Goki27 only, not pushed.
