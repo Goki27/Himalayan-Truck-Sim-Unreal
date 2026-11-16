@@ -1,5 +1,6 @@
 #include "HtsTest.h"
 
+#include "HtsMeetingDirector.h"
 #include "HtsNegotiation.h"
 #include "RealRoads.h"
 
@@ -196,4 +197,34 @@ HTS_TEST(Negotiation_APlayerParkedWithRoomBesideHimIsTheRefuge)
 	HTS_CHECK_MSG(Run(5.0, -1.75) != NegState::Pass && Run(5.0, -1.75) != NegState::Drive, ToString(Run(5.0, -1.75)));
 	// parked across the middle of the road: no room beside him, the car does not try
 	HTS_CHECK_MSG(Run(0.0, 0.0) != NegState::Pass && Run(0.0, 0.0) != NegState::Drive, ToString(Run(0.0, 0.0)));
+}
+
+HTS_TEST(Negotiation_AStandingTruckOverTheEdgeLeavesBodyRoomToCarsNotToAnSUV)
+{
+	// the producer's spot, 1 Nov 2026: the player's 9.8 x 2.6 m truck stands with 0.965 m of its body past the hill-side edge of a 3.75 m carriageway
+	// (d +1.54, facing -1, the drop on its own left). A passing car's body fits between the truck's body and the far edge with 0.3 m to the truck; its
+	// mirrors may hang over the edge (the catalogue's widest mirror overhang is 0.2 m a side). An SUV's body does not fit: it must wait.
+	NegRig R(Straight(250.0, 3.75));
+	const VehicleEnvelope Truck = EnvelopeFromSize(9.8, 2.6, true, false);
+	const VehicleEnvelope Car = ClassEnvelope(VehicleClass::Car);
+	const VehicleEnvelope Rickshaw = ClassEnvelope(VehicleClass::ThreeWheeler);
+	const VehicleEnvelope Suv = ClassEnvelope(VehicleClass::Suv);
+	const NegAgent Y = MakeAgent(R.C, 1, Truck, 120.0, -1, 0.0, 1.54);
+	Negotiator N;
+	HTS_CHECK_NEAR(N.RoomLeft(R.C, Y, Car), 0.025, 1e-9);
+	HTS_CHECK_NEAR(N.RoomLeft(R.C, Y, Rickshaw), 0.315, 1e-9);
+	HTS_CHECK_MSG(N.RoomLeft(R.C, Y, Suv) < 0.0, Show(N.RoomLeft(R.C, Y, Suv)));
+	// a truck that is still moving is not a place to squeeze past: the mirror-to-mirror rule is unchanged
+	const NegAgent Moving = MakeAgent(R.C, 2, Truck, 120.0, -1, 3.0, 1.54);
+	HTS_CHECK_MSG(N.RoomLeft(R.C, Moving, Car) < 0.0, Show(N.RoomLeft(R.C, Moving, Car)));
+}
+
+HTS_TEST(Negotiation_AStandingSqueezeStillKeepsTheMirrorsApart)
+{
+	NegRig R(Straight(250.0, 3.75));
+	VehicleEnvelope Wide = ClassEnvelope(VehicleClass::Car);
+	Wide.MirrorWidth = 2.60; // the body would fit, the mirrors would not
+	const NegAgent Y = MakeAgent(R.C, 1, EnvelopeFromSize(9.8, 2.6, true, false), 120.0, -1, 0.0, 1.54);
+	Negotiator N;
+	HTS_CHECK_MSG(N.RoomLeft(R.C, Y, Wide) < 0.0, Show(N.RoomLeft(R.C, Y, Wide)));
 }

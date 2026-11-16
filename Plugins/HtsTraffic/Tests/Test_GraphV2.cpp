@@ -7,6 +7,8 @@
 #include "HtsContact.h"
 #include "HtsGraph.h"
 #include "HtsGraphV2.h"
+#include "HtsMeetingDirector.h"
+#include "HtsNegotiation.h"
 #include "HtsNetwork.h"
 #include "HtsRoadLocator.h"
 #include "HtsSpawn.h"
@@ -1315,6 +1317,59 @@ HTS_TEST(Debug_NetRoadAt)
 	std::printf("    net road %d (%s, %.1f m, half %.2f) at s %.1f: x %.2f y %.2f z %.2f\n", R, Net.GraphRoadOf(R).Key.c_str(), Rd.Length(), Rd.HalfWidth(S), S, P.X, P.Y, P.Z);
 }
 
+/** The room beside a vehicle standing at a spot (the producer's 1 Nov case): --filter Debug_SpotRoom --set spotroom=1 [--set road=208 --set s=8
+ *  --set d=1.54 --set dir=-1]. Prints the sample's widths and drops, then RoomLeft and SpotFits for each class, with the standard margins and with the
+ *  walking-pace margins. Only when asked for. */
+HTS_TEST(Debug_SpotRoom)
+{
+	if (HtsTest::Setting("spotroom").empty()) return;
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	Network Net;
+	FaultList NF;
+	Net.Build(C.G, NetworkOptions(), NF);
+	const int R = std::atoi(HtsTest::Setting("road", "208").c_str());
+	const double S = std::atof(HtsTest::Setting("s", "8").c_str());
+	const double D = std::atof(HtsTest::Setting("d", "1.54").c_str());
+	const int Dir = std::atoi(HtsTest::Setting("dir", "-1").c_str());
+	GV_REQUIRE_MSG(R >= 0 && R < Net.RoadCount(), "no road " + Show(R));
+	const Road& Rd = Net.RoadOf(R);
+	Corridor Cor;
+	Cor.R = &Rd;
+	const int I = Rd.Index(S);
+	std::printf("    road %d (%s) at s %.1f: half %.3f, bay L %.2f R %.2f, verge L %.2f R %.2f, drop L %d R %d, radius %.1f, grade(+s) %+.1f %%\n",
+		R, Net.GraphRoadOf(R).Key.c_str(), S, Rd.HalfWidth(S), Rd.BayLeftAt(S), Rd.BayRightAt(S), Rd.VergeLeftAtIndex(I), Rd.VergeRightAtIndex(I),
+		Rd.DropLeftAtIndex(I) ? 1 : 0, Rd.DropRightAtIndex(I) ? 1 : 0, Cor.Radius(S), 100.0 * Rd.Grade(S, 1));
+	// the player's truck as the game hands it to the director (its colliding parts' box, 9.8 x 2.6 m: D80)
+	const VehicleEnvelope Truck = EnvelopeFromSize(9.8, 2.6, true, false);
+	std::printf("    standing truck %.2f x %.2f (mirrors %.2f, height %.2f) at d %+.2f dir %+d\n", Truck.Length(), Truck.Width, Truck.MirrorWidth, Truck.Height, D, Dir);
+	NegAgent Y;
+	Y.Id = 1;
+	Y.Env = &Truck;
+	Y.Dir = Dir;
+	Y.S = S;
+	Y.D = D;
+	Y.V = 0.0;
+	Y.Rear = PoseOnRoad(Cor, Truck, S, D, Dir);
+	NegParams Walk;
+	Walk.EdgeMargin = 0.0;
+	Walk.TrackAllowance = 0.0;
+	Walk.DropMargin = 0.15;
+	Negotiator N, NW;
+	NW.Params = Walk;
+	for (VehicleClass Cl : { VehicleClass::Car, VehicleClass::ThreeWheeler, VehicleClass::Suv, VehicleClass::Lcv, VehicleClass::Bus, VehicleClass::RigidTruck })
+	{
+		const VehicleEnvelope P = ClassEnvelope(Cl);
+		double MFit = 0.0;
+		const bool bFit = N.SpotFits(Cor, Truck, S, Dir, P, &MFit);
+		const double Room = N.RoomLeft(Cor, Y, P);
+		const double RoomW = NW.RoomLeft(Cor, Y, P);
+		std::printf("    %-14s w %.2f mirrors %.2f: RoomLeft %+.3f (walking %+.3f) | SpotFits %s margin %+.3f | passage speed for %.2f m = %.2f m/s\n",
+			P.Name.c_str(), P.Width, P.MirrorWidth, Room, RoomW, bFit ? "yes" : "no", MFit, Room, PassingSpeedFor(Room));
+	}
+}
+
+
 namespace
 {
 	/** The truck standing at a spot (game metres, yaw degrees) with the game's traffic around it for Seconds: what the shells would do. Launched = a
@@ -1427,4 +1482,123 @@ HTS_TEST(Corridor_TrafficAroundTheStandingTruckAtTheStartIsNeverLaunched)
 		HTS_CHECK_MSG(Sc.Near > 100, std::string(S.Name) + ": no traffic came near the truck, the scene proves nothing");
 		HTS_CHECK_MSG(Sc.Launched == 0, std::string(S.Name) + ": " + Show(Sc.Launched) + " launched, first " + Sc.First);
 	}
+}
+
+HTS_TEST(Corridor_TheUphillPlayerAndDownhillSuvNeverStandNoseToNose)
+{
+	// Producer case 2, 1 Nov 2026: "I'm going uphill and it still didn't stop and didn't take a little left so there could be space
+	// for me": a white SUV coming downhill stood nose to nose with the uphill player's truck. The handover's scene: the player drives
+	// uphill at 4 m/s on road 208 from s 120 towards s 0, an SUV comes down. The SUV must stop before the meeting, tucked to the hill
+	// edge, or reverse to a refuge; never nose to nose.
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	Network Net;
+	FaultList NF;
+	NetworkOptions NO;
+	NO.Places.VergeUsableMax = 0.0; // the game's reading (D75)
+	Net.Build(C.G, NO, NF);
+	RoadLocator Loc;
+	Loc.Build(Net);
+	const Road& Rd = Net.RoadOf(208);
+	TrafficWorld W;
+	W.Init(Net, WorldParams());
+	int SuvType = -1;
+	for (size_t I = 0; I < W.Types.size(); ++I)
+		if (W.Types[I].Name == "SUV" && SuvType < 0) SuvType = static_cast<int>(I);
+	GV_REQUIRE_MSG(SuvType >= 0, "no SUV type");
+	const int Suv = W.Spawn(208, +1, 3.0, SuvType, 0, 4.0); // downhill = +s
+	GV_REQUIRE_MSG(Suv > 0, "the SUV was refused on road 208 at s 3");
+	double PS = 120.0;
+	int Hint = 208;
+	double MinGap = Unlimited;
+	bool bMoved = false;
+	const double TruckHalfLen = 4.9, TruckHalfWidth = 1.3;
+	for (int I = 0; I < 2400; ++I) // 120 s
+	{
+		const WorldVehicle* V = W.Find(Suv);
+		if (V != nullptr)
+		{
+			const double FrontGap = (PS - TruckHalfLen) - (V->Brain.S + V->Brain.Type->Length * 0.5);
+			MinGap = Min(MinGap, FrontGap);
+			// the player climbs until 8 m short of the SUV, then brakes (a driver stopping for the blocked road)
+			if (FrontGap > 8.0) { PS -= 4.0 * 0.05; bMoved = true; }
+			if (!HtsTest::Setting("trace").empty() && I % 100 == 0)
+				std::printf("    t %4.1f player s %6.1f | suv s %6.1f d %5.2f v %4.2f %-10s %-8s%s gap %5.2f\n", W.Now(), PS,
+					V->Brain.S, V->Brain.D, V->Brain.V, ToString(V->Brain.State), ToString(W.Director().PlanFor(Suv).Role),
+					W.Director().PlanFor(Suv).bBlocked ? " BLOCKED" : "", FrontGap);
+		}
+		const Vec3 P = Rd.Pos(PS, -0.5); // the player hugs the valley side
+		const Vec2 F = Rd.Tangent(PS) * -1.0; // uphill = decreasing s
+		std::vector<Body> Parts;
+		if (Loc.MakePlayerParts(P.XY(), P.Z, F, F * 4.0, TruckHalfLen, TruckHalfWidth, Hint, Parts) > 0)
+		{
+			W.SetPlayerParts(Parts);
+			Hint = Parts.front().Road;
+		}
+		W.Step(0.05);
+	}
+	const WorldVehicle* V = W.Find(Suv);
+	GV_REQUIRE_MSG(V != nullptr, "the SUV left the world");
+	HTS_CHECK_MSG(bMoved, "the player never moved");
+	HTS_CHECK_MSG(W.Stats().Contacts == 0, "contacts in the meeting: " + Show(W.Stats().Contacts));
+	HTS_CHECK_MSG(std::fabs(V->Brain.V) < 0.3, "the SUV stands: v " + Show(V->Brain.V));
+	HTS_CHECK_MSG(MinGap > 1.0, "never nose to nose: closest front-to-front gap " + Show(MinGap));
+	HTS_CHECK_MSG(std::fabs(V->Brain.D) > 0.5, "the SUV stands on its own lane edge, not in the middle: d " + Show(V->Brain.D) + " | " + W.Director().PlanFor(Suv).Why);
+}
+
+HTS_TEST(Corridor_TheStandingTruckAtTheProducerSpotLetsTheOncomingCarPass)
+{
+	// the producer, 1 Nov 2026, case 1: the truck parked on road 208 near s 8 (x -7287.30 y 15081.58, facing 238.7 deg = -s), about 1 m of its body past
+	// the hill-side edge. Oncoming cars and rickshaws stopped beside it and froze. The negotiator must see the room the standing body leaves (body to
+	// body, mirrors over the edge) and send them past; the SUV must still wait, its body does not fit.
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	Network Net;
+	FaultList NF;
+	NetworkOptions NO;
+	NO.Places.VergeUsableMax = 0.0; // the game's reading (D75)
+	Net.Build(C.G, NO, NF);
+	const Road& Rd = Net.RoadOf(208);
+	Corridor Cor;
+	Cor.R = &Rd;
+	const VehicleEnvelope Truck = EnvelopeFromSize(9.8, 2.6, true, false);
+	NegAgent Y;
+	Y.Id = 1;
+	Y.Env = &Truck;
+	Y.Dir = -1;
+	Y.S = 8.0;
+	Y.D = 1.54;
+	Y.V = 0.0;
+	Y.bPlayer = true;
+	Y.Rear = PoseOnRoad(Cor, Truck, Y.S, Y.D, Y.Dir);
+	auto Meeting = [&](const VehicleEnvelope& P, int Id, NegState& Out, std::string& Why)
+	{
+		NegAgent X;
+		X.Id = Id;
+		X.Env = &P;
+		X.Dir = 1;
+		X.S = 6.0;
+		X.D = 0.0;
+		X.V = 1.0;
+		X.Rear = PoseOnRoad(Cor, P, X.S, X.D, X.Dir);
+		Negotiator N;
+		std::vector<NegAgent> Ag = { X, Y };
+		N.Step(Cor, Ag, 0.0);
+		N.Step(Cor, Ag, 0.1);
+		Out = N.CommandFor(Id).State;
+		Why = N.CommandFor(Id).Why;
+	};
+	const VehicleEnvelope Car = ClassEnvelope(VehicleClass::Car), Rickshaw = ClassEnvelope(VehicleClass::ThreeWheeler), Suv = ClassEnvelope(VehicleClass::Suv);
+	Negotiator N;
+	HTS_CHECK_MSG(N.RoomLeft(Cor, Y, Car) >= 0.0, "the hatchback's body must fit: " + Show(N.RoomLeft(Cor, Y, Car)));
+	HTS_CHECK_MSG(N.RoomLeft(Cor, Y, Rickshaw) >= 0.0, "the rickshaw's body must fit: " + Show(N.RoomLeft(Cor, Y, Rickshaw)));
+	HTS_CHECK_MSG(N.RoomLeft(Cor, Y, Suv) < 0.0, "the SUV must not fit: " + Show(N.RoomLeft(Cor, Y, Suv)));
+	NegState State = NegState::Drive;
+	std::string Why;
+	Meeting(Car, 2, State, Why);
+	HTS_CHECK_MSG(State == NegState::Pass, "the hatchback stays " + std::string(ToString(State)) + ": " + Why);
+	Meeting(Rickshaw, 3, State, Why);
+	HTS_CHECK_MSG(State == NegState::Pass, "the rickshaw stays " + std::string(ToString(State)) + ": " + Why);
+	Meeting(Suv, 4, State, Why);
+	HTS_CHECK_MSG(State != NegState::Pass, "the SUV is sent to squeeze where its body does not fit: " + Why);
 }

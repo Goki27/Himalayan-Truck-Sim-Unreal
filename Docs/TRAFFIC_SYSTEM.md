@@ -619,3 +619,21 @@ Suites: 559/559 headless, under ASan too. Corridor step 1.07-1.8 ms at 316 vehic
 - **Data:** Data/Map/AlmoraRanikhet = the level's graph (untracked); road copies it with every bake.
 - **Tools:** Test_GraphV2 Debug_GraphDrift / Debug_LocateSpot / Debug_NetRoadAt; in-game runner claude_temp/traffic_start/corr_traffic.ps1 <name> x y yaw (holds no lock itself: take "traffic" first). HtsDevTraffic/Content has junctions to main's vehicle content.
 - **Next:** #25 (reverse through a junction), a long corridor drive with traffic, two-wheelers riding the edge onto parapets.
+
+## Handover, 16 Nov 2026 (traffic, the producer's P0 playtest gate on the corridor)
+
+**Scope:** the three cases from the 1 Nov evening report (`claude_temp/traffic_start/HANDOVER_TRAFFIC_2026-11-01_evening.md`), on the accepted 1:1 Almora-Ranikhet corridor. Only these; no full map, canopy DEM or optimisation work before the corridor gate passes.
+
+**Decision D-SQZ1 (head, 2 Nov 2026; implemented 16 Nov 2026): squeezing past a standing body.** A body that stands (`|V| < 0.3 m/s`) is passed body to body: the passer keeps 0.30 m from the standing body and about 0.10 m inside the far edge; mirrors may overhang the edge but keep 0.10 m apart. Moving vehicles keep the mirror-to-mirror `PassingClearance`. Values: `NegParams::StandingBodyClearance = 0.30`, `StandingEdgeMargin = 0.10`, `StandingMirrorClearance = 0.10`. A player standing still more than 3 s is an obstacle (`StandingPlayerTimer`), so followers may go round it; `TryOvertake` checks every standing body the pass goes by (the player's truck may be two halves). The driver's keep-clear rule uses 0.30 for a standing body.
+
+**Case 1, done headless.** Producer spot road 208 s 8 (x -7287.30, y 15081.58, z 1031.48), half width 1.875 m, grade +4.3 %; player 9.8 x 2.6 m at d +1.54 facing -1, body +0.24..+2.84 (0.965 m past the edge). `Debug_SpotRoom`: hatchback -0.457, rickshaw +0.014, SUV -0.639, LCV -0.691, bus -1.573, Tahr -1.714. `Corridor_TheStandingTruckAtTheProducerSpotLetsTheOncomingCarPass` (hatchback and rickshaw pass: +0.025 and +0.315 m of room; the SUV waits). Follower `Driver_GoesAroundAStoppedPlayerTruckOnANarrowRoad`: passes at d -0.96 on a 6 m road, no off-road swing (before: sat at s 611.1, d 0.20, for 75 s).
+
+**Case 2, no headless repro, no change.** The handover scene (player uphill at 4 m/s from s 120, SUV downhill) stops the SUV early on its own lane edge, 7.9-9.9 m short, in both the synthetic and the real-corridor test. TDD: no red test, so the proposed `TuckLine` change to `MeetingDirector::ToPlan` was not applied. The in-game check is the only judge of the producer's view.
+
+**Case 3, not started.** Backspace respawn belongs to the pawn/reset code in the game module.
+
+**Tests:** 571/571 before the two new case-2 tests; `Hill_TheDownhillSuvTucksLeftWhenTheMeetingIsBlocked` and `Corridor_TheUphillPlayerAndDownhillSuvNeverStandNoseToNose` added (573 expected). Two regressions from the standing-player rule were found and fixed: `Hill_AFollowerStopsBehindTheRearHalfOfATwoPartPlayer` and `Player_ACarStopsBehindTheTruckItIsToldAbout`.
+
+**Build:** the game's `HtsTrafficCore` DLL was from 1 Nov 16:16. Build 67 (`claude_temp/head_rebuild/build67.bat`, log `main_editor_build67.log`) rebuilds the editor target with this code before the producer's test.
+
+**Git:** HEAD af0f8fcb9; nine plugin source/test files plus `Data/Dev/dev_spots.json` (the two test spots) and these docs; Goki27 only, no push.

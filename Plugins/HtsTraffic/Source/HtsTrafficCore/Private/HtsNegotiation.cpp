@@ -142,8 +142,26 @@ namespace Hts
 			const bool bDrop = Y.Dir > 0 ? C.R->DropRightAtIndex(I) : C.R->DropLeftAtIndex(I);
 			double Rmin = Unlimited;
 			for (double X = S - Passer.Length(); X <= S + Passer.Length() + 1e-9; X += 1.0) Rmin = Min(Rmin, C.Radius(X));
-			const double Need = 2.0 * Phw(Passer, *Y.Env) + OffTracking(Passer, Max(0.1, Rmin)) + PassingClearance(0.0) + (bDrop ? Params.DropMargin : Params.EdgeMargin) + Params.TrackAllowance;
-			Worst = Min(Worst, Far - Edge - Need);
+			// past a vehicle that STANDS the room is the bodies': the passer's body keeps the clearance and the far edge margin, its mirrors may hang
+			// over the edge, and the two vehicles' mirrors still keep their own clearance apart. Past one that moves the widest parts that meet at their
+			// heights must clear (the mirror rule, NeedAt).
+			if (std::fabs(Y.V) < 0.3)
+			{
+				const double BodyY = Y.Env->Width * 0.5;
+				const double MirrorY = Phw(*Y.Env, Passer);
+				const double BodyP = Passer.Width * 0.5;
+				const double MirrorP = Phw(Passer, *Y.Env);
+				// Span: from the yielder's outline edge towards the passer (the outline carries MirrorY) to the far edge
+				const double Span = Far - Edge - OffTracking(Passer, Max(0.1, Rmin));
+				const double BodyRoom = Span + (MirrorY - BodyY) - 2.0 * BodyP - Params.StandingEdgeMargin - Params.StandingBodyClearance;
+				const double MirrorRoom = Span - BodyP - MirrorP - Params.StandingEdgeMargin - Params.StandingMirrorClearance;
+				Worst = Min(Worst, Min(BodyRoom, MirrorRoom));
+			}
+			else
+			{
+				const double Need = 2.0 * Phw(Passer, *Y.Env) + OffTracking(Passer, Max(0.1, Rmin)) + PassingClearance(0.0) + (bDrop ? Params.DropMargin : Params.EdgeMargin) + Params.TrackAllowance;
+				Worst = Min(Worst, Far - Edge - Need);
+			}
 		}
 		return Worst;
 	}

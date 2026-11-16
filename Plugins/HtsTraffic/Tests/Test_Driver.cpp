@@ -825,6 +825,30 @@ HTS_TEST(Driver_GoesAroundAStoppedPlayerTruckOnAWideRoad)
 	HTS_CHECK_MSG(W.MinGap > 0.3, "closest approach " + Show(W.MinGap));
 }
 
+HTS_TEST(Driver_GoesAroundAStoppedPlayerTruckOnANarrowRoad)
+{
+	// producer case 1, 1 Nov 2026: the player's 9.8 x 2.6 m truck stands with its left side 0.965 m past the edge of a 3.75 m carriageway (d +1.54,
+	// facing -1). A car behind it must go round on the truck's right: body to body with 0.3 m, its mirrors may overhang the far edge. Before this the
+	// width test asked for the whole road width and the follower waited behind the truck for ever.
+	DriveSim W(MakeRoad(1200.0, 1.875));
+	W.bHasPlayer = true;
+	W.Player = FixedBody(600.0, 1.54, 4.9, 1.3, -1);
+	W.Player.bIsPlayer = true;
+	W.Player.State = DriverState::Cruise;
+	Driver& D = W.Add("Hatchback", "Normal", 640.0, -1, 10.0, 0.9);
+	double MaxOut = 0.0;
+	for (int I = 0; I < 1600; ++I)
+	{
+		W.Step(0.05);
+		MaxOut = Max(MaxOut, std::fabs(D.D));
+	}
+	HTS_CHECK_MSG(D.S < 560.0, "he got past the standing truck: s " + Show(D.S) + " state " + ToString(D.State));
+	HTS_CHECK_MSG(D.D < 0.6, "and moved to the truck's right: d " + Show(D.D));
+	HTS_CHECK(W.Collisions == 0);
+	HTS_CHECK_MSG(W.MinGap > 0.3, "closest approach " + Show(W.MinGap));
+	HTS_CHECK_MSG(MaxOut + 0.85 <= 1.875 + 0.2, "off the road: |d| " + Show(MaxOut));
+}
+
 HTS_TEST(Driver_DoesNotBrakeForThePlayerFarAheadAndNotActuallyInTheWay)
 {
 	// smart-AI mandate, point 5: "no phantom braking from far away" -- a player truck well ahead and genuinely

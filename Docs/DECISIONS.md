@@ -4,6 +4,13 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-11-16
+
+**D-SQZ1 Past a standing body the passer's body keeps 0.30 m and may put its mirrors over the edge** (head decision 2 Nov 2026, implemented and tested 16 Nov 2026; traffic session, the producer 1 Nov 2026: the truck parked about 1 m off the hill edge on the 3.75 m road 208, oncoming cars and rickshaws froze beside it)
+- **Decision:** a vehicle that stands (`|V| < 0.3 m/s`) is passed body to body: the passer's body keeps 0.30 m from the standing body and 0.10 m inside the far edge; its mirrors may overhang the edge but keep 0.10 m from the other vehicle's mirrors. Moving vehicles keep the mirror-to-mirror `PassingClearance`. A player standing more than 3 s is an obstacle; a follower may go round; `TryOvertake` checks every standing body the pass goes by (the player's truck may be two halves).
+- **Why:** 3.75 m of carriageway minus a 2.6 m truck leaves 1.15 m. The old rule demanded mirror clearance plus edge margins, so a car (1.9 m over mirrors) and a rickshaw never had room; the meeting sat Blocked while the producer waited. Real single-lane hill driving is body-clearance with mirrors over the edge.
+- **How others do it:** ETS2/ATS and BeamNG keep full mirror clearance on every pass; players there are not asked to squeeze past a parked truck on a 1:1 3.75 m hill road. Our corridor is real width, so the squeeze must exist or the road is impassable.
+
 ## 2026-10-30
 
 **D-COCK1 The cab view shows the road: a seated eye over the bonnet, the head looks into bends and tilts into them** (cockpit session, the producer 2026-11-01, the corridor in the cab: "the cockpit view of ETS or SnowRunner is better: it gives a much better idea of the overall road; here I don't get much idea of the road")

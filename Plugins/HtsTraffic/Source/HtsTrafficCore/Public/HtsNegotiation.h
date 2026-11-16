@@ -78,6 +78,13 @@ namespace Hts
 		double EdgeMargin = 0.15;     // wheels and body inside a plain edge (game policy, the old EdgeMargin): what is checked
 		double TrackAllowance = 0.05; // lines aim this much further in, for the controller's own tracking error (ControlEdgeMargin)
 		double DropMargin = 0.30;     // from a drop (game policy)
+		/** Past a vehicle that STANDS (|V| < 0.3) the passer's body keeps this from the standing body, and the body keeps `StandingEdgeMargin`
+		 *  inside the far edge; its mirrors may hang over the edge (the catalogue's widest mirror overhang is 0.2 m a side), and the two vehicles'
+		 *  mirrors keep `StandingMirrorClearance` apart. A moving vehicle keeps the mirror-to-mirror rule (NeedAt). Head decision 2 Nov 2026:
+		 *  the producer's parked truck on road 208, and a driver's own rule is `Hw - HalfWidth - 0.1`. */
+		double StandingBodyClearance = 0.30;
+		double StandingEdgeMargin = 0.10;
+		double StandingMirrorClearance = 0.10;
 		double RefugeEdgeMargin = 0.50; // a vehicle parked in a refuge keeps this from the edge: room for its overhangs to swing pulling in and out (game policy)
 		double BlockMargin = 0.50;    // debris or a broken-down vehicle is passed this far off (game policy)
 		double Horizon = 150.0;       // a facing vehicle closer than this (bumper to bumper) and in sight starts a meeting

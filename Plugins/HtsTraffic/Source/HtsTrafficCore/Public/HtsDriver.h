@@ -188,6 +188,9 @@ namespace Hts
 		double StartAt = -1.0;
 		double StopGap = Unlimited;   // distance to the nearest place to stop this step (StopIn)
 		double NextThink = 0.0, FollowTimer = 0.0, CourtesyTimer = 0.0, HonkCooldown = 0.0, WaitTimer = 0.0;
+		/** Seconds a standing player has been the lead: after 3 s he is an obstacle like a wreck, not a driver briefly slowing (producer 1 Nov 2026:
+		 *  traffic queued behind the parked truck and never went round it). */
+		double StandingPlayerTimer = 0.0;
 		double YieldSpot = NoValue;
 		int LastBendHonk = -1;
 		bool bOvertaking = false;

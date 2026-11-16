@@ -1153,6 +1153,39 @@ HTS_TEST(Hill_AFollowerStopsBehindTheRearHalfOfATwoPartPlayer)
 	HTS_CHECK_MSG(NoseTwo > 0.0 && NoseTwo < 92.8, "with both halves it stops behind the rear half's end at 92.8: nose " + Show(NoseTwo));
 }
 
+HTS_TEST(Hill_TheDownhillSuvTucksLeftWhenTheMeetingIsBlocked)
+{
+	// Producer case 2, 1 Nov 2026 (HANDOVER_TRAFFIC_2026-11-01_evening.md): "I'm going uphill and it still didn't stop and didn't
+	// take a little left so there could be space for me": a white SUV coming downhill stood nose to nose with the uphill player's
+	// truck on the 3.75 m corridor. The SUV must stop before the meeting, tucked to its own edge, or reverse to a refuge; never
+	// nose to nose. Here the player climbs (s decreasing) at 4 m/s and an SUV comes down (s increasing) on the same single lane.
+	DriveSim W(MakeRoad(400.0, 1.875, 0.06));
+	W.bHasPlayer = true;
+	W.Player = FixedBody(80.0, -1.0, 4.9, 1.3, -1); // the player's truck on the valley side, facing uphill (-s)
+	W.Player.bIsPlayer = true;
+	W.Player.State = DriverState::Cruise;
+	W.Player.VAlong = 4.0;
+	Driver& Suv = W.Add("SUV", "Normal", 6.0, +1, 4.0, +0.9); // downhill, on the hill side (+d)
+	double MinGap = Unlimited;
+	double SuvStopD = NoValue;
+	for (int I = 0; I < 2400; ++I) // 120 s
+	{
+		// the player keeps climbing until 10 m short of the SUV, then holds (a driver braking for the blocked road)
+		const double FrontGap = (W.Player.S - 4.9) - (Suv.S + Suv.HalfLen());
+		if (FrontGap > 10.0) W.Player.S -= 4.0 * 0.05;
+		W.Step(0.05);
+		MinGap = Min(MinGap, (W.Player.S - 4.9) - (Suv.S + Suv.HalfLen()));
+		if (IsNaN(SuvStopD) && std::fabs(Suv.V) < 0.05 && Suv.S > 7.0) SuvStopD = Suv.D;
+		if (!HtsTest::Setting("trace").empty() && I % 100 == 0)
+			std::printf("    t %4.1f player s %6.1f d %5.2f | suv s %6.1f d %5.2f v %4.2f %-10s %-8s%s gap %5.2f\n", W.Time, W.Player.S, W.Player.D,
+				Suv.S, Suv.D, Suv.V, ToString(Suv.State), ToString(W.Dir.PlanFor(Suv.Id).Role), W.Dir.PlanFor(Suv.Id).bBlocked ? " BLOCKED" : "", FrontGap);
+	}
+	HTS_CHECK_EQ(W.Collisions, 0);
+	HTS_CHECK_MSG(std::fabs(Suv.V) < 0.3, "the SUV stands: v " + Show(Suv.V));
+	HTS_CHECK_MSG(MinGap > 1.0, "never nose to nose: closest front-to-front gap " + Show(MinGap));
+	HTS_CHECK_MSG(Suv.D > 0.5, "the SUV is tucked to its own (hill) edge: d " + Show(Suv.D) + (IsNaN(SuvStopD) ? " (never stopped)" : " stopped at d " + Show(SuvStopD)) + " | " + W.Dir.PlanFor(Suv.Id).Why);
+}
+
 HTS_TEST(Hill_OnePlayerPartIsTheOldPlayer)
 {
 	WorldRig R(MakeTJunction());

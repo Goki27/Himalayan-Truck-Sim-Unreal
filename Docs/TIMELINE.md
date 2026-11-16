@@ -4,7 +4,7 @@ The producer's order (31 Oct 14:3x): every task has a priority and a deadline. E
 
 Big order: corridor roads → full map (Uttarakhand → Himachal → Ladakh → Nepal, 1:1) → rivers → ground/forest/villages → trailer.
 
-Last update: Sun 1 Nov 15:50 (road edge K40 in the level (look27); start spots fixed (D-START2); traffic fix in its own session, Play check next)
+Last update: Mon 16 Nov 16:30 (traffic P0 playtest gate: case 1 + followers fixed and tested; case 2 has no headless repro; case 3 open; build 67)
 
 | # | Task | Owner | Priority | Progress | Deadline | Status |
 |---|------|-------|----------|----------|----------|--------|
@@ -39,3 +39,4 @@ Last update: Sun 1 Nov 15:50 (road edge K40 in the level (look27); start spots f
 | 19 | Steering lag fix (cab wheel 0.7 s behind) | head → physics | P0 | 90 % | Sun 1 Nov 18:00 (was Mon 2 Nov) | cab wheel fixed 9c2315086 (30 Oct); 1 Nov producer: "turning is not moving": a held key stopped at the comfort bend (55 m at 40 km/h) = D-STEER3 (held key widens to 0.35 g, 36 m), build #62; producer: "spins too fast, at speed too little" = D-STEER4 (steady hand 390 deg/s at the cab wheel, at speed straight to 0.35 g in 0.7 s), 754/754 tests, editor build #63; waits for the producer's drive |
 | 20 | Optimization picks (Nanite→LODs, AO half) | perf | P2 | 0 % | Mon 2 Nov | head decides (standing yes) |
 | 21 | People + animals (Mass AI) | traffic | P3 | 10 % | after the full map | research done |
+| 32 | Traffic: P0 playtest gate (parked truck, downhill SUV, Backspace respawn) | traffic | P0 | 35 % | no date (P0, producer tests when ready) | case 1 + followers fixed, headless tests green (571/571 + 2 case-2 tests); case 2 does not reproduce headlessly, no code change; case 3 not started; build 67 for the producer's test |

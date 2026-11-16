@@ -350,6 +350,7 @@ namespace Hts
 			bHasLead = true;
 			bLeadIsVirtual = true;
 		}
+		StandingPlayerTimer = bHasLead && !bLeadIsVirtual && Lead.bIsPlayer && std::fabs(VL) < 0.5 ? StandingPlayerTimer + Dt : 0.0;
 
 		// ---- 3. oncoming on a narrow road
 		const double LaneD = LaneCentre(R, Hw, bSingle);
@@ -569,8 +570,10 @@ namespace Hts
 			const bool bLeadInvites = !bLeadIsVirtual && Lead.bIsAgent() && Lead.Dir == Dir && Lead.Indicator < 0 && VL > 0.5 && Gap < 45.0;
 			FollowTimer = bHeldUp ? FollowTimer + Dt : Max(0.0, FollowTimer - Dt * 2.0);
 			// Something that stands in the road and is nobody in a line (a parked or broken-down vehicle, a rock): nobody waits for it to move, the driver goes round it at once
-			// when the way is clear (a driver behind a queue at a junction waits; a queue is made of agents)
-			const bool bObstacleAhead = !bLeadIsVirtual && !Lead.bIsAgent() && !Lead.bIsPlayer && std::fabs(VL) < 0.5 && Gap < 25.0 + 2.5 * Max(V, 0.0);
+			// when the way is clear (a driver behind a queue at a junction waits; a queue is made of agents). A player standing still for 3 s is
+			// the same: a driver briefly slowing for a bend or a junction is not rushed.
+			const bool bPlayerObstacle = Lead.bIsPlayer && StandingPlayerTimer > 3.0;
+			const bool bObstacleAhead = !bLeadIsVirtual && !Lead.bIsAgent() && (!Lead.bIsPlayer || bPlayerObstacle) && std::fabs(VL) < 0.5 && Gap < 25.0 + 2.5 * Max(V, 0.0);
 			if (!bHeldUp && HornSituation == "heldup" && FollowTimer <= 0.0) HornSituationOver();
 			// A player with hazards on is not just slowing for a moment -- something is wrong, or he means to let traffic by; a driver
 			// stuck behind him tries to pass as though patience had already run out, rather than waiting out the usual timer.
@@ -648,8 +651,7 @@ namespace Hts
 		{
 			const double SignMe = -static_cast<double>(Dir);
 			// the gap to leave: 0.35 m, or the one the meeting director plans with when it is smaller (a tight squeeze, two-wheelers, a stuck meeting)
-			const double ClearUse = Pl.Role != BrainRole::None && !IsNaN(Pl.Clearance) ? Min(0.35, Pl.Clearance) : 0.35;
-			const double Allow = Max(R.HalfWidth(S) + Env.Shoulder * 0.5 + (SignMe < 0.0 ? R.BayLeftAt(S) : R.BayRightAt(S)) - HalfWidth() - 0.1, std::fabs(DTarget));
+			const double ClearUse = Pl.Role != BrainRole::None && !IsNaN(Pl.Clearance) ? Min(0.35, Pl.Clearance) : 0.35;			const double Allow = Max(R.HalfWidth(S) + Env.Shoulder * 0.5 + (SignMe < 0.0 ? R.BayLeftAt(S) : R.BayRightAt(S)) - HalfWidth() - 0.1, std::fabs(DTarget));
 			const double LatAccEst = (Type->bTwoWheeler ? 2.5 : Type->bHeavy ? 0.8 : 1.4) * Clamp01(std::fabs(V) / 2.5 + 0.25); // as in the steering below
 			for (const Body& O : *Env.Bodies)
 			{
@@ -663,8 +665,11 @@ namespace Hts
 				if (Along <= -(HalfLen() + O.HalfLen + 3.0) || Along >= 45.0) continue;
 				// a pass round him on the other half of the road is under way and both the place I am at and the line I am going to drive leave room beside him: no reason to stop
 				// (until the sideways move has really been made the stop mark below holds: the approach is slow, the move is made on the way, and then he is passed)
-				if (bOvertaking && std::fabs(O.D - D) - O.HalfWidth - HalfWidth() >= ClearUse && std::fabs(O.D - DTarget) - O.HalfWidth - HalfWidth() >= ClearUse) continue;
-				const double NeedD = SignMe * O.D + O.HalfWidth + ClearUse + HalfWidth(); // his edge on my side + clearance + my half width
+				// a body that stands is judged by the squeeze policy (0.30 m body to body), not the 0.35 m kept for moving traffic (1 Nov 2026)
+				const bool bStandingBody = !O.bIsAgent() && std::fabs(O.VAlong) < 0.5;
+				const double ClearO = bStandingBody ? Min(ClearUse, NegParams().StandingBodyClearance) : ClearUse;
+				if (bOvertaking && std::fabs(O.D - D) - O.HalfWidth - HalfWidth() >= ClearO && std::fabs(O.D - DTarget) - O.HalfWidth - HalfWidth() >= ClearO) continue;
+				const double NeedD = SignMe * O.D + O.HalfWidth + ClearO + HalfWidth(); // his edge on my side + clearance + my half width
 				if (NeedD <= Allow + 0.01) DTarget = SignMe * Max(DTarget * SignMe, NeedD);
 				else if (bOvertaking && O.Dir == Dir && !O.bIsAgent() && Along > 0.0)
 				{
@@ -1312,11 +1317,41 @@ namespace Hts
 		const double Safety = Habit == Quirk::BendPasser ? Min(Pers.OvertakeSafety, 0.25) : Pers.OvertakeSafety;
 		if (!bOwnSecondLane && R.Sight(S, Dir) < Required * Safety) return;
 		if (Dir > 0 ? S + MyTravel > R.EndS - Env.OvertakeEndMargin : S - MyTravel < Env.OvertakeEndMargin) return;
-		for (double X = 0.0; X < MyTravel; X += 6.0) // the whole move on a wide enough road
+		const bool bStandingLead = !Lead.bIsAgent() && std::fabs(VL) < 0.5;
+		for (double X = 0.0; X < MyTravel; X += 6.0) // never on a hairpin
+			if ((R.FlagsAt(S + Dir * X) & RoadFlag::Hairpin) != 0) return;
+		if (bStandingLead)
 		{
-			const double Sx = S + Dir * X;
-			if (R.UsableWidth(Sx, Env.Shoulder) < Type->Width + Lead.HalfWidth * 2.0 + 1.2) return;
-			if ((R.FlagsAt(Sx) & RoadFlag::Hairpin) != 0) return;
+			// beside something that stands, the pass is judged where it stands (body to body, the passer's mirrors may overhang the far edge): a
+			// 3.75 m carriageway never holds two full lanes, yet a car fits past the producer's parked truck (1 Nov 2026). Every standing body the
+			// pass goes by is checked, not only the lead: the player's truck may be fed as two halves, the rear one leaving room and the front one not
+			Corridor C;
+			C.R = &R;
+			const VehicleEnvelope Mine = EnvelopeOf(*Type);
+			Negotiator Neg;
+			for (const Body& O : *Env.Bodies)
+			{
+				if (!Usable(O) || O.Road != RoadId || O.Dir != Dir) continue;
+				if (O.AgentId == Id && O.AgentId >= 0) continue;
+				if (std::fabs(O.VAlong) >= 0.5) continue; // only what stands: a moving one keeps the mirror rule
+				const double Ds = (O.S - S) * Dir;
+				if (Ds <= -O.HalfLen || Ds > MyTravel + O.HalfLen) continue;
+				const VehicleEnvelope His = EnvelopeFromSize(O.HalfLen * 2.0, O.HalfWidth * 2.0, O.HalfLen > 3.0, false);
+				NegAgent Y;
+				Y.Id = -1;
+				Y.Env = &His;
+				Y.S = O.S;
+				Y.D = O.D;
+				Y.Dir = O.Dir;
+				Y.V = 0.0;
+				Y.Rear = PoseOnRoad(C, His, Y.S, Y.D, Y.Dir);
+				if (Neg.RoomLeft(C, Y, Mine) < 0.0) return;
+			}
+		}
+		else
+		{
+			for (double X = 0.0; X < MyTravel; X += 6.0) // the whole move on a wide enough road
+				if (R.UsableWidth(S + Dir * X, Env.Shoulder) < Type->Width + Lead.HalfWidth * 2.0 + 1.2) return;
 		}
 		const double PassD = Lead.D + Dir * (Lead.HalfWidth + HalfWidth() + 0.6);
 		for (const Body& O : *Env.Bodies) // anyone coming in the lane I need
@@ -1383,6 +1418,10 @@ namespace Hts
 			}
 		const double Lane = -LaneCentre(R, R.HalfWidth(S), false);
 		DTarget = bHasPassing ? Passing.D + Dir * (Passing.HalfWidth + HalfWidth() + 0.7) : Lane;
+		// beside a standing vehicle the line is the body's, not the mirror's: the body keeps 0.1 m inside the far edge (its mirrors may overhang);
+		// without this the 0.7 m pass margin put the car 0.3 m off the edge past the producer's parked truck (1 Nov 2026)
+		const double PassEdge = R.HalfWidth(S) - HalfWidth() - 0.1;
+		DTarget = Clamp(DTarget, -PassEdge, PassEdge);
 		// danger: someone in my passing lane ahead closing fast -> abort and tuck back in
 		if (Env.Bodies != nullptr)
 			for (const Body& O : *Env.Bodies)

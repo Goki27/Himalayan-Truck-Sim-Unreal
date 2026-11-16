@@ -179,9 +179,10 @@ namespace
 	struct BehindRun
 	{
 		int Contacts = 0;
-		double Gap = -1.0;   // bumper to bumper at the end, metres
+		double Gap = -1.0;   // bumper to bumper at the end, metres (negative = the car is ahead of the truck)
 		double CarV = -1.0;
 		bool bCarThere = false;
+		bool bPassed = false; // the car is wholly ahead of the truck
 	};
 
 	BehindRun CarComesUpBehindTheTruck(bool bRegisterPlayer, double TruckSpeed)
@@ -212,8 +213,12 @@ namespace
 			if (const WorldVehicle* V = R.W.Find(Car))
 			{
 				const double CarFront = V->Brain.S + V->Brain.Type->Length * 0.5;
+				const double CarRear = V->Brain.S - V->Brain.Type->Length * 0.5;
 				const double TruckRear = TruckX - 4.8;
-				if (CarFront > TruckRear && std::fabs(V->Brain.D - LaneD) < 1.5) ++Out.Contacts; // the engine layer's truth: the car is inside the truck's box
+				// a real overlap of the two bodies, not just "my nose is past his tail": after a clean pass the car is ahead for the
+				// rest of the run, and that is not a contact (it is the pass the standing-player rule now allows)
+				if (CarFront > TruckRear && CarRear < TruckX + 4.8 && std::fabs(V->Brain.D - LaneD) < 1.5 + V->Brain.Type->Width * 0.5) ++Out.Contacts;
+				Out.bPassed = CarRear > TruckX + 4.8;
 			}
 		}
 		if (const WorldVehicle* V = R.W.Find(Car))
@@ -291,8 +296,10 @@ HTS_TEST(Player_ACarStopsBehindTheTruckItIsToldAbout)
 	const BehindRun Told = CarComesUpBehindTheTruck(true, 0.0);
 	HTS_REQUIRE(Told.bCarThere);
 	HTS_CHECK_MSG(Told.Contacts == 0, "the car drove into the truck " + Show(Told.Contacts) + " steps");
-	HTS_CHECK_MSG(Told.Gap > 0.5 && Told.Gap < 15.0, "gap behind the truck " + Show(Told.Gap) + " m");
-	HTS_CHECK(std::fabs(Told.CarV) < 0.3);
+	// told about the truck it neither drives into it nor freezes behind it for ever: it stops behind it, or (a standing player is an
+	// obstacle after 3 s) it goes round it on this 6 m road (1 Nov 2026)
+	HTS_CHECK_MSG(Told.bPassed || (Told.Gap > 0.5 && Told.Gap < 15.0), "stopped behind at a sane gap or passed: gap " + Show(Told.Gap) + " passed " + (Told.bPassed ? "yes" : "no"));
+	HTS_CHECK_MSG(Told.bPassed || std::fabs(Told.CarV) < 0.3, "standing if it did not pass: v " + Show(Told.CarV));
 }
 
 HTS_TEST(Player_ACarFollowsASlowTruckWithoutTouchingIt)
