@@ -1,5 +1,11 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 6 Dec 2026 (night): corridor jobs, producer asleep with "keep working till morning" (no push, publish, money, irreversible)
+
+- 83c12d35a: Data/Jobs/corridor.json (3 places, 1:1 clock and km), old careers move to the new depot (old job dropped), Continue from the other level carries on. Proven in -game (claude_temp/corridor_jobs/run2.log, run3.log, ScreenShot00017-20). Tests UiCore 205/206 (old DevSpots fail), WorldCore 235/235.
+- Dev: hts.Ui.Later <s> <command> drives unattended -ExecCmds runs.
+- Open: delivery on the corridor not driven/proven; ARRIVAL km is straight line (23.8 shown, 44.5 by road); HUD cargo 0.0 t during a job; blue water-like plane with floating boxes seen from the Almora start.
+
 ## 6 Dec 2026: menu Almora is the 1:1 corridor
 
 - Work stays in UE 5.8 (this folder); the 5.9 copy is a test copy and holds `AssetDrop`.
