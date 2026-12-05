@@ -76,6 +76,9 @@ public:
 	bool SelectStart(FName AreaId);
 	UFUNCTION(BlueprintPure, Category = "Hts|World")
 	FName GetSelectedStart() const;
+	/** True once after OpenGameMap changed the level: the front end of the new level carries on instead of waiting at the main menu. */
+	bool TakeTravelled() { const bool b = bTravelled; bTravelled = false; return b; }
+	bool bTravelled = false;
 	/** Index (in GetWorldMap().Regions) of the region the career is in, -1 before the first start. */
 	int32 GetCurrentRegionIndex() const { return Data.FindRegion(Progress.CurrentRegion); }
 	/** The region of the level the player drives in (a region id, empty before the first start). */

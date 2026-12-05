@@ -68,6 +68,11 @@ void UHtsEconomySubsystem::LoadData()
 		if (!ReadFile(P.File, Text)) { LoadProblem = FString(P.File) + TEXT(" is missing"); return; }
 		if (!(Jobs.*P.Load)(Text, Error)) { LoadProblem = FString(P.File) + TEXT(": ") + HtsUiStyle::FromUtf8(Error); return; }
 	}
+	{
+		std::string Text, Error;
+		if (!ReadFile(TEXT("Data/Jobs/corridor.json"), Text)) { LoadProblem = TEXT("Data/Jobs/corridor.json is missing"); return; }
+		if (!Jobs.AddFullScale(Text, Error)) { LoadProblem = TEXT("Data/Jobs/corridor.json: ") + HtsUiStyle::FromUtf8(Error); return; }
+	}
 	const std::vector<std::string> Problems = Jobs.Problems();
 	if (!Problems.empty()) { LoadProblem = HtsUiStyle::FromUtf8(Problems.front()); return; }
 	bReady = true;
@@ -162,6 +167,17 @@ bool UHtsEconomySubsystem::LoadCareer()
 	HtsJobs::CareerState C;
 	std::string Error;
 	if (!HtsJobs::CareerState::FromJson(R.Text, C, Error)) return false;
+	if (const UHtsWorldMapSubsystem* Map = UHtsWorldMapSubsystem::Get(this))
+	{
+		// a career from before its start moved to the 1:1 level: it stands there now, and a job of the old map cannot be driven there (dropped, no penalty)
+		const std::string Place = Jobs.PlaceForStart(C.Place, Map->GetProgress().SelectedStart);
+		if (Place != C.Place)
+		{
+			UE_LOG(LogHtsEconomy, Log, TEXT("The career moves from '%s' to '%s'."), *HtsUiStyle::FromUtf8(C.Place), *HtsUiStyle::FromUtf8(Place));
+			C.Place = Place;
+			C.Active = HtsJobs::ActiveJob();
+		}
+	}
 	if (!Jobs.FindPlace(C.Place)) { UE_LOG(LogHtsEconomy, Warning, TEXT("The career stands in an unknown place '%s'."), *HtsUiStyle::FromUtf8(C.Place)); return false; }
 	Career = C;
 	bCareer = true;
@@ -286,7 +302,7 @@ void UHtsEconomySubsystem::StartJob()
 		Career.Active.Fines.clear();
 	}
 	TankAtStart = Career.TankLitres;
-	Trip.Reset();
+	Trip = MapScale() == 1.0 ? HtsJobs::TripMeter(1.0, 1.0) : HtsJobs::TripMeter();
 	bLateReported = bLowReported = bEmptyReported = bPumpOffered = false;
 	StoppedAtPump.clear();
 	StandStill = 0.0;
@@ -303,7 +319,7 @@ void UHtsEconomySubsystem::RestartJob()
 	Job.Damage = 0.0;
 	Job.Fines.clear();
 	if (TankAtStart >= 0.0) Career.TankLitres = TankAtStart;
-	Trip.Reset();
+	Trip = MapScale() == 1.0 ? HtsJobs::TripMeter(1.0, 1.0) : HtsJobs::TripMeter();
 	bLateReported = bLowReported = bEmptyReported = bPumpOffered = false;
 	StoppedAtPump.clear();
 	StandStill = 0.0;
@@ -439,6 +455,12 @@ double UHtsEconomySubsystem::DistanceToDestinationM() const
 	return FMath::Sqrt(FMath::Square(L.X - Y->X) + FMath::Square(L.Y - Y->Y));
 }
 
+double UHtsEconomySubsystem::MapScale() const
+{
+	const HtsJobs::Place* From = Jobs.FindPlace(HasAcceptedJob() ? Career.Active.Spec.From : Career.Place);
+	return From && From->bFullScale ? 1.0 : 19.0;
+}
+
 double UHtsEconomySubsystem::MinutesLeft() const
 {
 	return HasAcceptedJob() ? Career.Active.Spec.DeadlineMin - Career.Active.ElapsedMin : 0.0;
@@ -454,7 +476,7 @@ void UHtsEconomySubsystem::ReturnTruckToPlace()
 	const FVector Target(Y->X * 100.0, Y->Y * 100.0, Y->Z * 100.0 + 90.0);
 	T->SetActorLocation(Target, false, nullptr, ETeleportType::ResetPhysics);
 	T->ResetUpright();
-	Trip.Reset();
+	Trip = MapScale() == 1.0 ? HtsJobs::TripMeter(1.0, 1.0) : HtsJobs::TripMeter();
 }
 
 bool UHtsEconomySubsystem::TickFrame(float Dt)
@@ -467,7 +489,7 @@ bool UHtsEconomySubsystem::TickFrame(float Dt)
 	const FVector L = T->GetActorLocation() / 100.0;   // game metres
 	const double Speed = FMath::Abs(static_cast<double>(T->GetOutput().SpeedMs));
 
-	Job.ElapsedMin += static_cast<double>(Dt) * Eco.ClockScale / 60.0;
+	Job.ElapsedMin += static_cast<double>(Dt) * (MapScale() == 1.0 ? 1.0 : Eco.ClockScale) / 60.0;
 	if (!bLateReported && Job.ElapsedMin > Job.Spec.DeadlineMin) { bLateReported = true; OnEvent.Broadcast(EHtsEconomyEvent::Late); }
 
 	// the fuel burns by what the truck really covers: distance and climb at the weight of the load
@@ -510,7 +532,7 @@ bool UHtsEconomySubsystem::TickFrame(float Dt)
 	{
 		for (const HtsJobs::Place& P : Jobs.Places())
 		{
-			if (!P.bFuel) continue;
+			if (!P.bFuel || P.bFullScale != (MapScale() == 1.0)) continue;   // only pumps of this level
 			const HtsJobs::Yard* Y = Jobs.FindYard(P.Id);
 			if (!Y || FMath::Sqrt(FMath::Square(L.X - Y->X) + FMath::Square(L.Y - Y->Y)) > EcoPumpRadiusM) continue;
 			StandStill += Dt;

@@ -519,7 +519,7 @@ void AHtsDriveHUD::DrawHUD()
 		{
 			const float X = static_cast<float>(L.Cargo.X), W = static_cast<float>(L.Cargo.W), Y = static_cast<float>(L.Cargo.Y + L.Cargo.H) + 6.f * S, H = 34.f * S;
 			const double Min = Eco->MinutesLeft();
-			const FString Line = Ui->Duration(FMath::Abs(Min)) + TEXT("   ") + Ui->Km(Eco->DistanceToDestinationM() * 19.0 / 1000.0);
+			const FString Line = Ui->Duration(FMath::Abs(Min)) + TEXT("   ") + Ui->Km(Eco->DistanceToDestinationM() * Eco->MapScale() / 1000.0);
 			P.Box(X, Y, W, H, Ink);
 			P.Box(X, Y, 5.f * S, H, Min < 0.0 ? P.Tint(HtsUiStyle::Red()) : Accent);
 			P.Put(P.Text("hud.eta", "", "ARRIVAL"), Muted, X + 16.f * S, Y + 8.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);

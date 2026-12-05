@@ -107,6 +107,8 @@ public:
 	void ReturnTruckToPlace();
 	/** The distance in game metres to the destination of the running job, or a negative number without one. */
 	double DistanceToDestinationM() const;
+	/** Real metres per game metre on the level of the running job: 1 on a 1:1 level, else the old map's 19. */
+	double MapScale() const;
 	/** Minutes left (negative: late) of the running job. */
 	double MinutesLeft() const;
 

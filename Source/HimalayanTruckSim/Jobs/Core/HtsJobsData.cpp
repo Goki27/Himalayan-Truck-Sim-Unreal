@@ -224,6 +224,31 @@ namespace HtsJobs
 		return true;
 	}
 
+	bool JobData::AddFullScale(std::string_view Text, std::string& Error)
+	{
+		JobData Add;
+		if (!Add.LoadPlaces(Text, Error) || !Add.LoadYards(Text, Error) || !Add.LoadRoutes(Text, Error)) return false;
+		for (const Place& P : Add.PlaceItems)
+		{
+			if (FindPlace(P.Id)) { Error = "place " + P.Id + " exists already"; return false; }
+			if (!Add.FindYard(P.Id)) { Error = "place " + P.Id + " has no yard"; return false; }
+		}
+		for (const Route& R : Add.RouteItems)
+			if (!Add.FindPlace(R.A) || !Add.FindPlace(R.B)) { Error = "route " + R.A + " - " + R.B + " leaves its level"; return false; }
+		for (Place& P : Add.PlaceItems) { P.bFullScale = true; PlaceItems.push_back(std::move(P)); }
+		for (Yard& Y : Add.YardItems) YardItems.push_back(std::move(Y));
+		for (const auto& [Key, I] : Add.RouteIndex) RouteIndex[Key] = I + RouteItems.size();
+		for (Route& R : Add.RouteItems) RouteItems.push_back(std::move(R));
+		return true;
+	}
+
+	std::string JobData::PlaceForStart(const std::string& SavedPlace, std::string_view AreaId) const
+	{
+		const Place* Saved = FindPlace(SavedPlace);
+		const Place* Start = FindPlaceForArea(AreaId);
+		return Saved && Start && Saved->bFullScale != Start->bFullScale ? Start->Id : SavedPlace;
+	}
+
 	bool JobData::LoadRoutes(std::string_view Text, std::string& Error)
 	{
 		RouteItems.clear();
@@ -303,7 +328,7 @@ namespace HtsJobs
 	const Place* JobData::FindPlaceForArea(std::string_view AreaId) const
 	{
 		if (AreaId.empty()) return nullptr;
-		for (const Place& P : PlaceItems) if (P.StartArea == AreaId) return &P;
+		for (auto It = PlaceItems.rbegin(); It != PlaceItems.rend(); ++It) if (It->StartArea == AreaId) return &*It;   // the last one: a 1:1 level takes a start over
 		return nullptr;
 	}
 

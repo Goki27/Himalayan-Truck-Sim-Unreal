@@ -492,6 +492,8 @@ void UHtsUiSubsystem::StartFrontEnd(APlayerController* PC)
 	}
 	if (!PC->GetPawn()) SpawnMenuCamera();
 	RunFlow(HtsUi::FlowEvent::BootDone);
+	UHtsWorldMapSubsystem* Travelled = UHtsWorldMapSubsystem::Get(this);
+	if (Travelled && Travelled->TakeTravelled()) Post(HtsUi::FlowEvent::Continue);   // Continue (or a new career) opened this level: carry on into it
 }
 
 void UHtsUiSubsystem::OnStartSelectedByMap(FName AreaId)
@@ -1227,6 +1229,19 @@ namespace
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* W)
 	{
 		if (const UHtsUiSubsystem* S = UiSubDebug(W)) UE_LOG(LogHtsUi, Display, TEXT("State: %s"), *S->DescribeState());
+	}));
+
+	// for unattended proof runs: -ExecCmds can only run everything in one frame
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdLater(TEXT("hts.Ui.Later"), TEXT("hts.Ui.Later <seconds> <command...>: runs a console command after that time."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*)
+	{
+		if (Args.Num() < 2) return;
+		const FString Command = FString::Join(TArray<FString>(Args.GetData() + 1, Args.Num() - 1), TEXT(" "));
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Command](float)
+		{
+			if (GEngine && GEngine->GameViewport) GEngine->GameViewport->ConsoleCommand(Command);   // the game world of that moment: levels change in between
+			return false;
+		}), FCString::Atof(*Args[0]));
 	}));
 
 	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdLang(TEXT("hts.Ui.Lang"), TEXT("hts.Ui.Lang <en|hi>: switches the language of the UI."),

@@ -325,6 +325,7 @@ bool UHtsWorldMapSubsystem::OpenGameMap(UObject* WorldContext)
 	const std::string Level = AI >= 0 && Data.Areas[static_cast<size_t>(AI)].Region == Progress.CurrentRegion ? Data.LevelOf(Progress.SelectedStart) : Data.Regions[static_cast<size_t>(RI)].Map;
 	if (Level.empty()) return false;
 	if (FindRegionOfWorld(WorldContext->GetWorld()) == RI) return true;   // this level is the one: the game mode puts the truck at the spawn spot
+	bTravelled = true;
 	UGameplayStatics::OpenLevel(WorldContext, FName(*WorldMapFromUtf8(Level)));
 	return true;
 }

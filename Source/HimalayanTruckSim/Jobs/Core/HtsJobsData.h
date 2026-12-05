@@ -41,6 +41,7 @@ namespace HtsJobs
 		bool bFuel = false;                // there is a fuel pump at this place
 		std::string StartArea;             // the start area of the world map (Data/World/world_map.json) whose truck begins here; empty = not a start
 		std::map<std::string, int> Produces, Wants;   // cargo id -> weight
+		bool bFullScale = false;           // on a 1:1 level (Data/Jobs/corridor.json): game clock and distances are real ones
 	};
 
 	struct TruckDef
@@ -108,6 +109,10 @@ namespace HtsJobs
 		bool LoadEconomy(std::string_view Text, std::string& Error);
 		bool LoadRoutes(std::string_view Text, std::string& Error);
 		bool LoadYards(std::string_view Text, std::string& Error);
+		/** Adds the places, yards and routes of a 1:1 level; all or nothing. A start area named there is that place's from then on. */
+		bool AddFullScale(std::string_view Text, std::string& Error);
+		/** Where a saved career stands, given the world map's chosen start: a place of the other scale is replaced by the start's own place. */
+		std::string PlaceForStart(const std::string& SavedPlace, std::string_view AreaId) const;
 
 		const std::vector<Cargo>& CargoList() const { return CargoItems; }
 		const std::vector<Place>& Places() const { return PlaceItems; }

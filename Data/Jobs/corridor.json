@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "_note": "The freight places of the 1:1 corridor (Maps/Corridor/AlmoraRanikhet). Kept apart from places.json: other level, other scale (clock and distances 1:1). yards: level metres on the road (checked against Data/Map/AlmoraRanikhet/graph_v2.json); routes: measured on that graph (claude_temp/corridor_jobs/routes.js, 6 Dec 2026). Cargo weights are design values.",
+  "places": [
+    {"id": "almora_nh_depot", "start_area": "almora", "fuel": true, "name": {"en": "Almora Depot", "hi": "अल्मोड़ा डिपो"}, "lat": 29.5971, "lon": 79.6591, "size": 3,
+      "produces": {"potatoes": 2, "apples": 2}, "wants": {"packaged_food": 2, "gravel": 2, "cement_bags": 2}},
+    {"id": "kosi_bazaar_yard", "name": {"en": "Kosi Bazaar Yard", "hi": "कोसी बाज़ार यार्ड"}, "lat": 29.6341, "lon": 79.6268, "size": 2,
+      "produces": {"sand": 3, "gravel": 3}, "wants": {"potatoes": 2, "water": 2, "packaged_food": 1}},
+    {"id": "ranikhet_nh_stores", "fuel": true, "name": {"en": "Ranikhet Cantonment Stores", "hi": "रानीखेत छावनी भंडार"}, "lat": 29.6434, "lon": 79.4322, "size": 2,
+      "produces": {"water": 2, "packaged_food": 2, "cement_bags": 1}, "wants": {"apples": 2, "potatoes": 2, "sand": 1}}
+  ],
+  "yards": [
+    {"id": "almora_nh_depot", "x": 10724.25, "y": 4601.34, "z": 1596.32, "alt_m": 1596, "road_dist_m": 0},
+    {"id": "kosi_bazaar_yard", "x": 7632.32, "y": 636.58, "z": 1158.15, "alt_m": 1158, "road_dist_m": 0},
+    {"id": "ranikhet_nh_stores", "x": -12393.89, "y": -1075.58, "z": 1811.44, "alt_m": 1811, "road_dist_m": 0}
+  ],
+  "routes": [
+    {"a": "almora_nh_depot", "b": "kosi_bazaar_yard", "km": 11.33, "climb_up_m": 108, "climb_down_m": 546, "max_grade_pct": 13.7},
+    {"a": "almora_nh_depot", "b": "ranikhet_nh_stores", "km": 44.52, "climb_up_m": 1255, "climb_down_m": 1040, "max_grade_pct": 21.4},
+    {"a": "kosi_bazaar_yard", "b": "ranikhet_nh_stores", "km": 33.19, "climb_up_m": 1147, "climb_down_m": 493, "max_grade_pct": 21.4}
+  ]
+}
