@@ -248,6 +248,7 @@ bool UHtsWorldMapSubsystem::SelectStart(FName AreaId)
 	Progress.CurrentRegion = A.Region;
 	Progress.bHasLastPosition = true;   // the career begins at the spot of the area
 	Progress.LastRegion = A.Region;
+	Progress.LastLevel = A.Map;
 	Progress.LastX = A.X;
 	Progress.LastY = A.Y;
 	Progress.LastZ = A.Z;
@@ -286,7 +287,7 @@ bool UHtsWorldMapSubsystem::GetSpawnTransform(FVector& OutLocationCm, FRotator& 
 {
 	if (!bReady) return false;
 	double X = 0.0, Y = 0.0, Z = 0.0, Yaw = 0.0;
-	if (Progress.bHasLastPosition)
+	if (Data.LastPositionFits(Progress))
 	{
 		X = Progress.LastX;
 		Y = Progress.LastY;
@@ -312,18 +313,19 @@ int32 UHtsWorldMapSubsystem::FindRegionOfWorld(const UWorld* ForWorld) const
 {
 	if (!bReady || !ForWorld) return -1;
 	const FString Package = UWorld::RemovePIEPrefix(ForWorld->GetOutermost()->GetName());
-	for (size_t I = 0; I < Data.Regions.size(); ++I)
-		if (Package == WorldMapFromUtf8(Data.Regions[I].Map)) return static_cast<int32>(I);
-	return -1;
+	return Data.RegionOfLevel(WorldMapUtf8(Package), Progress.SelectedStart);
 }
 
 bool UHtsWorldMapSubsystem::OpenGameMap(UObject* WorldContext)
 {
 	if (!bReady || !WorldContext) return false;
 	const int32 RI = Data.FindRegion(Progress.CurrentRegion);
-	if (RI < 0 || Data.Regions[static_cast<size_t>(RI)].Map.empty()) return false;
+	if (RI < 0) return false;
+	const int32 AI = Data.FindArea(Progress.SelectedStart);
+	const std::string Level = AI >= 0 && Data.Areas[static_cast<size_t>(AI)].Region == Progress.CurrentRegion ? Data.LevelOf(Progress.SelectedStart) : Data.Regions[static_cast<size_t>(RI)].Map;
+	if (Level.empty()) return false;
 	if (FindRegionOfWorld(WorldContext->GetWorld()) == RI) return true;   // this level is the one: the game mode puts the truck at the spawn spot
-	UGameplayStatics::OpenLevel(WorldContext, FName(*WorldMapFromUtf8(Data.Regions[static_cast<size_t>(RI)].Map)));
+	UGameplayStatics::OpenLevel(WorldContext, FName(*WorldMapFromUtf8(Level)));
 	return true;
 }
 
@@ -333,6 +335,8 @@ void UHtsWorldMapSubsystem::ReportPlayerPosition(const UWorld* ForWorld, const F
 	if (RI < 0) return;
 	Progress.bHasLastPosition = true;
 	Progress.LastRegion = Data.Regions[static_cast<size_t>(RI)].Id;
+	const int32 AI = Data.FindArea(Progress.SelectedStart);
+	Progress.LastLevel = AI >= 0 ? Data.Areas[static_cast<size_t>(AI)].Map : std::string();
 	Progress.CurrentRegion = Progress.LastRegion;
 	Progress.LastX = LocationCm.X / 100.0;
 	Progress.LastY = LocationCm.Y / 100.0;
@@ -416,6 +420,13 @@ namespace
 		{
 			UE_LOG(LogHtsWorldMap, Log, TEXT("Unlock %s: %s"), *Args[0], S->UnlockArea(FName(*Args[0])) ? TEXT("done") : TEXT("unknown id"));
 		}
+	}));
+
+	FAutoConsoleCommandWithWorldAndArgs GHtsWorldMapCmdStart(TEXT("hts.World.Start"), TEXT("hts.World.Start <area id>: chooses the start area like the world map does and opens its level."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+	{
+		UHtsWorldMapSubsystem* S = Args.Num() >= 1 ? WorldMapDebugSubsystem(W) : nullptr;
+		if (S && S->SelectStart(FName(*Args[0]))) UE_LOG(LogHtsWorldMap, Log, TEXT("Start %s: done"), *Args[0]);
 	}));
 
 	FAutoConsoleCommandWithWorldAndArgs GHtsWorldMapCmdReset(TEXT("hts.World.Reset"), TEXT("Starts a new career: stats at their start values, nothing unlocked, no start area chosen (the save is overwritten)."),

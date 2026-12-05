@@ -226,7 +226,7 @@ HTS_TEST(StartAreas_TheMainNetworkIsOneBigNetwork)
 
 /** R1d (31 Oct 2026): the corridor start area's spot lies on a drivable road of the 1:1 corridor: corridor.json (the corridor build's record, --set corridor=<file>, default
  *  D:/HimalayanTruckSim_UE/scratch/corridor/ar_square/corridor.json) holds every road's processed centre line in grid metres (x east, y north); the map's game frame is grid x, 4 - grid y
- *  (terrain.json: the square's centre at grid 0, 4). The spot must be within half the road's width of a centre point of a road that is not a bridge, and within 6 km of its pin. */
+*  (the spot is in the level's metres: x = grid x, y = -grid y). The spot must be within half the road's width of a centre point of a road that is not a bridge, and within 6 km of its pin. */
 HTS_TEST(StartAreas_CorridorSpotLiesOnACorridorRoad)
 {
 	const LoadedWorld L = MustLoadWorld(false);
@@ -243,7 +243,7 @@ HTS_TEST(StartAreas_CorridorSpotLiesOnACorridorRoad)
 	{
 		if (A.Network != "ar_square") continue;
 		++Checked;
-		const double Gx = A.X, Gy = 4.0 - A.Y;
+		const double Gx = A.X, Gy = -A.Y;   // the LEVEL's metres (grid x, -grid y), as the truck is spawned; 4 - grid y is the road graph's frame, 4 m off (6 Dec 2026)
 		double Best = 1e300, BestHalf = 0.0; int64_t BestWay = 0; bool BestBridge = false;
 		for (const Json& R : Roads->Items)
 		{

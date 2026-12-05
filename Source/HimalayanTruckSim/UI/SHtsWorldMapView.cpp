@@ -1004,7 +1004,10 @@ void SHtsWorldMapView::Tick(const FGeometry& AllottedGeometry, const double InCu
 		if (RI >= 0)
 		{
 			const FVector Loc = Pawn->GetActorLocation();
-			PlayerPos = S->GetWorldMap().Regions[static_cast<size_t>(RI)].Frame.ToLatLon(Loc.X / 100.0, Loc.Y / 100.0);
+			const HtsWorld::WorldMap& W = S->GetWorldMap();
+			const int32 AI = W.FindArea(S->GetProgress().SelectedStart);   // a start with its own level has its own frame
+			const HtsWorld::RegionFrame Frame = AI >= 0 && !W.Areas[static_cast<size_t>(AI)].Map.empty() ? W.FrameOf(W.Areas[static_cast<size_t>(AI)]) : W.Regions[static_cast<size_t>(RI)].Frame;
+			PlayerPos = Frame.ToLatLon(Loc.X / 100.0, Loc.Y / 100.0);
 			PlayerBearing = HtsWorld::BearingOfYaw(Pawn->GetActorRotation().Yaw);
 			bPlayerValid = true;
 		}

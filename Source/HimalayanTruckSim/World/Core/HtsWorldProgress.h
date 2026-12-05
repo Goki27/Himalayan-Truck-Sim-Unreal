@@ -42,6 +42,7 @@ namespace HtsWorld
 		std::string CurrentRegion;           // region id of the level the player drives in
 		bool bHasLastPosition = false;
 		std::string LastRegion;
+		std::string LastLevel;               // the start area's own level (StartArea::Map) the position was taken on, empty = the region's
 		double LastX = 0.0, LastY = 0.0, LastZ = 0.0, LastYawDeg = 0.0;   // game metres and degrees in the frame of LastRegion
 
 		bool IsUnlocked(std::string_view Id) const;

@@ -65,6 +65,7 @@ namespace HtsWorld
 		{
 			W.Key("last").BeginObject();
 			W.Key("region").Str(LastRegion);
+			if (!LastLevel.empty()) W.Key("level").Str(LastLevel);
 			W.Key("x").Num(LastX);
 			W.Key("y").Num(LastY);
 			W.Key("z").Num(LastZ);
@@ -104,6 +105,7 @@ namespace HtsWorld
 			{
 				S.bHasLastPosition = true;
 				S.LastRegion = Last->StringOr("region");
+				S.LastLevel = Last->StringOr("level");
 				S.LastX = Last->NumberOr("x", 0.0);
 				S.LastY = Last->NumberOr("y", 0.0);
 				S.LastZ = Last->NumberOr("z", 0.0);
@@ -116,7 +118,7 @@ namespace HtsWorld
 	bool operator==(const ProgressState& A, const ProgressState& B)
 	{
 		return A.Version == B.Version && A.Stats == B.Stats && A.Unlocked == B.Unlocked && A.SelectedStart == B.SelectedStart && A.CurrentRegion == B.CurrentRegion
-			&& A.bHasLastPosition == B.bHasLastPosition && A.LastRegion == B.LastRegion && A.LastX == B.LastX && A.LastY == B.LastY && A.LastZ == B.LastZ && A.LastYawDeg == B.LastYawDeg;
+			&& A.bHasLastPosition == B.bHasLastPosition && A.LastRegion == B.LastRegion && A.LastLevel == B.LastLevel && A.LastX == B.LastX && A.LastY == B.LastY && A.LastZ == B.LastZ && A.LastYawDeg == B.LastYawDeg;
 	}
 
 	bool RuleBook::Load(std::string_view Text, std::string& Error)

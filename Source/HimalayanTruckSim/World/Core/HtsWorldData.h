@@ -53,6 +53,7 @@ namespace HtsWorld
 		std::string Spot;               // "flat", "town" or "hill": how level and straight the tests expect the stretch of road around the spot to be
 		double HScale = 0.0, VScale = 0.0;   // R1 (31 Oct 2026): the compression of the MAP the spot lies on (the Kumaon 1:19 network: 19 / 10), 0 = the world's; FrameOf reads the spot with it
 		bool bPin = true;               // R1d: drawn as a pin on the world map; false = a variant of a pinned town's start (the 1:1 corridor's Almora beside the Kumaon one): listed, not pinned
+		std::string Map;                // the level of this start when it is not the region's (the 1:1 corridor), empty = the region's
 		double FrameLat = 0.0, FrameLon = 0.0;   // R1d: the map's game origin when it is not the region's centre (the 1:1 corridor map: its grid origin), 0 = the region's
 	};
 
@@ -94,6 +95,12 @@ namespace HtsWorld
 	RegionFrame FrameOf(const StartArea& A) const;
 		int FindRegion(std::string_view Id) const;
 		int FindArea(std::string_view Id) const;
+		/** The level package a start area is driven on, empty for an unknown area. */
+		std::string LevelOf(std::string_view AreaId) const;
+		/** The region whose frame the level is in for a career started at SelectedArea, -1 for any other level: another level's coordinates are another frame. */
+		int RegionOfLevel(std::string_view Package, std::string_view SelectedArea) const;
+		/** The saved position was taken on the level of the chosen start (old saves carry no level: the region's). */
+		bool LastPositionFits(const struct ProgressState& P) const;
 	};
 
 	/** world_map.json (without the outline polygons: LoadOutline reads those). False with Error (every problem found, one per line) when the file is unusable. */

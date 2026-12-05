@@ -6,6 +6,7 @@
 #include <set>
 
 #include "World/Core/HtsWorldJson.h"
+#include "World/Core/HtsWorldProgress.h"
 
 namespace HtsWorld
 {
@@ -118,6 +119,35 @@ namespace HtsWorld
 		return -1;
 	}
 
+	std::string WorldMap::LevelOf(std::string_view AreaId) const
+	{
+		const int I = FindArea(AreaId);
+		if (I < 0) return {};
+		const StartArea& A = Areas[static_cast<size_t>(I)];
+		if (!A.Map.empty()) return A.Map;
+		const int R = FindRegion(A.Region);
+		return R >= 0 ? Regions[static_cast<size_t>(R)].Map : std::string();
+	}
+
+	int WorldMap::RegionOfLevel(std::string_view Package, std::string_view SelectedArea) const
+	{
+		if (Package.empty()) return -1;
+		const int S = FindArea(SelectedArea);
+		const StartArea* Own = S >= 0 && !Areas[static_cast<size_t>(S)].Map.empty() ? &Areas[static_cast<size_t>(S)] : nullptr;
+		for (size_t I = 0; I < Regions.size(); ++I)
+		{
+			const std::string& Level = Own && Own->Region == Regions[I].Id ? Own->Map : Regions[I].Map;
+			if (Package == Level) return static_cast<int>(I);
+		}
+		return -1;
+	}
+
+	bool WorldMap::LastPositionFits(const ProgressState& P) const
+	{
+		const int S = FindArea(P.SelectedStart);
+		return P.bHasLastPosition && P.LastLevel == (S >= 0 ? Areas[static_cast<size_t>(S)].Map : std::string());
+	}
+
 	bool LoadWorldMap(std::string_view Text, WorldMap& Out, std::string& Error)
 	{
 		Out = WorldMap();
@@ -214,6 +244,7 @@ namespace HtsWorld
 				Item.HScale = A.NumberOr("h_scale", 0.0);
 				Item.VScale = A.NumberOr("v_scale", 0.0);
 				Item.bPin = A.BoolOr("pin", true);
+				Item.Map = A.StringOr("map");
 				Item.FrameLat = A.NumberOr("frame_lat", 0.0);
 				Item.FrameLon = A.NumberOr("frame_lon", 0.0);
 				Out.Areas.push_back(std::move(Item));
@@ -343,6 +374,7 @@ namespace HtsWorld
 			if (A.Id.empty()) P.push_back("a start area has no id");
 			else if (!Seen.insert(A.Id).second) P.push_back("id " + A.Id + " is used twice (region and area ids share one list: the progress remembers them together)");
 			if (A.Unlock.empty()) P.push_back("start area " + A.Id + " has no unlock rule (use \"open\" for none)");
+			if (!A.Map.empty() && A.Map.rfind("/Game/", 0) != 0) P.push_back("start area " + A.Id + ": map must be a /Game/ level package");
 			const int RI = W.FindRegion(A.Region);
 			if (RI < 0)
 			{
