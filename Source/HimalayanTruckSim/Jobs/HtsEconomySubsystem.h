@@ -139,6 +139,7 @@ private:
 	bool bLastFailed = false;
 
 	HtsJobs::TripMeter Trip;
+	TWeakObjectPtr<AHtsTruckPawn> LoadedTruck;
 	double TankAtStart = -1.0;      // the litres in the tank when the job started
 	FTSTicker::FDelegateHandle TickHandle;
 	std::string StoppedAtPump;      // the pump place the truck is standing at (while driving)

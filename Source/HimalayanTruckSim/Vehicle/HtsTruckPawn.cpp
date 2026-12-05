@@ -722,6 +722,39 @@ void AHtsTruckPawn::AddLowShapes(const UHtsVehicleSpec& S)
 	else for (UBoxComponent* B : { LowSideL.Get(), LowSideR.Get() }) B->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
+void AHtsTruckPawn::SetCargoTonnes(float Tonnes)
+{
+	if (!Spec || !FMath::IsFinite(Tonnes)) return;
+	const float New = FMath::Clamp(Tonnes, 0.f, Spec->MaxCargoTonnes);
+	if (FMath::IsNearlyEqual(New, CargoTonnes, 0.01f)) return;
+	CargoTonnes = New;
+	if (!Sim.IsValid()) return;
+	ApplyMass();
+	UE_LOG(LogTemp, Log, TEXT("HtsTruck: cargo %.1f t"), CargoTonnes);
+}
+
+void AHtsTruckPawn::ApplyMass()
+{
+	const UHtsVehicleSpec& S = *Spec;
+	const float CargoShare = S.MaxCargoTonnes > 0.f ? FMath::Clamp(CargoTonnes / S.MaxCargoTonnes, 0.f, 1.f) : 0.f;
+	const float MassKg = (S.KerbTonnes + FMath::Min(CargoTonnes, S.MaxCargoTonnes)) * 1000.f;
+	const FVector Cog(FMath::Lerp(S.CogXEmpty, S.CogXLoaded, CargoShare), 0.f, FMath::Lerp(S.CogHeightEmpty, S.CogHeightLoaded, CargoShare));
+	// the body: the truck less the unsprung wheels (wheel hop: they are their own masses in the core; 0 unsprung = the whole truck). The collision boxes welded to the hull (body, cab, the low boxes)
+	// add their own mass on top of the hull's override, (volume x density)^0.75 each: 4.2 t on the Yak (the editor drive of 2026-10-26 carried 167 kN on its wheels standing on the flat, 17.0 t
+	// for a 12.7 t truck). The hull's override is what the boxes leave (HtsVeh::HullMassForTotal, Test_StopStart.cpp); the boxes keep their share, it spreads the inertia over the body
+	const float BodyKg = MassKg - Sim->UnsprungTotalKg();
+	Hull->SetMassOverrideInKg(NAME_None, BodyKg, true);
+	if (const FBodyInstance* B0 = Hull->GetBodyInstance()) Hull->SetMassOverrideInKg(NAME_None, static_cast<float>(HtsVeh::HullMassForTotal(BodyKg, B0->GetBodyMass(), BodyKg)), true);
+	if (FBodyInstance* BI = Hull->GetBodyInstance())
+	{
+		// the centre of mass where the spec has it (the welded boxes would put it somewhere between them)
+		const FVector Current = GetActorTransform().InverseTransformPosition(BI->GetCOMPosition());
+		BI->COMNudge += (Cog * 100.0 - Current);
+		BI->UpdateMassProperties();
+	}
+	Sim->SetMassLayout(MassKg, Cog);
+}
+
 void AHtsTruckPawn::SetupSim()
 {
 	const UHtsVehicleSpec& S = *Spec;
@@ -730,21 +763,11 @@ void AHtsTruckPawn::SetupSim()
 	const FVector Cog(FMath::Lerp(S.CogXEmpty, S.CogXLoaded, CargoShare), 0.f, FMath::Lerp(S.CogHeightEmpty, S.CogHeightLoaded, CargoShare));
 	Sim = MakeShared<FHtsVehicleSim, ESPMode::ThreadSafe>(S, DrivelineMode);
 	Hull->SetSimulatePhysics(true);
-	// the body: the truck less the unsprung wheels (wheel hop: they are their own masses in the core; 0 unsprung = the whole truck). The collision boxes welded to the hull (body, cab, the low boxes)
-	// add their own mass on top of the hull's override, (volume x density)^0.75 each: 4.2 t on the Yak (the editor drive of 2026-10-26 carried 167 kN on its wheels standing on the flat, 17.0 t
-	// for a 12.7 t truck). The hull's override is what the boxes leave (HtsVeh::HullMassForTotal, Test_StopStart.cpp); the boxes keep their share, it spreads the inertia over the body
-	const float BodyKg = MassKg - Sim->UnsprungTotalKg();
-	Hull->SetMassOverrideInKg(NAME_None, BodyKg, true);
-	if (const FBodyInstance* B0 = Hull->GetBodyInstance()) Hull->SetMassOverrideInKg(NAME_None, static_cast<float>(HtsVeh::HullMassForTotal(BodyKg, B0->GetBodyMass(), BodyKg)), true);
 	Hull->SetPhysicsMaxAngularVelocityInDegrees(120.f);        // a hit can roll the truck at most this fast
 	FBodyInstance* BI = Hull->GetBodyInstance();
 	if (BI)
 	{
 		BI->SetMaxDepenetrationVelocity(150.f);
-		// the centre of mass where the spec has it (the welded boxes would put it somewhere between them)
-		const FVector Current = GetActorTransform().InverseTransformPosition(BI->GetCOMPosition());
-		BI->COMNudge += (Cog * 100.0 - Current);
-		BI->UpdateMassProperties();
 	}
 
 	if (Audio) Audio->Setup(S);
@@ -757,7 +780,7 @@ void AHtsTruckPawn::SetupSim()
 #endif
 	}
 	Sim->SetIgnoredActors({ this });
-	Sim->SetMassLayout(MassKg, Cog);
+	ApplyMass();
 	{ HtsVeh::WindParams WP; WP.Seed = static_cast<uint32_t>(WindSeed); WP.RegionScale = WindRegionScale; WP.PrevailingToDeg = WindToDeg; WindModel = HtsVeh::WindField(WP); }       // the wind model of this truck (used when bWindModel)
 	if (BI) Sim->SetProxy(BI->GetPhysicsActor());
 	if (UHtsVehiclePhysicsSubsystem* Sub = GetWorld()->GetSubsystem<UHtsVehiclePhysicsSubsystem>()) Sub->Register(Sim);

@@ -481,8 +481,15 @@ void UHtsEconomySubsystem::ReturnTruckToPlace()
 
 bool UHtsEconomySubsystem::TickFrame(float Dt)
 {
-	if (!bCareer || !IsDriving()) return true;
 	AHtsTruckPawn* T = GetTruck();
+	// the goods ride on the truck while the job is driven, and leave it with the job (only what a job loaded: a dev drive keeps its own cargo)
+	if (!bCareer || !IsDriving())
+	{
+		if (T && LoadedTruck.Get() == T) T->SetCargoTonnes(0.f);
+		LoadedTruck.Reset();
+		return true;
+	}
+	if (T) { T->SetCargoTonnes(static_cast<float>(Career.Active.Spec.WeightT)); LoadedTruck = T; }
 	if (!T || T->IsWaitingForGround() || T->IsPaused()) return true;
 	const HtsJobs::Economy& Eco = Jobs.Eco();
 	HtsJobs::ActiveJob& Job = Career.Active;

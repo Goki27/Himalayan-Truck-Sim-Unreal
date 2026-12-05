@@ -223,6 +223,8 @@ public:
 	const HtsVeh::PlayerSignals& GetSignals() const { return Signals.Get(); }
 	const UHtsVehicleSpec* GetSpec() const { return Spec; }          // the loaded vehicle's numbers (the HUD scales its gauges to its engine)
 	float GetCargoTonnes() const { return CargoTonnes; }
+	/** Loads or unloads a running truck (a job's goods): mass and centre of mass follow, capped at what the body carries. */
+	void SetCargoTonnes(float Tonnes);
 	bool IsExhaustBrakeOn() const { return Input.EngineBrakeLevel > 0; }
 	bool IsMiniMapKeyDown() const { return bMapKeyDown; }              // the mini map key (Tab) is down: the HUD turns a tap into show / hide and a hold into the big map
 #if !UE_BUILD_SHIPPING
@@ -316,6 +318,7 @@ private:
 	void BuildFromDef(FName VehicleId);
 	void AddLowShapes(const UHtsVehicleSpec& S);
 	void SetupSim();
+	void ApplyMass();
 	bool FindGround(FVector& OutCm) const;
 	void ReadDriverInput(float Dt);
 	void ApplyLockAid(float Dt);
