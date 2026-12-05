@@ -4,7 +4,8 @@
 
 - 83c12d35a: Data/Jobs/corridor.json (3 places, 1:1 clock and km), old careers move to the new depot (old job dropped), Continue from the other level carries on. Proven in -game (claude_temp/corridor_jobs/run2.log, run3.log, ScreenShot00017-20). Tests UiCore 205/206 (old DevSpots fail), WorldCore 235/235.
 - Dev: hts.Ui.Later <s> <command> drives unattended -ExecCmds runs.
-- Open: delivery on the corridor not driven/proven; ARRIVAL km is straight line (23.8 shown, 44.5 by road); HUD cargo 0.0 t during a job; blue water-like plane with floating boxes seen from the Almora start.
+- Later the same night: delivery proven (run5.log: pay, day 2, unload), job cargo now on the truck (dde3a83b7), ARRIVAL by road route (13944037d).
+- Open: chase camera can sit inside a traffic vehicle (shells ignore ECC_Visibility); blue water-like plane with floating boxes seen from the Almora start; abandon-job not run in game.
 
 ## 6 Dec 2026: menu Almora is the 1:1 corridor
 
