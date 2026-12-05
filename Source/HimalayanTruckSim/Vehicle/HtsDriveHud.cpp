@@ -519,7 +519,15 @@ void AHtsDriveHUD::DrawHUD()
 		{
 			const float X = static_cast<float>(L.Cargo.X), W = static_cast<float>(L.Cargo.W), Y = static_cast<float>(L.Cargo.Y + L.Cargo.H) + 6.f * S, H = 34.f * S;
 			const double Min = Eco->MinutesLeft();
-			const FString Line = Ui->Duration(FMath::Abs(Min)) + TEXT("   ") + Ui->Km(Eco->DistanceToDestinationM() * Eco->MapScale() / 1000.0);
+			// by road when the minimap has the route of this job (drawn last frame), else the straight line
+			double LeftM = Eco->DistanceToDestinationM();
+			const auto& Run = Eco->GetCareer().Active.Spec;
+			if (MapRoute.bOk && MapRouteKey == UTF8_TO_TCHAR((Run.From + ">" + Run.To).c_str()))
+			{
+				const FVector At = Truck->GetActorLocation() / 100.0;
+				LeftM = HtsVeh::MiniMap::RemainingM(MapRoute.Pts, At.X, At.Y);
+			}
+			const FString Line = Ui->Duration(FMath::Abs(Min)) + TEXT("   ") + Ui->Km(LeftM * Eco->MapScale() / 1000.0);
 			P.Box(X, Y, W, H, Ink);
 			P.Box(X, Y, 5.f * S, H, Min < 0.0 ? P.Tint(HtsUiStyle::Red()) : Accent);
 			P.Put(P.Text("hud.eta", "", "ARRIVAL"), Muted, X + 16.f * S, Y + 8.f * S, static_cast<float>(L.LabelPx) * 0.85f, 0.f, false);
@@ -657,7 +665,7 @@ void AHtsDriveHUD::DrawHUD()
 						MapRouteKey = Key;
 						MapRoute = Mm::FindRoute(*MapData, Cl::P2{ From ? From->X : Loc.X, From ? From->Y : Loc.Y }, Cl::P2{ To->X, To->Y }, 300.0);
 					}
-					const double Left = Eco->DistanceToDestinationM();
+					const double Left = MapRoute.bOk ? Mm::RemainingM(MapRoute.Pts, Loc.X, Loc.Y) : Eco->DistanceToDestinationM();
 					if (Left >= 0.0) ChipKm = static_cast<float>(Left / 1000.0);
 					if (MapRoute.bOk)
 					{

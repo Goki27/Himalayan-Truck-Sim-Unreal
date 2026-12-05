@@ -543,3 +543,16 @@ HTS_TEST(MiniMap_The_Corridor_Road_File_Reads_With_The_Game_Reader)
 	for (const Road& R : D.Roads) MaxCls = std::max<int>(MaxCls, R.Cls);
 	HTS_CHECK(MaxCls <= 5);
 }
+
+HTS_TEST(MiniMap_Remaining_Distance_Follows_The_Road_Not_The_Straight_Line)
+{
+	const std::vector<P2> Pts{ { 0, 0 }, { 100, 0 }, { 100, 100 }, { 0, 100 } };      // a U: 300 m by road, 100 m straight
+	HTS_CHECK(std::fabs(RemainingM(Pts, 0, 0) - 300.0) < 1e-9);
+	HTS_CHECK(std::fabs(RemainingM(Pts, 100, 50) - 150.0) < 1e-9);
+	HTS_CHECK(std::fabs(RemainingM(Pts, 50, -10) - 260.0) < 1e-9);                              // 10 m beside the road: the way back to it counts
+	HTS_CHECK(std::fabs(RemainingM(Pts, 0, 100)) < 1e-9);
+	HTS_CHECK(RemainingM({}, 0, 0) < 0.0);
+	HTS_CHECK(std::fabs(RemainingM({ { 3, 4 } }, 0, 0) - 5.0) < 1e-9);
+	HTS_CHECK(RemainingM(Pts, std::nan(""), 0) < 0.0);
+	HTS_CHECK(std::fabs(RemainingM({ { 0, 0 }, { 0, 0 }, { 10, 0 } }, 0, 0) - 10.0) < 1e-9);    // a doubled point
+}

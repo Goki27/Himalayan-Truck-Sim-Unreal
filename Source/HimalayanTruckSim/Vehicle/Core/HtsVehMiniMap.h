@@ -378,6 +378,24 @@ namespace HtsVeh
 			}
 		}
 
+		/** Metres still to drive along a route polyline from (X, Y): the way to its nearest point plus the rest of the line; -1 without a route.
+		 *  shortcut: the nearest segment of the whole line, so two loops of a switchback can swap; follow progress along the line if the number is seen to jump. */
+		inline double RemainingM(const std::vector<P2>& Pts, double X, double Y)
+		{
+			if (Pts.empty() || !std::isfinite(X) || !std::isfinite(Y)) return -1.0;
+			if (Pts.size() == 1) return std::hypot(Pts[0].X - X, Pts[0].Y - Y);
+			double Best = std::numeric_limits<double>::max(), Rest = -1.0, After = 0.0;
+			for (size_t I = Pts.size() - 1; I-- > 0;)
+			{
+				const double Dx = Pts[I + 1].X - Pts[I].X, Dy = Pts[I + 1].Y - Pts[I].Y, Q = Dx * Dx + Dy * Dy, Len = std::sqrt(Q);
+				const double T = Q > 0.0 ? std::min(1.0, std::max(0.0, ((X - Pts[I].X) * Dx + (Y - Pts[I].Y) * Dy) / Q)) : 0.0;
+				const double Off = std::hypot(Pts[I].X + Dx * T - X, Pts[I].Y + Dy * T - Y);
+				if (Off < Best) { Best = Off; Rest = Off + (1.0 - T) * Len + After; }
+				After += Len;
+			}
+			return Rest;
+		}
+
 		/** The route from one point to another over the roads: snaps both to the nearest road (within SnapMaxM), runs Dijkstra over the junctions and returns the polyline and its length. bOk false when a
 		 *  point is not near a road or the two are not connected. One-way rules are ignored (a map, not a navigator). */
 		inline RouteResult FindRoute(const Data& D, const P2& From, const P2& To, double SnapMaxM)
