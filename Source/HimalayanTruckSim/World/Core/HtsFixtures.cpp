@@ -44,7 +44,7 @@ namespace HtsFixtures
 		{
 			const HtsWorld::Json& J = L->At(I);
 			Site S;
-			S.Kind = J.StringOr("kind"); S.Id = J.StringOr("id"); S.Name = J.StringOr("name"); S.Variant = J.StringOr("variant");
+			S.Kind = J.StringOr("kind"); S.Id = J.StringOr("id"); S.Name = J.StringOr("name"); S.Variant = J.StringOr("variant"); S.Group = J.StringOr("group");
 			S.X = J.NumberOr("x", NAN); S.Y = J.NumberOr("y", NAN); S.Z = J.NumberOr("z", NAN); S.Yaw = J.NumberOr("yaw", NAN);
 			S.RoadDistM = J.NumberOr("road_dist_m", 0.0); S.GapM = J.NumberOr("gap_m", 0.0);
 			const std::string Where = "fixtures.json site " + std::to_string(I) + " (" + S.Id + "): ";

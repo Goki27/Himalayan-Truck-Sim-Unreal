@@ -16,6 +16,7 @@ namespace HtsFixtures
 	{
 		std::string Kind;      // "fuel" | "prop"
 		std::string Id, Name;
+		std::string Group;     // sites of one group are alternatives: the first that fits is placed, the rest dropped
 		std::string Variant;   // fuel: a kit variant; prop: the props.json id
 		double X = 0, Y = 0, Z = 0, Yaw = 0;   // game metres / degrees; Z in metres above sea level
 		double RoadDistM = 0, GapM = 0;        // fuel: origin to the road's centre line, pad front edge to the road's verge (checked by the tests)
