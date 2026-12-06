@@ -1,0 +1,62 @@
+{
+ "version": 1,
+ "_note": "Fixtures of the corridor map (World/Core/HtsFixtures.h): OSM amenity=fuel nodes placed beside the nearest corridor road by claude_temp/fixtures/place_fuel.py (pad front 4 m from the verge, nothing else inside the verge of any road). Game frame: x east, y south, z metres.",
+ "sites": [
+  {
+   "kind": "fuel",
+   "id": "FS_3476405443",
+   "name": "Indian Oil",
+   "variant": "town_2",
+   "x": -11594.185,
+   "y": -461.847,
+   "z": 1791.155,
+   "yaw": 32.942,
+   "road_dist_m": 23.2,
+   "gap_m": 4.0,
+   "way": 384646707,
+   "node_off_m": 19.7
+  },
+  {
+   "kind": "fuel",
+   "id": "FS_3476405650",
+   "name": "Hindustan Petroleum",
+   "variant": "town_2",
+   "x": -11457.077,
+   "y": -478.739,
+   "z": 1786.7,
+   "yaw": -175.345,
+   "road_dist_m": 23.2,
+   "gap_m": 4.0,
+   "way": 384646707,
+   "node_off_m": 22.9
+  },
+  {
+   "kind": "fuel",
+   "id": "FS_5580558726",
+   "name": "Indian Oil",
+   "variant": "town_2",
+   "x": 10703.653,
+   "y": 4585.236,
+   "z": 1582.122,
+   "yaw": -98.95,
+   "road_dist_m": 21.57,
+   "gap_m": 4.0,
+   "way": 311301757,
+   "node_off_m": 11.6
+  },
+  {
+   "kind": "fuel",
+   "id": "FS_11264276925",
+   "name": "Hindustan Petroleum",
+   "variant": "town_2",
+   "x": -3491.897,
+   "y": -4399.274,
+   "z": 1773.8,
+   "yaw": 5.803,
+   "road_dist_m": 23.2,
+   "gap_m": 4.0,
+   "way": 384646707,
+   "node_off_m": 20.2
+  }
+ ]
+}
