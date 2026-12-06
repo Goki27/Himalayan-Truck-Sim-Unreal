@@ -20,6 +20,7 @@ class UAudioComponent;
 class UHtsVehicleSpec;
 class UHtsVehicleSynthComponent;
 class UHtsRainVoiceComponent;
+class UHtsSfxVoiceComponent;
 struct FHtsVehicleOutput;
 
 namespace HtsEnv { struct Sample; struct Event; }
@@ -131,6 +132,7 @@ private:
 	void UpdateTraffic(float Dt);
 	void OnEnvEvent(const HtsEnv::Event& E);
 	void UpdateRain(const HtsAud::AudioOut& A, float Dt);
+	void UpdateSfx(const HtsAud::AudioOut& A);
 	void ProbeRainPlace(float Dt);
 
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Layer[4];
@@ -147,6 +149,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UHtsVehicleSynthComponent> EngineVoice;
 	UPROPERTY(Transient) TArray<TObjectPtr<UHtsVehicleSynthComponent>> TrafficVoice;
 	UPROPERTY(Transient) TObjectPtr<UHtsRainVoiceComponent> RainVoice;
+	UPROPERTY(Transient) TObjectPtr<UHtsSfxVoiceComponent> SfxVoice;   // the generated sound beds (Data/AudioSfx)
+	float Darkness01 = 0.f;
 
 	TUniquePtr<HtsAud::VehicleAudioLogic> Logic;
 	TUniquePtr<HtsAud::TrafficVoicePool> Traffic;

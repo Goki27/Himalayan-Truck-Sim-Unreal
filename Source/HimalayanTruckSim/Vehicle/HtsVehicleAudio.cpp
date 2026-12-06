@@ -34,6 +34,7 @@
 #include "Vehicle/HtsVehicleSpec.h"
 #include "Vehicle/HtsVehicleSynthComponent.h"
 #include "Vehicle/HtsRainVoiceComponent.h"
+#include "Vehicle/HtsSfxVoiceComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SplineComponent.h"
 #include "Engine/OverlapResult.h"
@@ -301,6 +302,16 @@ void UHtsVehicleAudio::Setup(const UHtsVehicleSpec& Spec)
 		RainVoice->RegisterComponent();
 		RainVoice->Start();
 	}
+	// the generated sound beds (Data/AudioSfx, Vehicle/Core/HtsAudSfx.h): wind, tyres, squeal, cab, wildlife, village
+	if (SfxVoice) { SfxVoice->DestroyComponent(); SfxVoice = nullptr; }
+	if (std::shared_ptr<const HtsAud::SfxBank> Sfx = UHtsSfxVoiceComponent::LoadBankCached())
+	{
+		SfxVoice = NewObject<UHtsSfxVoiceComponent>(GetOwner(), TEXT("SfxVoice"));
+		SfxVoice->SetBank(Sfx);
+		SfxVoice->SetupAttachment(GetOwner()->GetRootComponent());
+		SfxVoice->RegisterComponent();
+		SfxVoice->Start();
+	}
 	bReady = true;
 #if !UE_BUILD_SHIPPING
 	{
@@ -404,6 +415,7 @@ void UHtsVehicleAudio::SetPaused(bool bInPaused)
 	if (EngineVoice) EngineVoice->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
 	for (UHtsVehicleSynthComponent* T : TrafficVoice) if (T) T->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
 	if (RainVoice) RainVoice->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
+	if (SfxVoice) SfxVoice->SetVolumeMultiplier(bPaused ? 0.f : 1.f);
 }
 
 void UHtsVehicleAudio::SetWeather(float RainMmH, float Wetness, float Puddle, float SnowCover, float WindMs, bool bCovered)
@@ -474,6 +486,7 @@ void UHtsVehicleAudio::PullWeather(float Dt)
 			const HtsEnv::Sample S = Env->SampleAt(GetOwner()->GetActorLocation());
 			In.RainMmH = S.RainMmH; In.Wetness = S.Wetness; In.Puddle = S.Puddle; In.SnowCover = S.SnowCover01; In.WindMs = S.WindSpeedMs;
 			RainTempC = static_cast<float>(S.TempC);
+			Darkness01 = static_cast<float>(S.Darkness01);
 		}
 }
 
@@ -614,6 +627,7 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 
 	UpdateTraffic(Dt);
 	UpdateRain(A, Dt);
+	UpdateSfx(A);
 	LastUpdateMs = static_cast<float>(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0));
 #if !UE_BUILD_SHIPPING
 	StatsT += Dt;
@@ -801,6 +815,32 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 	}
 	// heard from the road beside it to about 80 m away (design value)
 	Stream01 = static_cast<float>(1.0 - FMath::SmoothStep(15.0, 80.0, Nearest));
+}
+
+void UHtsVehicleAudio::UpdateSfx(const HtsAud::AudioOut& A)
+{
+	static TAutoConsoleVariable<float> CVarHtsSfx(TEXT("hts.audio.sfx"), 1.f, TEXT("Level of the generated sound beds (wind, tyres, squeal, cab, wildlife, village); 0 mutes them."));
+	if (!SfxVoice || !GetOwner()) return;
+	HtsAud::SfxIn S;
+	S.SpeedMs = FMath::Abs(In.SpeedMs);
+	int Contact = 0, Loose = 0;
+	double Slip = 0.0;
+	for (int i = 0; i < In.NumWheels; ++i)
+	{
+		const HtsAud::WheelIn& W = In.Wheels[i];
+		if (!W.bContact) continue;
+		++Contact;
+		if (W.Sound == HtsAud::TyreSound::Gravel || W.Sound == HtsAud::TyreSound::Dirt || W.Sound == HtsAud::TyreSound::Mud) ++Loose;
+		Slip = FMath::Max(Slip, W.bLocked ? 1.0 : FMath::Clamp((FMath::Abs(W.SlipAngle) - 0.1) / 0.2, 0.0, 1.0));   // design: a tyre starts to howl past ~6 deg of slip angle
+	}
+	S.Gravel01 = Contact ? static_cast<double>(Loose) / Contact : 0.0;
+	if (!Contact) S.SpeedMs = 0.0;                                // a truck in the air has no road noise
+	S.Wet01 = In.Wetness; S.Slip01 = Slip; S.Brake01 = In.Brake;
+	S.ExhaustBrake01 = (In.bEngineBrake ? 1.0 : 0.0) * FMath::Max(In.RetarderLevel, 0.6);
+	S.Interior01 = A.Synth.Interior;
+	S.AltitudeM = GetOwner()->GetActorLocation().Z / 100.0;
+	S.Night01 = Darkness01; S.Village01 = Village01;
+	SfxVoice->PushGains(HtsAud::ComputeSfxGains(S), MasterVolume * BusWorld * CVarHtsSfx.GetValueOnGameThread());
 }
 
 void UHtsVehicleAudio::UpdateRain(const HtsAud::AudioOut& A, float Dt)
