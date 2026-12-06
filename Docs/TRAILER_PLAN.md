@@ -39,3 +39,8 @@ Kosi arch, Kosi bazaar, hairpin above Kosi, Kalika, Ghinghari Khal, 5 km before 
 - The hills beyond the road are smooth pale green or yellow like dunes: no forest, field or rock texture on the mid-distance slopes. This is the biggest gap for a trailer; the land-cover pass for the corridor's hills is the next visual job.
 - The truck shows its rear only because the chase view is used: trailer shots need front, side and low camera paths (not built).
 - Kakrighat gantry (green NH sign with real distances) and the Kosi arch bridge are the strongest hero locations so far.
+
+## Camera paths (7 Dec 2026): built and proven
+- `Data/Trailer/<name>.json` (frame `truck` or `world`, `hide_hud`, keys t/x/y/z/yaw/pitch/fov, Catmull-Rom); play with `hts.Cine.Play <name>` / `hts.Cine.Stop` (UHtsCineSubsystem, not in Shipping). Core `World/Core/HtsCinePath.*`, 4 tests.
+- Unattended: put `"wx":[[1,"hts.Cine.Play orbit_test"]]` and `"shots":[3.0,5.5]` (flat list of seconds) in ue_drive_args.json; frames in claude_temp/fixtures/cine3.
+- Open: real shot paths per shot-list item, DOF/film look, Movie Render Queue 4K.
