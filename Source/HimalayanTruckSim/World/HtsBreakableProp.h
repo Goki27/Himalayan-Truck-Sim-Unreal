@@ -34,6 +34,8 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	void LoadAssetsById();
+
 private:
 	UFUNCTION() void OnOverlap(UPrimitiveComponent* Self, AActor* Other, UPrimitiveComponent* OtherComp, int32 BodyIndex, bool bFromSweep, const FHitResult& Sweep);
 

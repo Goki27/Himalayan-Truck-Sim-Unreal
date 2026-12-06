@@ -62,5 +62,14 @@ tris = sum(len(p.data.polygons) for p in pieces)
 print("RESULT", json.dumps({"pieces": len(pieces), "faces": tris, "dims": [round(x,3) for x in (mx-mn)]}))
 bpy.ops.object.select_all(action='DESELECT')
 for o in pieces + [intact]: o.select_set(True)
-bpy.ops.export_scene.fbx(filepath=outp + ".fbx", use_selection=True, apply_scale_options='FBX_SCALE_ALL', global_scale=1.0, axis_forward='-Y', axis_up='Z', path_mode='COPY', embed_textures=True)
+import os
+td = os.path.abspath(outp + "_tex"); os.makedirs(td, exist_ok=True)
+print("IMGS", [(i.name, i.users) for i in bpy.data.images])
+for im in bpy.data.images:
+    if im.users:
+        im.filepath_raw = os.path.join(td, im.name.replace(" ", "_").replace(".", "_") + ".png"); im.file_format = "PNG"; im.save(); print("SAVEDTO", im.filepath_raw, os.path.exists(im.filepath_raw))
+bpy.ops.export_scene.fbx(filepath=outp + ".fbx", use_selection=True, apply_scale_options='FBX_SCALE_ALL', global_scale=1.0, axis_forward='-Y', axis_up='Z', path_mode="ABSOLUTE", embed_textures=False)
 bpy.ops.wm.save_as_mainfile(filepath=outp + ".blend")
+# piece centres in the actor frame, in UE centimetres (FBX axis_forward=-Y, axis_up=Z gives UE = (x, -y, z)), in piece order p01..pNN
+offs = [[round(o.location.x*100, 2), round(-o.location.y*100, 2), round(o.location.z*100, 2)] for o in pieces]
+json.dump({"prop": outp.split('/')[-1], "pieces": [o.name for o in pieces], "offsets_cm": offs}, open(outp + ".pieces.json", "w"))

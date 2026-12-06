@@ -3,9 +3,13 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Misc/Paths.h"
 #include "World/Core/HtsDebris.h"
 #include "World/Core/HtsDestruct.h"
@@ -47,9 +51,34 @@ AHtsBreakableProp::AHtsBreakableProp()
 	SetRootComponent(Intact);
 }
 
+// Meshes and piece offsets come from the id when they are not set by hand: /Game/HimalayanTruckSim/Props/Destruct/<id>/<id>_intact and <id>_pNN (Tools/blender/fracture), offsets in Data/Destruct/pieces/<id>.json
+void AHtsBreakableProp::LoadAssetsById()
+{
+	if (IntactMesh && PieceMeshes.Num() > 0 && PieceOffsets.Num() == PieceMeshes.Num()) return;
+	const FString Id = PropId.ToString();
+	const FString Dir = FString::Printf(TEXT("/Game/HimalayanTruckSim/Props/Destruct/%s/"), *Id);
+	if (!IntactMesh) IntactMesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("%s%s_intact.%s_intact"), *Dir, *Id, *Id));
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Data/Destruct/pieces") / (Id + TEXT(".json"))))) return;
+	TSharedPtr<FJsonObject> Root; auto Reader = TJsonReaderFactory<>::Create(Text);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid()) return;
+	const TArray<TSharedPtr<FJsonValue>>* Names = nullptr; const TArray<TSharedPtr<FJsonValue>>* Offs = nullptr;
+	if (!Root->TryGetArrayField(TEXT("pieces"), Names) || !Root->TryGetArrayField(TEXT("offsets_cm"), Offs) || Names->Num() != Offs->Num()) return;
+	PieceMeshes.Reset(); PieceOffsets.Reset();
+	for (int32 I = 0; I < Names->Num(); ++I)
+	{
+		const FString N = (*Names)[I]->AsString();
+		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("%s%s.%s"), *Dir, *N, *N));
+		const TArray<TSharedPtr<FJsonValue>>& O = (*Offs)[I]->AsArray();
+		if (!M || O.Num() != 3) continue;
+		PieceMeshes.Add(M); PieceOffsets.Add(FVector(O[0]->AsNumber(), O[1]->AsNumber(), O[2]->AsNumber()));
+	}
+}
+
 void AHtsBreakableProp::BeginPlay()
 {
 	Super::BeginPlay();
+	LoadAssetsById();
 	if (IntactMesh) Intact->SetStaticMesh(IntactMesh);
 	const HtsDestruct::PropDef* Def = nullptr;
 	for (const HtsDestruct::PropDef& P : Props()) if (P.Id == TCHAR_TO_UTF8(*PropId.ToString())) { Def = &P; break; }
@@ -62,9 +91,11 @@ void AHtsBreakableProp::BeginPlay()
 	Intact->OnComponentBeginOverlap.AddDynamic(this, &AHtsBreakableProp::OnOverlap);
 }
 
-void AHtsBreakableProp::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent* OtherComp, int32, bool, const FHitResult&)
+void AHtsBreakableProp::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)
 {
-	if (bBroken || !Other || !OtherComp || !OtherComp->IsSimulatingPhysics()) return;
+	// the body of the vehicle is the root of its actor (a welded child shape reports no mass or velocity of its own)
+	UPrimitiveComponent* OtherComp = Other ? Cast<UPrimitiveComponent>(Other->GetRootComponent()) : nullptr;
+	if (bBroken || !OtherComp || !OtherComp->IsSimulatingPhysics()) return;
 	const FVector V = OtherComp->GetPhysicsLinearVelocity() * 0.01;     // m/s
 	const FVector To = GetActorLocation() - OtherComp->GetComponentLocation();
 	const FVector Dir = To.GetSafeNormal();
@@ -134,3 +165,36 @@ void AHtsBreakableProp::Tick(float DeltaSeconds)
 	for (int Gone : GDebris.Expire(GetWorld()->GetTimeSeconds())) Retire(Gone);
 	if (GDebris.Alive() == 0) SetActorTickEnabled(false);
 }
+
+// dev: `hts.Break.Spawn <prop_id> [metres_ahead=20] [metres_right=0]` puts a prop on the ground in front of the player's pawn (for capture runs and drop tests)
+static FAutoConsoleCommandWithWorldAndArgs GBreakSpawn(TEXT("hts.Break.Spawn"), TEXT("hts.Break.Spawn <prop_id> [ahead_m] [right_m]"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || Args.Num() < 1) return;
+	const APlayerController* PC = World->GetFirstPlayerController();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!Pawn) return;
+	const double Ahead = Args.Num() > 1 ? FCString::Atod(*Args[1]) : 20.0, Right = Args.Num() > 2 ? FCString::Atod(*Args[2]) : 0.0;
+	FVector P = Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * Ahead * 100.0 + Pawn->GetActorRightVector() * Right * 100.0;
+	FHitResult H;
+	if (World->LineTraceSingleByChannel(H, P + FVector(0, 0, 3000), P - FVector(0, 0, 6000), ECC_Visibility)) P = H.ImpactPoint;
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AHtsBreakableProp* A = World->SpawnActorDeferred<AHtsBreakableProp>(AHtsBreakableProp::StaticClass(), FTransform(FRotator(0, Pawn->GetActorRotation().Yaw, 0), P));
+	if (!A) return;
+	A->PropId = FName(*Args[0]);
+	A->FinishSpawning(FTransform(FRotator(0, Pawn->GetActorRotation().Yaw, 0), P));
+	UE_LOG(LogHtsBreak, Log, TEXT("hts.Break.Spawn %s at %s"), *Args[0], *P.ToString());
+}));
+
+// dev: `hts.Break.Hit <speed_ms> [mass_kg=9500]` hits every unbroken prop in the world as a vehicle of that mass would, coming from the player's side (controlled picture / drop tests)
+static FAutoConsoleCommandWithWorldAndArgs GBreakHit(TEXT("hts.Break.Hit"), TEXT("hts.Break.Hit <speed_ms> [mass_kg]"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || Args.Num() < 1) return;
+	const double Speed = FCString::Atod(*Args[0]), Mass = Args.Num() > 1 ? FCString::Atod(*Args[1]) : 9500.0;
+	const APlayerController* PC = World->GetFirstPlayerController();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	for (TActorIterator<AHtsBreakableProp> It(World); It; ++It)
+	{
+		const FVector Dir = Pawn ? (It->GetActorLocation() - Pawn->GetActorLocation()).GetSafeNormal2D() : FVector::ForwardVector;
+		It->ApplyHit(Mass, Speed, Dir, nullptr);
+	}
+}));
