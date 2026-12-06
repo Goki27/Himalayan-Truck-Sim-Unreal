@@ -113,3 +113,29 @@ HTS_TEST(CorridorJobs_AFileThatReachesOutOfItsLevelIsRefused)
 	HTS_CHECK(!D.AddFullScale(File("x_yard", "almora_depot"), E));          // a road to a place of the old map
 	HTS_CHECK_EQ(D.Places().size(), N);
 }
+
+HTS_TEST(CorridorJobs_PumpOnlyPlacesAreNeverAJobEndpoint)
+{
+	const JobData D = CorridorGameData();
+	int Pumps = 0;
+	for (const Place& P : D.Places())
+	{
+		if (!P.bFullScale || !P.bFuel || !P.Produces.empty() || !P.Wants.empty()) continue;
+		++Pumps;
+		HTS_CHECK_MSG(D.FindYard(P.Id) != nullptr, P.Id + " has no yard");
+	}
+	HTS_CHECK_MSG(Pumps >= 3, "the corridor's roadside pumps are missing");
+	for (const Place& From : D.Places())
+		for (int Day = 1; Day <= 8; ++Day)
+		{
+			JobRequest R;
+			R.Origin = From.Id; R.Day = Day; R.Seed = 11; R.Count = 12; R.PresetId = "normal"; R.TruckIds = { "heavy_yak" };
+			for (const Job& J : GenerateJobs(D, R))
+			{
+				const Place* To = D.FindPlace(J.To);
+				HTS_REQUIRE(To != nullptr);
+				HTS_CHECK_MSG(To->bFuel == false || !To->Produces.empty() || !To->Wants.empty(), "a job ends at the pump " + J.To);
+				HTS_CHECK_MSG(From.Produces.size() + From.Wants.size() > 0 || J.Id.empty(), "a job starts at the pump " + From.Id);
+			}
+		}
+}

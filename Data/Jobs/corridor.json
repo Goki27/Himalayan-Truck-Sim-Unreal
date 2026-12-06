@@ -7,12 +7,18 @@
     {"id": "kosi_bazaar_yard", "name": {"en": "Kosi Bazaar Yard", "hi": "कोसी बाज़ार यार्ड"}, "lat": 29.6341, "lon": 79.6268, "size": 2,
       "produces": {"sand": 3, "gravel": 3}, "wants": {"potatoes": 2, "water": 2, "packaged_food": 1}},
     {"id": "ranikhet_nh_stores", "fuel": true, "name": {"en": "Ranikhet Cantonment Stores", "hi": "रानीखेत छावनी भंडार"}, "lat": 29.6496, "lon": 79.4200, "size": 2,
-      "produces": {"water": 2, "packaged_food": 2, "cement_bags": 1}, "wants": {"apples": 2, "potatoes": 2, "sand": 1}}
+      "produces": {"water": 2, "packaged_food": 2, "cement_bags": 1}, "wants": {"apples": 2, "potatoes": 2, "sand": 1}},
+    {"id": "ranikhet_pump_a", "fuel": true, "name": {"en": "Ranikhet Indian Oil Pump", "hi": "रानीखेत इंडियन ऑयल पंप"}, "lat": 29.6441245, "lon": 79.4283161, "size": 1},
+    {"id": "ranikhet_pump_b", "fuel": true, "name": {"en": "Ranikhet Hindustan Petroleum Pump", "hi": "रानीखेत हिंदुस्तान पेट्रोलियम पंप"}, "lat": 29.6439561, "lon": 79.4296351, "size": 1},
+    {"id": "matela_pump", "fuel": true, "name": {"en": "Roadside Hindustan Petroleum Pump", "hi": "सड़क किनारे हिंदुस्तान पेट्रोलियम पंप"}, "lat": 29.6797975, "lon": 79.5118904, "size": 1}
   ],
   "yards": [
     {"id": "almora_nh_depot", "x": 10724.25, "y": 4601.34, "z": 1596.32, "alt_m": 1596, "road_dist_m": 0},
     {"id": "kosi_bazaar_yard", "x": 7632.32, "y": 636.58, "z": 1158.15, "alt_m": 1158, "road_dist_m": 0},
-    {"id": "ranikhet_nh_stores", "x": -12393.89, "y": -1075.58, "z": 1811.44, "alt_m": 1811, "road_dist_m": 0}
+    {"id": "ranikhet_nh_stores", "x": -12393.89, "y": -1075.58, "z": 1811.44, "alt_m": 1811, "road_dist_m": 0},
+    {"id": "ranikhet_pump_a", "x": -11581.57, "y": -481.32, "z": 1791.15, "alt_m": 1791, "road_dist_m": 0},
+    {"id": "ranikhet_pump_b", "x": -11458.96, "y": -455.62, "z": 1786.70, "alt_m": 1787, "road_dist_m": 0},
+    {"id": "matela_pump", "x": -3489.55, "y": -4422.36, "z": 1773.80, "alt_m": 1774, "road_dist_m": 0}
   ],
   "routes": [
     {"a": "almora_nh_depot", "b": "kosi_bazaar_yard", "km": 11.33, "climb_up_m": 108, "climb_down_m": 546, "max_grade_pct": 13.7},
