@@ -43,7 +43,7 @@ namespace HtsStory
 				if (!S.bParkBrake && bWasPark) Add("veh.parkbrake.off");
 				if (S.bParkBrake && !bWasPark) Add("veh.parkbrake.on");
 			}
-			if (S.Gear == 1 && !bGearSaid) { bGearSaid = true; Add("veh.gear.first"); }
+			if (S.Gear == 1 && S.bEngineOn && !bGearSaid) { bGearSaid = true; Add("veh.gear.first"); }
 			const bool bSane = std::isfinite(S.SpeedKmh) && S.SpeedKmh >= 0.0 && S.SpeedKmh < 500.0;
 			if (bSane)
 			{

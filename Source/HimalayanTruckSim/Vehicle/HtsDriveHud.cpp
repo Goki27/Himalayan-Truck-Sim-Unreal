@@ -34,6 +34,7 @@
 #include "Vehicle/HtsTruckPawn.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "World/HtsWorldStateSubsystem.h"
+#include "World/HtsStorySubsystem.h"
 
 namespace
 {
@@ -858,6 +859,21 @@ void AHtsDriveHUD::DrawHUD()
 				}
 				P.Put(MeetText, P.Tint(HtsUiStyle::Marigold()), MeetX, PromptY, MeetPx);
 				PromptY += static_cast<float>(MeetSz.Y) + 18.f * S;
+			}
+		}
+		// the story's line: the speaker and the subtitle at the foot of the picture while a voice line plays (UHtsStorySubsystem, off unless hts.Story / hts.Story.Start)
+		if (const UHtsStorySubsystem* Story = UHtsStorySubsystem::Get(this))
+		{
+			FString SubWho, SubEn, SubHi;
+			if (Story->GetSubtitle(SubWho, SubEn, SubHi))
+			{
+				const bool bHi = Ui && Ui->IsReady() && Ui->GetLanguage() == HtsUi::Lang::Hi && !SubHi.IsEmpty();
+				const FHudText SubText{ bHi ? SubHi : SubEn, bHi };
+				const float SubPx = 34.f * S;
+				const FVector2D SubSz = P.Measure(SubText, SubPx);
+				const float SubX = (Canvas->SizeX - static_cast<float>(SubSz.X)) * 0.5f, SubY = Canvas->SizeY * 0.84f;
+				P.Box(SubX - 28.f * S, SubY - 6.f * S, static_cast<float>(SubSz.X) + 56.f * S, static_cast<float>(SubSz.Y) + 12.f * S, P.PanelColour(0.78f));
+				P.Put(SubText, P.Tint(FLinearColor(0.96f, 0.93f, 0.85f)), SubX, SubY, SubPx);
 			}
 		}
 		// the clutch and the gearbox: GRIND message (a shift without the clutch on the manual gearbox, 2 s) and the gearbox toast after T (which gearbox, which key is the clutch, 2.5 s)

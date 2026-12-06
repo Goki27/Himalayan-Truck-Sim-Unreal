@@ -32,6 +32,13 @@ HTS_TEST(Watcher_TheStarterTheCatchAndTheBrakeAreEdges)
 	S.bEngineOn = false;          HTS_CHECK(Has(W.Update(S), "veh.engine.off"));      // switched off again: said again
 }
 
+HTS_TEST(Watcher_FirstGearIsNotSaidWhileTheEngineIsOffEvenIfAnAutomaticSitsInGear)
+{
+	Watcher W; Sample S = Standing(); S.Gear = 1; // an automatic is in D at the start
+	{ const std::vector<Event> Off = W.Update(S); HTS_CHECK(!Has(Off, "veh.gear.first")); }
+	S.bEngineOn = true; const std::vector<Event> On = W.Update(S); HTS_CHECK(Has(On, "veh.gear.first"));        // it is the engine that starts the lesson
+}
+
 HTS_TEST(Watcher_FirstMovementAndFirstGearComeOncePerJob)
 {
 	Watcher W; Sample S = Standing(); S.bEngineOn = true; W.Update(S);
