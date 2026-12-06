@@ -25,3 +25,17 @@ Goal: 60-90 s trailer made only from real in-game footage plus the generated tit
 
 ## Next steps
 1. Import logo + trailer music; 2. camera spline tool and one test shot (shot 1) with frame next to a real photo; 3. shots 2-8 one by one; 4. edit.
+
+## Capture kit: what works today (6 Dec 2026)
+- Trailer looks: `hts.wx.preset <ClearNoon|GoldenHour|MonsoonDusk|ValleyFogDawn|SnowPass|NightHeadlights|StormInCloud|OvercastWet|StormBelowCloud>` (clock frozen); contact sheet of six in `claude_temp/trailer/contact_sheet.png`.
+- Clean screen: the console command `showhud` hides the whole HUD (proven in a capture, `claude_temp/trailer/clean_try.png`).
+- Unattended run: `Data/Generated/ue_drive_args.json` (x, y, yaw, cargo, keys, shots, wx) with `-game -nosound`; every dev spot of `Data/Dev/dev_spots.json` is a possible shot location (script `claude_temp/trailer/spots.ps1`).
+- Far terrain: real Himalayan ridges and peaks to the horizon (hts.FarTerrain), so wide shots have a skyline.
+- Story voice: `hts.Story.Start` plays Ustad's recorded lines with subtitles (hidden by `showhud` too).
+- Still missing: camera paths (a moving camera per shot), a free camera, depth of field and film look per shot, Movie Render Queue setup for 4K video.
+
+## First look at eight real locations (golden hour, clean HUD; `claude_temp/trailer/spots_sheet.png`)
+Kosi arch, Kosi bazaar, hairpin above Kosi, Kalika, Ghinghari Khal, 5 km before Ranikhet, Ranikhet entry, Kakrighat gantry all render with sun, shadow, wet patches, signs, bikes and cars. Findings for the trailer:
+- The hills beyond the road are smooth pale green or yellow like dunes: no forest, field or rock texture on the mid-distance slopes. This is the biggest gap for a trailer; the land-cover pass for the corridor's hills is the next visual job.
+- The truck shows its rear only because the chase view is used: trailer shots need front, side and low camera paths (not built).
+- Kakrighat gantry (green NH sign with real distances) and the Kosi arch bridge are the strongest hero locations so far.
