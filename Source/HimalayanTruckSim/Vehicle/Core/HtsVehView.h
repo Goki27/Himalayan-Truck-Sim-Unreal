@@ -154,6 +154,25 @@ namespace HtsVeh
 		constexpr double PivotHeightM = 1.3;    // the pivot over the vehicle origin
 		constexpr double PitchDeg = 6.0;       // the arm points this far down
 		constexpr double FovDeg = 72.0;         // horizontal
+		constexpr double PullBackMaxM = 2.0;    // the arm slides back this far at speed (design value, 2026-12-06: judge it in frames next to real photos)
+		constexpr double PullBackFromKmh = 20.0, PullBackToKmh = 70.0;
+		constexpr double PullBackRate = 1.5;    // 1/s of the exponential smoothing: about 2 s to settle
+	}
+
+	/** How far the chase arm slides back at a speed (m/s, either direction): 0 below PullBackFromKmh, PullBackMaxM from PullBackToKmh, linear between; NaN gives 0. */
+	inline double ChaseSpeedPullBackM(double SpeedMs)
+	{
+		if (!(SpeedMs == SpeedMs)) return 0.0;
+		const double Kmh = std::fabs(SpeedMs) * 3.6;
+		const double T = (Kmh - Chase::PullBackFromKmh) / (Chase::PullBackToKmh - Chase::PullBackFromKmh);
+		return Chase::PullBackMaxM * (T < 0.0 ? 0.0 : (T > 1.0 ? 1.0 : T));
+	}
+
+	/** One frame-rate independent step of exponential smoothing from Cur towards Target at Rate per second; a bad Dt, Rate or Target leaves Cur unchanged. */
+	inline double ExpSmooth(double Cur, double Target, double Rate, double Dt)
+	{
+		if (!(Dt >= 0.0) || !(Rate >= 0.0) || !(Target == Target) || !(Cur == Cur)) return Cur;
+		return Cur + (Target - Cur) * (1.0 - std::exp(-Rate * Dt));
 	}
 
 	/** Camera position in vehicle space (X forward, Z up, metres) at the end of the arm: DistM behind the pivot along the arm, which is pitched down by PitchDeg. */

@@ -88,6 +88,10 @@ public:
 	 *  visibility in metres (anything large for none). It drives the headlights (each driver switches at his own level, Hts::HeadlightsByLight)
 	 *  and the brain's own night and fog driving (WorldParams). Default: full day, no fog. */
 	void SetAmbient(float Daylight01, float FogVisibilityM);
+	/** Wet road film 0..1 (the drivers slow down, Hts::DriverEnv::Wetness) and the hour of the day for the rush-hour density curve (Hts::HourDensityFactor; negative = unknown,
+	 *  then only day / night counts). For the weather system to call when they change. */
+	void SetRoadWetness(float Wetness01);
+	void SetHourOfDay(float Hour);
 	float GetDaylight() const { return Daylight; }
 	float GetFogVisibilityM() const { return FogVisibilityM; } // with GetDaylight: the light the player's lamps switch by (Hts::StepPlayerLamps)
 	/** The HUD's hint for the player (PlayerReverse): a meeting that only he can end by moving his truck: where to (TargetS on Road), backing up or
@@ -377,6 +381,7 @@ private:
 	};
 	TMap<int32, FMotionTrack> MotionTracks;
 	float Daylight = 1.0f, FogVisibilityM = 100000.0f;
+	float RoadWetness = 0.0f, HourOfDay = -1.0f;
 	TMap<int32, uint8> LampWas; // per near vehicle, last frame: 1 headlights by the light, 2 brake lamps (their hysteresis)
 	/** The game's Tick runs the world's steps on a worker: launched at the end of the traffic's own frame work, joined at the start of the
 	 *  next (they run while the rest of the game frame does). The world is idle during the traffic's own work; any other caller waits for

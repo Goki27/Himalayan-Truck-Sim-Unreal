@@ -1125,6 +1125,7 @@ namespace Hts
 			Env.bNight = Params.bNight;
 			Env.bFog = Params.bFog;
 			Env.FogVisibilityM = Params.FogVisibilityM;
+			Env.Wetness = Params.Wetness;
 			Env.Shoulder = Params.Shoulder;
 			Env.bHasPlayer = bHasPlayer;
 			Env.Player = Player;

@@ -139,6 +139,7 @@ private:
 	void ResolveAltitudeScale();
 	int32 WeatherLogCount = 0;
 	float SentDaylight = 1.f, SentVisibilityM = 100000.f;
+	float SentWetness = 0.f, SentHour = -100.f;
 	int32 AmbientPushes = 0;
 	double AmbientClock = 1e9;
 	void PushAmbientToTraffic(float DeltaTime);

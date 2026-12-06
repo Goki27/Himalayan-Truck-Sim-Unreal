@@ -34,6 +34,9 @@ namespace Hts
 
 	/** The numbers of section 11 of the plan for a quality level. */
 	HTSTRAFFICCORE_API SpawnProfile ProfileFor(QualityLevel Level);
+	/** Traffic density against the daytime table (VehiclesPerKm) for an hour of the day: morning and evening peaks, a deep night; linear between whole hours, wraps at 24.
+	 *  The shape is a DESIGN VALUE (mean over 07-18 h about 1); replace with Indian hill-road hourly counts when found (IRC / MoRTH surveys). NaN is read as noon. */
+	HTSTRAFFICCORE_API double HourDensityFactor(double Hour);
 
 	struct SpawnObserver
 	{
@@ -71,6 +74,8 @@ namespace Hts
 		double VehiclesPerKm[6] = { 15.0, 9.0, 5.0, 2.5, 1.0, 0.1 };
 		bool bNight = false;
 		double NightFactor = 0.35;
+		/** Hour of the day 0..24 for the rush-hour curve (HourDensityFactor); negative = not given, then bNight / NightFactor rule as before. */
+		double HourOfDay = -1.0;
 		/** Road shorter than this (metres) takes no vehicle; the road is sampled every SampleSpacing metres. */
 		double MinRoadLength = 30.0;
 		double SampleSpacing = 40.0;

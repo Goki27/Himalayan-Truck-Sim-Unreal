@@ -216,3 +216,33 @@ HTS_TEST(Views_Break_Attempt_Nan_And_Huge_Times_Never_Give_A_Bad_Blend_Or_Label)
 	HTS_CHECK(P.Engine.find("press E") == std::string::npos);
 	HTS_CHECK(!P.Brake.empty());
 }
+
+// ETS2-gap study 2026-12-06: the chase camera slides back as the truck speeds up, so the road ahead opens out (a rig at 80 km/h needs more room than at a crawl) and the
+// slide is smoothed frame-rate independently. Numbers are DESIGN VALUES (our 16 m arm: 0 m below 20 km/h, +2 m from 70 km/h); judge them in frames next to real photos.
+HTS_TEST(Views_ChaseSpeedPullBack_RampsWithSpeedAndIgnoresDirectionAndJunk)
+{
+	HTS_CHECK(ChaseSpeedPullBackM(0.0) == 0.0);
+	HTS_CHECK(ChaseSpeedPullBackM(19.0 / 3.6) == 0.0);
+	HTS_CHECK(std::fabs(ChaseSpeedPullBackM(70.0 / 3.6) - Chase::PullBackMaxM) < 1e-9);
+	HTS_CHECK(std::fabs(ChaseSpeedPullBackM(200.0 / 3.6) - Chase::PullBackMaxM) < 1e-9);
+	const double Mid = ChaseSpeedPullBackM(45.0 / 3.6);
+	HTS_CHECK_MSG(Mid > 0.3 * Chase::PullBackMaxM && Mid < 0.7 * Chase::PullBackMaxM, "mid " + HtsTest::Show(Mid));
+	HTS_CHECK(std::fabs(ChaseSpeedPullBackM(-45.0 / 3.6) - Mid) < 1e-12);      // reversing pulls back the same
+	HTS_CHECK(ChaseSpeedPullBackM(std::nan("")) == 0.0);
+	HTS_CHECK(ChaseSpeedPullBackM(1e30) == Chase::PullBackMaxM);
+}
+
+HTS_TEST(Views_ExpSmooth_IsFrameRateIndependentAndNeverOvershoots)
+{
+	// one 1/30 s step must equal two 1/60 s steps; a huge or negative step and NaN stay inside [from, to]
+	const double A = ExpSmooth(0.0, 1.0, 3.0, 1.0 / 30.0);
+	double B = ExpSmooth(0.0, 1.0, 3.0, 1.0 / 60.0);
+	B = ExpSmooth(B, 1.0, 3.0, 1.0 / 60.0);
+	HTS_CHECK_MSG(std::fabs(A - B) < 1e-12, "30 vs 2x60 fps: " + HtsTest::Show(A) + " / " + HtsTest::Show(B));
+	HTS_CHECK(ExpSmooth(0.0, 1.0, 3.0, 1000.0) <= 1.0 && ExpSmooth(0.0, 1.0, 3.0, 1000.0) > 0.999);
+	HTS_CHECK(ExpSmooth(0.2, 1.0, 3.0, -1.0) == 0.2);
+	HTS_CHECK(ExpSmooth(0.2, 1.0, 3.0, std::nan("")) == 0.2);
+	HTS_CHECK(ExpSmooth(0.2, std::nan(""), 3.0, 0.1) == 0.2);
+	// a rate of 3 closes about 95 % of the gap in one second
+	HTS_CHECK_MSG(std::fabs(ExpSmooth(0.0, 1.0, 3.0, 1.0) - 0.95) < 0.01, "1 s: " + HtsTest::Show(ExpSmooth(0.0, 1.0, 3.0, 1.0)));
+}

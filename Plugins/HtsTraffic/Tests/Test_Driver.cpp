@@ -988,3 +988,27 @@ HTS_TEST(Driver_ATruckRejoiningFromAPassingPlaceGivesWayToTheBikeOnTheRoad)
 		HTS_CHECK_MSG(TruckBackOnLaneAt > 0.0, "gap " + Show(Gap) + ": and the truck got back onto the lane after it");
 	}
 }
+
+HTS_TEST(Driver_WetRoadSlowsThingsAndDryIsUnchanged)
+{
+	// ETS2-gap study 2026-12-06: AI drives slower on a wet road. Design value 12 % at a soaked film (FHWA rain studies publish 2-14 %: verify before release).
+	DriveSim Dry(MakeRoad(5000.0, 3.5));
+	Driver& A = Dry.Add("Sedan", "Normal", 100.0, +1, 0.0, NoValue, 0, 77);
+	const double VDry = Trace(Dry, A, 120.0, 90.0).Last;
+	DriveSim Wet(MakeRoad(5000.0, 3.5));
+	Wet.Wetness = 1.0;
+	Driver& B = Wet.Add("Sedan", "Normal", 100.0, +1, 0.0, NoValue, 0, 77);
+	const double VWet = Trace(Wet, B, 120.0, 90.0).Last;
+	HTS_CHECK_MSG(VWet < VDry * 0.93 && VWet > VDry * 0.8, "dry " + Show(VDry) + " wet " + Show(VWet));
+	DriveSim Half(MakeRoad(5000.0, 3.5));
+	Half.Wetness = 0.5;
+	Driver& C = Half.Add("Sedan", "Normal", 100.0, +1, 0.0, NoValue, 0, 77);
+	const double VHalf = Trace(Half, C, 120.0, 90.0).Last;
+	HTS_CHECK_MSG(VHalf < VDry && VHalf > VWet, "half " + Show(VHalf));
+	// hostile values: NaN / out of range wetness must act like dry / soaked, never poison the speed
+	DriveSim Bad(MakeRoad(5000.0, 3.5));
+	Bad.Wetness = std::nan("");
+	Driver& E = Bad.Add("Sedan", "Normal", 100.0, +1, 0.0, NoValue, 0, 77);
+	const double VBad = Trace(Bad, E, 120.0, 90.0).Last;
+	HTS_CHECK_MSG(std::isfinite(VBad) && std::fabs(VBad - VDry) < 0.01, "nan wetness " + Show(VBad));
+}

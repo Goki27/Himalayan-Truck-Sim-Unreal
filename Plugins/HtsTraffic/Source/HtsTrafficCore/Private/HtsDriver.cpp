@@ -295,6 +295,8 @@ namespace Hts
 		if ((Flags & RoadFlag::Mud) != 0) V0 = Min(V0, Type->bTwoWheeler ? 2.5 : 3.5);
 		if (bSingle) V0 = Min(V0, (Type->bTwoWheeler ? 38.0 : 30.0) / 3.6 * SpeedFactor);
 		if (Env.bNight) V0 *= 0.85;
+		// wet road: design value 12 % at a soaked film (rain studies publish about 2-14 %; verify before release). The sight cap and the braking already see the wet through the vehicle's own comfort brake.
+		if (Env.Wetness > 0.0) V0 *= 1.0 - 0.12 * Clamp(Env.Wetness, 0.0, 1.0);
 		if (Env.bFog) V0 *= 0.8; // on top of the sight-distance cap below: a driver slows for fog even where the road itself has plenty of sight
 		if (CourtesyTimer > 0.0) V0 *= 0.7;
 		if (CautionTimer > 0.0) V0 *= 0.6; // a horn from behind the bend ahead: somebody is coming

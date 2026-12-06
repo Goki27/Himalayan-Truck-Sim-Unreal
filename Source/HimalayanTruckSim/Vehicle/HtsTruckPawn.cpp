@@ -1410,6 +1410,10 @@ void AHtsTruckPawn::UpdateLook(APlayerController* PC, float Dt)
 	const HtsVeh::LookOffset Ahead = LookAheadState.Update(RoadWheelDeg, static_cast<double>(LastOutput.GradePct), Dt, bLookIntoTurns && ViewIndex == 1 && LastOutput.SpeedMs > -0.3f, LookWheelbaseM);       // D-COCK1: the head yaws toward the bend's tangent point (not when reversing), a little down on a descent
 	if (ViewIndex == 1) CockpitCam->SetRelativeRotation(FRotator(ShownPitch + static_cast<float>(HtsVeh::Cockpit::DefaultPitchDeg + Ahead.PitchDeg) + SwayPitch, Yaw + static_cast<float>(Ahead.YawDeg), SwayRoll + static_cast<float>(HeadBobState.LeanDeg())));          // the head rides with the cab and tilts into the bend
 	else if (bOnArm) Arm->SetRelativeRotation(FRotator(-ChasePitchDeg + ShownPitch, Yaw + ChaseYawOffsetDeg, 0.f));      // 31 Oct: + the tour shot's yaw offset (0 in play)
+	// the near and far chase views slide back with speed (ETS2-gap study 2026-12-06; the other views stay put); the socket offset is along the arm, so the wall guard and the arm length are untouched
+	const bool bChase = ViewIndex == 2 || ViewIndex == 3;
+	ChasePullBackShownM = static_cast<float>(HtsVeh::ExpSmooth(ChasePullBackShownM, bChase ? HtsVeh::ChaseSpeedPullBackM(LastOutput.SpeedMs) : 0.0, HtsVeh::Chase::PullBackRate, Dt));
+	Arm->SocketOffset = FVector(-ChasePullBackShownM * 100.f, 0.f, 0.f);
 }
 
 void AHtsTruckPawn::ReadDriverInput(float Dt)

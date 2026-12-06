@@ -375,6 +375,7 @@ private:
 	TArray<FKey> ActionKeys[NumActions];
 	FKey ActionPad[NumActions];
 	const char* ActionPadCtx[NumActions] = {};                  // the gearbox context of a pad key ("auto" / "manual" / nullptr), from the control table
+	float ChasePullBackShownM = 0.f;                                          // the chase arm slides back with speed (HtsVeh::ChaseSpeedPullBackM), smoothed; applied as the arm's socket offset
 	float ChasePitchDeg = static_cast<float>(HtsVeh::Chase::PitchDeg);      // the chase arm points this far down
 	float ChaseYawOffsetDeg = 0.f;                                          // 31 Oct: a cam_shots row's yaw offset (the arm turned about the truck); 0 in play
 	float LookYaw = 0.f, LookPitch = 0.f, LookIdle = 99.f, LookBackBlend = 0.f;   // free look: degrees, seconds since the last look input, 0..1 while the look-back key is held

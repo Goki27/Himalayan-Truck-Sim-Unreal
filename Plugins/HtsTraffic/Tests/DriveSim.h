@@ -30,6 +30,7 @@ namespace HtsTestUtil
 		bool bNight = false;
 		bool bFog = false;
 		double FogVisibilityM = 60.0;
+		double Wetness = 0.0;
 		double Time = 0.0;
 		int Collisions = 0;
 		int Removed = 0; // vehicles the director asked to remove
@@ -136,6 +137,7 @@ namespace HtsTestUtil
 				Env.bNight = bNight;
 				Env.bFog = bFog;
 				Env.FogVisibilityM = FogVisibilityM;
+				Env.Wetness = Wetness;
 				Env.bHasPlayer = bHasPlayer;
 				Env.Player = Player;
 				Env.bPlayerHonking = bPlayerHonking;

@@ -83,6 +83,8 @@ namespace Hts
 		 *  rest. Producer, 2026-10-24: "fog slows". */
 		bool bFog = false;
 		double FogVisibilityM = 60.0;
+		/** Wet road film 0..1 (HtsEnv Wetness): the wanted speed falls by WetSpeedLoss at 1. NaN counts as dry. */
+		double Wetness = 0.0;
 		double Shoulder = 0.8;
 		bool bHasPlayer = false;
 		Body Player;

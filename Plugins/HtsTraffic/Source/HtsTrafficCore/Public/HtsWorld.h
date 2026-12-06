@@ -49,6 +49,8 @@ namespace Hts
 		/** Fog (or similar: heavy rain, dust) -- see DriverEnv::bFog for what it does. */
 		bool bFog = false;
 		double FogVisibilityM = 60.0;
+		/** Wet road film 0..1 for every driver (DriverEnv::Wetness). */
+		double Wetness = 0.0;
 		double Shoulder = 0.8;
 		/** A vehicle never drives a loop road round a second time: a connector that takes it from the end of a loop road onto the start of the same road is not on its list. */
 		bool bAvoidRings = true;

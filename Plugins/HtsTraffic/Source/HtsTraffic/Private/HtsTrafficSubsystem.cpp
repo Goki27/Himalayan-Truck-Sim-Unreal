@@ -135,6 +135,7 @@ bool UHtsTrafficSubsystem::LoadGraph(const FString& Path, FString& OutError)
 			UE_LOG(LogTemp, Display, TEXT("Hts.Traffic: %d town hotspot(s) from %s"), Towns, *PlacesPath);
 		}
 	}
+	SParams.HourOfDay = HourOfDay;
 	NewPlanner->Init(*NewNet, SParams);
 
 	TUniquePtr<RoadLocator> NewLocator = MakeUnique<RoadLocator>();
@@ -856,6 +857,7 @@ void UHtsTrafficSubsystem::ClearVehicles()
 	ApplyModelAvailability(*World);
 	LampWas.Empty();
 	SetAmbient(Daylight, FogVisibilityM);
+	World->Params.Wetness = RoadWetness;
 }
 
 void UHtsTrafficSubsystem::SyncTierAActors(float Dt)
@@ -1670,6 +1672,20 @@ void UHtsTrafficSubsystem::UpdateSignals(float Dt)
 			L->SetBeam(I < Hts::MaxTrafficBeamVehicles, FlashUntil.FindRef(LitNear[I].Value) > SignalClock, TrafficCutoff);
 	for (const TPair<int32, TWeakObjectPtr<UHtsTrafficLampsComponent>>& Pair : Lamps)
 		if (UHtsTrafficLampsComponent* L = Pair.Value.Get()) if (!L->HeadlightsOn() && L->BeamOn()) L->SetBeam(false, false, TrafficCutoff);
+}
+
+void UHtsTrafficSubsystem::SetRoadWetness(float Wetness01)
+{
+	JoinStep();
+	RoadWetness = FMath::IsFinite(Wetness01) ? FMath::Clamp(Wetness01, 0.0f, 1.0f) : 0.0f;
+	if (World.IsValid()) World->Params.Wetness = RoadWetness;
+}
+
+void UHtsTrafficSubsystem::SetHourOfDay(float Hour)
+{
+	JoinStep();
+	HourOfDay = FMath::IsFinite(Hour) && Hour >= 0.0f ? FMath::Fmod(Hour, 24.0f) : -1.0f;
+	if (Planner.IsValid()) Planner->Params.HourOfDay = HourOfDay;
 }
 
 void UHtsTrafficSubsystem::SetAmbient(float Daylight01, float InFogVisibilityM)

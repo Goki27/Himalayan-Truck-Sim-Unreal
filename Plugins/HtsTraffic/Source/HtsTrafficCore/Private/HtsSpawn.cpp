@@ -1,11 +1,24 @@
 #include "HtsSpawn.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 
 namespace Hts
 {
+	double HourDensityFactor(double Hour)
+	{
+		static const double Table[24] = { 0.30, 0.22, 0.18, 0.16, 0.22, 0.40, 0.75, 0.95, 1.20, 1.20, 1.10, 1.00,
+			0.95, 0.90, 0.90, 1.00, 1.10, 1.20, 1.20, 0.90, 0.65, 0.50, 0.40, 0.34 };
+		if (!(Hour == Hour) || Hour > 1.0e9 || Hour < -1.0e9) Hour = 12.0;
+		double H = std::fmod(Hour, 24.0);
+		if (H < 0.0) H += 24.0;
+		const int I = static_cast<int>(H) % 24;
+		const double T = H - std::floor(H);
+		return Table[I] + (Table[(I + 1) % 24] - Table[I]) * T;
+	}
+
 	SpawnProfile ProfileFor(QualityLevel Level)
 	{
 		SpawnProfile P;
@@ -231,7 +244,8 @@ namespace Hts
 		const double Outer = Pf.Radius[2];
 		const double Despawn = Outer + Params.DespawnMargin;
 		const double Inner = bPrefill ? Params.PrefillInner : Params.RingInner;
-		const double Factor = Pf.DensityScale * (Params.bNight ? Params.NightFactor : 1.0);
+		const double TimeFactor = Params.HourOfDay >= 0.0 ? HourDensityFactor(Params.HourOfDay) : (Params.bNight ? Params.NightFactor : 1.0);
+		const double Factor = Pf.DensityScale * TimeFactor;
 		const double CreditCap = Max(2.0, Pf.SpawnsPerSecond); // a second of credit at most: nothing pops in a crowd after a quiet spell
 		const auto Seen = [&](const Vec2& P) { return IsVisible != nullptr && NearestObserver(P, Obs) < Params.VisibleSpawnLimit && IsVisible(P); };
 

@@ -520,6 +520,10 @@ void UHtsWorldStateSubsystem::PushAmbientToTraffic(float DeltaTime)
 	if (!Traffic) return;
 	AmbientClock = 0.0;
 	const HtsEnv::Look L = LookAt(PlayerLocation());
+	// the wet road slows the drivers and the clock shapes the rush hours; each setter waits for the traffic step, so only a real change is pushed
+	const float Wet = FMath::Clamp(static_cast<float>(L.Wetness), 0.f, 1.f), Hour = GetTimeOfDayHours();
+	if (FMath::Abs(Wet - SentWetness) >= 0.05f) { Traffic->SetRoadWetness(Wet); SentWetness = Wet; }
+	if (FMath::Abs(Hour - SentHour) >= 0.1f) { Traffic->SetHourOfDay(Hour); SentHour = Hour; }
 	const float Daylight = static_cast<float>(HtsEnv::DaylightFromSceneLux(L.SceneLux));
 	const float Visibility = FMath::IsFinite(L.VisibilityM) ? static_cast<float>(FMath::Clamp(L.VisibilityM, 1.0, 100000.0)) : 100000.f;
 	// the traffic only tells fog from no fog below 300 m (headlights, slower driving): a change above that is not a change

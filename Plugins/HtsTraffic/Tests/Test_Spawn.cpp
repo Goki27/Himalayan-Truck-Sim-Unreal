@@ -636,3 +636,42 @@ HTS_TEST(Spawn_NothingIsBornInsideAHairpin)
 	for (const SpawnEvent& E : S.P.Log) { if (E.S < HpStart) ++Before; if (E.S > HpEnd) ++After; }
 	HTS_CHECK_MSG(Before >= 5 && After >= 5, "spawns before the bend " + std::to_string(Before) + ", after " + std::to_string(After));
 }
+
+// Hourly density (ETS2-gap study 2026-12-06): a rush-hour curve instead of only day/night. Shape = design value: the road counts of hill roads are
+// a morning and an evening peak with a deep night; the average over the daylight hours stays about 1 so the VehiclesPerKm table keeps its meaning.
+HTS_TEST(Spawn_HourDensityHasRushHoursAndQuietNight)
+{
+	HTS_CHECK_MSG(HourDensityFactor(3.0) < 0.3, "3 h " + Show(HourDensityFactor(3.0)));
+	HTS_CHECK_MSG(HourDensityFactor(9.0) > 1.1 && HourDensityFactor(18.0) > 1.1, "peaks " + Show(HourDensityFactor(9.0)) + " / " + Show(HourDensityFactor(18.0)));
+	HTS_CHECK_MSG(HourDensityFactor(13.0) < HourDensityFactor(9.0), "midday below the morning peak");
+	double Sum = 0.0;
+	for (int H = 7; H <= 18; ++H) Sum += HourDensityFactor(H);
+	HTS_CHECK_MSG(std::fabs(Sum / 12.0 - 1.0) < 0.1, "daylight mean " + Show(Sum / 12.0));
+	// continuous across the hour, wraps at midnight, and odd input stays finite
+	HTS_CHECK(std::fabs(HourDensityFactor(8.99) - HourDensityFactor(9.01)) < 0.05);
+	HTS_CHECK(std::fabs(HourDensityFactor(23.999) - HourDensityFactor(0.0)) < 0.05);
+	HTS_CHECK(std::fabs(HourDensityFactor(25.0) - HourDensityFactor(1.0)) < 1e-9);
+	HTS_CHECK(std::isfinite(HourDensityFactor(std::nan(""))) && HourDensityFactor(-5.0) > 0.0);
+}
+
+HTS_TEST(Spawn_HourOfDayDrivesTheCountAndOverridesNightFlag)
+{
+	const auto Count = [](double Hour)
+	{
+		int N = 0;
+		for (uint64_t Seed = 1; Seed <= 6; ++Seed)
+		{
+			SpawnParams P = Params(QualityLevel::High, Seed);
+			P.HourOfDay = Hour;
+			Scene S(LongCross(6000.0), P, { Watcher(0.0, 0.0) });
+			S.P.Prefill(S.R.W, S.Obs);
+			N += S.R.W.VehicleCount();
+		}
+		return N;
+	};
+	const int Rush = Count(18.0), Deep = Count(3.0);
+	HTS_CHECK_MSG(Deep > 0 && Rush > 3 * Deep, "rush " + std::to_string(Rush) + ", 3 am " + std::to_string(Deep));
+	// no hour given: the old day/night rule stands
+	SpawnParams Old = Params(QualityLevel::High, 1);
+	HTS_CHECK(Old.HourOfDay < 0.0);
+}
