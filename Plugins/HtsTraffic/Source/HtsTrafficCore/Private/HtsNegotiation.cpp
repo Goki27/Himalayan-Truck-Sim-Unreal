@@ -716,7 +716,11 @@ namespace Hts
 			{
 				const NegAgent* X = Find(Ia);
 				const NegAgent* Y = Find(Ib);
-				if (X != nullptr && Y != nullptr) Margin = Min(Margin, StretchMargin(C, *X->Env, *Y->Env, S0, S1, false));
+				if (X == nullptr || Y == nullptr) continue;
+				// a pair with the player standing (pulled aside; not on a structure, where nobody meets): the room past its real outline, not its whole width on the carriageway (6 Dec playtest: a truck fully off the road still blocked the queue)
+				if (X->bPlayer && std::fabs(X->V) < 0.3 && !C.IsStructure(X->S)) Margin = Min(Margin, RoomLeft(C, *X, *Y->Env));
+				else if (Y->bPlayer && std::fabs(Y->V) < 0.3 && !C.IsStructure(Y->S)) Margin = Min(Margin, RoomLeft(C, *Y, *X->Env));
+				else Margin = Min(Margin, StretchMargin(C, *X->Env, *Y->Env, S0, S1, false));
 			}
 		R.FitMargin = Margin;
 		M.Yielders.clear();
