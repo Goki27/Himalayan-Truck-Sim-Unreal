@@ -326,6 +326,7 @@ HTS_TEST(DevSpots_ProjectFile_CorridorStartOnTopAndEverySpotOnItsLane)
 	for (const DevSpot& S : F.Spots)
 	{
 		if (S.Map != "AlmoraRanikhet") continue;
+		if (S.Id.rfind("traffic_case", 0) == 0) continue;               // on purpose off the lane (parked truck, 6 m off the road): the traffic P0 repro spots of the producer
 		++Checked;
 		const DevRoadHit H = DevNearestRoad(*Roads, S.X, S.Y);
 		const double Pi = 3.14159265358979323846;
