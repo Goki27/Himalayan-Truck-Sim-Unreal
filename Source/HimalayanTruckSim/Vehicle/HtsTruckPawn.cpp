@@ -996,13 +996,22 @@ void AHtsTruckPawn::GuardCamera(FVector& Loc, float Dt, bool bNewFrame)
 				const FVector HDir = HLen > 1.0 ? FVector(Dir.X / HLen, Dir.Y / HLen, 0.0) : GetActorForwardVector().GetSafeNormal2D() * -1.0;
 				const double BaseElev = FMath::RadiansToDegrees(FMath::Atan2(Dir.Z, FMath::Max(HLen, 1.0)));
 				const FCollisionShape Ball = FCollisionShape::MakeSphere(static_cast<float>(CG::SweepRadiusM * 100.0));
+				// the world (visibility) and the traffic (its shells block the vehicle channel, not visibility: a camera swung into a car or a bus sat inside it): the nearer hit counts
+				auto SweepBoth = [&](FHitResult& Out, const FVector& From, const FVector& To) -> bool
+				{
+					FHitResult HV;
+					const bool bA = World->SweepSingleByChannel(Out, From, To, FQuat::Identity, ECC_Visibility, Ball, CamTraceParams);
+					const bool bB = World->SweepSingleByChannel(HV, From, To, FQuat::Identity, ECC_Vehicle, Ball, CamTraceParams);
+					if (bB && (!bA || HV.Distance < Out.Distance)) { Out = HV; return true; }
+					return bA;
+				};
 				// the distance of a wall on the line from the pivot at this pitch and length (m), -1 when there is none or the thing is no wall
 				auto SweepWall = [&](double ElevDeg, double LenM) -> double
 				{
 					const double E = FMath::DegreesToRadians(ElevDeg);
 					const FVector D = HDir * FMath::Cos(E) + FVector(0.0, 0.0, FMath::Sin(E));
 					FHitResult Hit;
-					if (!World->SweepSingleByChannel(Hit, Pivot, Pivot + D * (LenM * 100.0), FQuat::Identity, ECC_Visibility, Ball, CamTraceParams) || Hit.bStartPenetrating || !HtsVeh::IsWallNormal(Hit.ImpactNormal.Z)) return -1.0;
+					if (!SweepBoth(Hit, Pivot, Pivot + D * (LenM * 100.0)) || Hit.bStartPenetrating || !HtsVeh::IsWallNormal(Hit.ImpactNormal.Z)) return -1.0;
 					const double HitM = Hit.Distance * 0.01;
 					const double LineZ = Pivot.Z + D.Z * Hit.Distance;
 					if (HtsVeh::IsOverheadSkim(Hit.ImpactPoint.Z, LineZ, Hit.ImpactNormal.Z)) return -1.0;
@@ -1015,7 +1024,7 @@ void AHtsTruckPawn::GuardCamera(FVector& Loc, float Dt, bool bNewFrame)
 						{
 							FHitResult H2;
 							const FVector Off = S == 0 ? Side : -Side;
-							if (World->SweepSingleByChannel(H2, Pivot + Off, Pivot + Off + D * (LenM * 100.0), FQuat::Identity, ECC_Visibility, Ball, CamTraceParams) && !H2.bStartPenetrating && HtsVeh::IsWallNormal(H2.ImpactNormal.Z)) Probe[S] = H2.Distance * 0.01;
+							if (SweepBoth(H2, Pivot + Off, Pivot + Off + D * (LenM * 100.0)) && !H2.bStartPenetrating && HtsVeh::IsWallNormal(H2.ImpactNormal.Z)) Probe[S] = H2.Distance * 0.01;
 						}
 						if (HtsVeh::IsThinHit(HitM, Probe[0], Probe[1])) return -1.0;
 					}
