@@ -316,3 +316,27 @@ HTS_TEST(Strings_TheKindsOfDeviceHaveTranslatedNames)
 	}
 	HTS_CHECK_EQ(T.Get("input.kind.wheel", Lang::En), std::string("Steering wheel (USB)"));
 }
+
+#include "Vehicle/Core/HtsVehMeetingPrompt.h"
+
+HTS_TEST(Strings_EveryMeetingPromptHasItsKeyInBothLanguagesWithTheSameEnglish)
+{
+	// the narrow-road prompt (Vehicle/Core/HtsVehMeetingPrompt.h) asks for its keys; without them the Hindi player read English
+	StringTable T;
+	std::string Err;
+	HTS_REQUIRE(T.Load(HtsUiTest::MustReadProjectFile("Data/Ui/strings.json"), Err));
+	using namespace HtsVeh::MeetingPrompt;
+	std::vector<In> Cases;
+	for (Kind K : { Kind::Reverse, Kind::PullAhead, Kind::Blocked, Kind::Wait })
+		for (Other O : { Other::Vehicle, Other::Car, Other::Truck, Other::Bus, Other::Bike }) { In I; I.K = K; I.O = O; I.Metres = 60.0; Cases.push_back(I); }
+	for (const In& I : Cases)
+	{
+		const Out O = Make(I);
+		HTS_REQUIRE(O.bShow);
+		HTS_CHECK_MSG(T.Has(O.Key), "missing: " + O.Key);
+		if (!T.Has(O.Key)) continue;
+		HTS_CHECK_EQ(T.Format(O.Key, Lang::En, { O.Arg }), O.English);                  // the table's English is the fallback text
+		const std::string Hi = T.Format(O.Key, Lang::Hi, { O.Arg });
+		HTS_CHECK_MSG(!Hi.empty() && Hi != O.English, "no Hindi for " + O.Key);
+	}
+}

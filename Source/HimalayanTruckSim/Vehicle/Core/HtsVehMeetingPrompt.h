@@ -1,8 +1,7 @@
 // The HUD's prompt for a narrow-road meeting only the player can end, decided in plain C++ (Tests/VehicleCore, Test_MeetingPrompt.cpp; traffic Phase 3,
 // head order 31 Oct 2026). The traffic's hint (UHtsTrafficSubsystem::GetMeetingHint: back up or pull ahead to a passing place, or wait while the other side
 // makes room) becomes "REVERSE 60 m TO THE PASSING PLACE" with an arrow, or "WAIT: ONCOMING TRUCK". The distance is rounded to 5 m (a driver judges
-// that, not the metre). Texts are keys of the UI string table with the English text as the fallback (the keys are not in Data/Ui/strings.json yet:
-// English shows until the Hindi lines are written).
+// that, not the metre). Texts are keys of the UI string table with the English text as the fallback (Data/Ui/strings.json hud.meeting.*; Test_Strings checks every one).
 #pragma once
 
 #include <cmath>
@@ -17,7 +16,6 @@ namespace HtsVeh
 
 		constexpr const char* ReverseKey = "hud.meeting.reverse";      // "REVERSE {0} m TO THE PASSING PLACE"
 		constexpr const char* PullAheadKey = "hud.meeting.pull_ahead"; // "PULL AHEAD {0} m TO THE PASSING PLACE"
-		constexpr const char* WaitKey = "hud.meeting.wait";            // "WAIT: ONCOMING {0}"
 		constexpr const char* BlockedKey = "hud.meeting.blocked";      // nobody can pass and no passing place is in reach: the player is told so, never left waiting in silence
 
 		struct In
@@ -62,6 +60,19 @@ namespace HtsVeh
 			}
 		}
 
+		/** One key per kind of vehicle: the Hindi names the other in its own word order, not as an argument. */
+		inline const char* WaitKeyOf(Other O)
+		{
+			switch (O)
+			{
+			case Other::Car: return "hud.meeting.wait_car";
+			case Other::Truck: return "hud.meeting.wait_truck";
+			case Other::Bus: return "hud.meeting.wait_bus";
+			case Other::Bike: return "hud.meeting.wait_bike";
+			default: return "hud.meeting.wait_vehicle";
+			}
+		}
+
 		inline Out Make(const In& I)
 		{
 			Out O;
@@ -86,7 +97,7 @@ namespace HtsVeh
 				break;
 			case Kind::Wait:
 				O.bShow = true;
-				O.Key = WaitKey;
+				O.Key = WaitKeyOf(I.O);
 				O.English = std::string("WAIT: ONCOMING ") + OtherWord(I.O);
 				break;
 			default:
