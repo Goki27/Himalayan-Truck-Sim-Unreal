@@ -355,7 +355,7 @@ namespace HtsVeh
 
 	/** Does the free look swing back to straight ahead by itself in this view? Not in the cab (1): the head stays where the player put it, looking down at the wheel or out of the side window, until the player
 	 *  looks elsewhere or presses the cab view key again (ETS2; producer 1 Nov 18:0x, was: back after 1.5 s). The views outside (and a bad index) swing back after ChaseLookReturnDelayS. */
-	inline bool LookSwingsBack(int View) { return View != 1; }
+	inline bool LookSwingsBack(int View) { return !(View >= 1 && View <= 7); }   // producer 6 Dec: every real view keeps the look; only a bad index swings back
 
 	/** The developer truck switch (F9, not in Shipping): the id after Current in the list of drivable trucks, round again after the last; the first when Current is not in it; empty for an empty list. */
 	inline std::string NextTruckId(const std::vector<std::string>& Ids, const std::string& Current)

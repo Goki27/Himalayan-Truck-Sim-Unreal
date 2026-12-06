@@ -60,9 +60,8 @@ namespace HtsVeh
 	inline HudShape HudShapeFor(int View, bool bMinimalSetting)
 	{
 		HudShape S;
-		const bool bCab = View == 1 && !bMinimalSetting;
-		S.bDials = !bMinimalSetting && View != 1;
-		S.bCabChip = bCab;
+		S.bDials = !bMinimalSetting && !(View >= 1 && View <= 7);   // producer 6 Dec: no big round dials in any real view, the small chip instead
+		S.bCabChip = !bMinimalSetting && View >= 1 && View <= 7;
 		return S;
 	}
 

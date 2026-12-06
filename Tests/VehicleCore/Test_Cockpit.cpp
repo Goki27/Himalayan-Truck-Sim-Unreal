@@ -810,7 +810,7 @@ HTS_TEST(Cockpit_Road_Share_Of_The_Picture)
 HTS_TEST(Cockpit_Free_Look_Stays_In_The_Cab_And_Swings_Back_Outside)
 {
 	HTS_CHECK(!LookSwingsBack(1));                                                       // the cab: the head stays looking down at the wheel until the player looks elsewhere or presses 1 again
-	for (int V : { 2, 3, 4, 5, 6, 7 }) HTS_CHECK(LookSwingsBack(V));                    // the views outside swing back by themselves
+	for (int V : { 2, 3, 4, 5, 6, 7 }) HTS_CHECK(!LookSwingsBack(V));                   // producer 6 Dec: no view swings back by itself any more (the mouse look stays)
 	HTS_CHECK(LookSwingsBack(0) && LookSwingsBack(99) && LookSwingsBack(-1));           // a bad view index: the old behaviour, never stuck
 	HTS_CHECK(ChaseLookReturnDelayS >= 2.0 && ChaseLookReturnDelayS <= 4.0);
 }

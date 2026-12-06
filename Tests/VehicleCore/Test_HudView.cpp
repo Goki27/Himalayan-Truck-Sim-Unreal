@@ -217,7 +217,7 @@ HTS_TEST(HudView_Cab_View_Hides_The_Overlay_Dials_And_Keeps_A_Small_Chip)
 {
 	const HudShape Cab = HudShapeFor(1, false);
 	HTS_CHECK(!Cab.bDials && Cab.bCabChip);
-	for (int V : { 2, 3, 4, 5, 6 }) { const HudShape S = HudShapeFor(V, false); HTS_CHECK(S.bDials && !S.bCabChip); }          // every other view keeps the dials (bumper, side, chase)
+	for (int V : { 2, 3, 4, 5, 6 }) { const HudShape S = HudShapeFor(V, false); HTS_CHECK(!S.bDials && S.bCabChip); }          // producer 6 Dec: no big round dials in any view, the small speed chip instead
 	const HudShape Min = HudShapeFor(2, true);                                                                                   // the minimal HUD setting has its own readout
 	HTS_CHECK(!Min.bDials && !Min.bCabChip);
 	const HudShape MinCab = HudShapeFor(1, true);
