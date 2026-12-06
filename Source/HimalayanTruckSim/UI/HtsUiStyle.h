@@ -36,6 +36,8 @@ namespace HtsUiStyle
 	/** The text scale of the accessibility settings (0.8 .. 1.6); screens are rebuilt after it changes. */
 	void SetTextScale(float Scale);
 	float GetTextScale();
+	/** English headlines use the serif face (Playfair Display, OFL); Hindi keeps Teko, which has the Devanagari look. */
+	void SetSerifDisplay(bool bSerif);
 
 	/** The last device the player used: true after a gamepad key or stick, false after a keyboard key or the mouse. The key hints and the glyphs follow it. */
 	bool UsesGamepad();

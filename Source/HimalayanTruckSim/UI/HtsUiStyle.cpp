@@ -4,6 +4,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/FontFace.h"
 #include "Fonts/CompositeFont.h"
+#include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -13,10 +14,11 @@ namespace HtsUiStyle
 	{
 		float GUiTextScale = 1.f;
 		bool GUiUsesGamepad = false;
+		bool GUiSerifDisplay = false;
 
 		struct FUiFonts
 		{
-			TSharedPtr<FStandaloneCompositeFont> Display, Ui, UiSemi, UiBold;
+			TSharedPtr<FStandaloneCompositeFont> Display, Ui, UiSemi, UiBold, Serif;
 			bool bTried = false;
 			bool bOk = false;
 		};
@@ -79,11 +81,31 @@ namespace HtsUiStyle
 		F.bTried = true;
 		UFontFace* Devanagari = UiLoadFace(TEXT("NotoSansDevanagari_Variable"));
 		F.Display = UiMakeFont(UiLoadFace(TEXT("Teko_Variable")), Devanagari);
+		// the serif headline face is a loose file (Data/Ui/fonts), like the pictures; without it the Teko headlines stay
+		const FString SerifPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Data/Ui/fonts/PlayfairDisplay.ttf")));
+		if (FPaths::FileExists(SerifPath))
+		{
+			F.Serif = MakeShared<FStandaloneCompositeFont>();
+			FTypefaceEntry SerifMain(FName(TEXT("Regular")));
+			SerifMain.Font = FFontData(SerifPath, EFontHinting::Auto, EFontLoadingPolicy::LazyLoad);
+			F.Serif->DefaultTypeface.Fonts.Add(SerifMain);
+			if (Devanagari)
+			{
+				FTypefaceEntry SerifFallback(FName(TEXT("Devanagari")));
+				SerifFallback.Font = FFontData(Devanagari);
+				F.Serif->FallbackTypeface.Typeface.Fonts.Add(SerifFallback);
+			}
+		}
 		F.Ui = UiMakeFont(UiLoadFace(TEXT("Rajdhani_Medium")), Devanagari);
 		F.UiSemi = UiMakeFont(UiLoadFace(TEXT("Rajdhani_SemiBold")), Devanagari);
 		F.UiBold = UiMakeFont(UiLoadFace(TEXT("Rajdhani_Bold")), Devanagari);
 		F.bOk = F.Display.IsValid() && F.Ui.IsValid() && F.UiSemi.IsValid() && F.UiBold.IsValid() && Devanagari != nullptr;
 		return F.bOk;
+	}
+
+	void SetSerifDisplay(bool bSerif)
+	{
+		GUiSerifDisplay = bSerif;
 	}
 
 	void SetTextScale(float Scale)
@@ -110,12 +132,13 @@ namespace HtsUiStyle
 	{
 		EnsureFonts();
 		const FUiFonts& F = UiFontsState();
+	const bool bSerif = Role == EFont::Display && GUiSerifDisplay && F.Serif.IsValid();
 		const float Scale = Role == EFont::Display ? FMath::Min(GUiTextScale, 1.2f) : GUiTextScale;   // the big headlines are large already: the text size setting grows the reading text more
-		const float Scaled = FMath::Max(8.f, static_cast<float>(Size) * Scale);
+		const float Scaled = FMath::Max(8.f, static_cast<float>(Size) * Scale * (bSerif ? 0.64f : 1.f));   // Playfair is far wider than condensed Teko: the same headline needs a smaller size
 		const TSharedPtr<FStandaloneCompositeFont>* Pick = nullptr;
 		switch (Role)
 		{
-		case EFont::Display: Pick = &F.Display; break;
+		case EFont::Display: Pick = bSerif ? &F.Serif : &F.Display; break;
 		case EFont::UiSemi: Pick = &F.UiSemi; break;
 		case EFont::UiBold: Pick = &F.UiBold; break;
 		default: Pick = &F.Ui; break;

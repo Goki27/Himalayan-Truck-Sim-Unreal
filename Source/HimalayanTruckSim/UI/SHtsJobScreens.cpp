@@ -420,7 +420,7 @@ void SHtsJobBoard::ShowDetail(const FString& JobId)
 		const FString CargoLine = S->CargoName(J.CargoId) + TEXT(" (") + S->Num(J.WeightT, 1) + TEXT(" t)");
 
 		TSharedRef<SVerticalBox> Detail = SNew(SVerticalBox);
-		Detail->AddSlot().AutoHeight()[ UiJobText(S->PlaceName(J.From) + TEXT("  >  ") + S->PlaceName(J.To), HtsUiStyle::EFont::Display, 54, HtsUiStyle::Cream(), true) ];
+		Detail->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiJobText(S->PlaceName(J.From) + TEXT("  >  ") + S->PlaceName(J.To), HtsUiStyle::EFont::Display, 54, HtsUiStyle::Cream(), true) ];
 		Detail->AddSlot().AutoHeight().Padding(FMargin(0.f, 2.f, 0.f, 12.f))[ SNew(SBox).HeightOverride(3.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Saffron())) ] ];
 		Detail->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
 		[

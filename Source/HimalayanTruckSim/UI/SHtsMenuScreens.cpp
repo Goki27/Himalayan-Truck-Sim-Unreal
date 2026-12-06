@@ -375,7 +375,7 @@ void SHtsPauseMenu::Construct(const FArguments& InArgs)
 	}));
 
 	TSharedRef<SVerticalBox> Column = SNew(SVerticalBox);
-	Column->AddSlot().AutoHeight()[ UiMenuTitle(S, S->T("pause.title"), 72) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 14.f))[ UiMenuTitle(S, S->T("pause.title"), 72) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
 	[
 		SNew(STextBlock).Text(FText::FromString(Context.bJobAccepted ? S->T("pause.job") : S->T("pause.no_job"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)

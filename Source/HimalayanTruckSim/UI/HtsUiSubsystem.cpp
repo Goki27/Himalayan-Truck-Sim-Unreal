@@ -274,6 +274,7 @@ void UHtsUiSubsystem::ApplyLanguageSwitch()
 		bLangOverridden = true;
 	}
 #endif
+	HtsUiStyle::SetSerifDisplay(Settings.Language.Language == HtsUi::Lang::En);
 }
 
 void UHtsUiSubsystem::LoadSettings()
@@ -400,6 +401,7 @@ void UHtsUiSubsystem::ApplyAccess()
 
 void UHtsUiSubsystem::ApplyLanguage()
 {
+	HtsUiStyle::SetSerifDisplay(Settings.Language.Language == HtsUi::Lang::En);
 	if (Root.IsValid()) RefreshScreen();
 }
 
