@@ -2,8 +2,10 @@
 // beyond the corridor's own landscape. Plain C++: a grid of heights in -> vertices, vertex colours and triangles out, with a hole where the real landscape is.
 #include "HtsTest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <limits>
 #include <vector>
 
@@ -123,4 +125,30 @@ HTS_TEST(FarTerrain_BinFileRoundTripsAndRefusesDamage)
 	std::vector<uint8_t> M = B; M[0] ^= 0xFF; HTS_CHECK(!Parse(M, X));
 	HTS_CHECK(!Parse(std::vector<uint8_t>(), X));
 	std::vector<uint8_t> C = B; C[4] = 0xFF; C[5] = 0xFF; C[6] = 0xFF; C[7] = 0x7F; HTS_CHECK(!Parse(C, X));   // a grid size of 2 billion
+}
+
+#include "TestSupport.h"
+
+HTS_TEST(FarTerrain_TheBakedFileOfTheCorridorMapIsTheRealHimalaya)
+{
+	// Data/Map/AlmoraRanikhet/far_terrain.bin, baked by -Task=FarTerrain from the SRTM tiles (160 km a side at 250 m, centred on the corridor grid's origin)
+	const std::string Text = HtsWorldTest::MustReadProjectFile("Data/Map/AlmoraRanikhet/far_terrain.bin");
+	const std::vector<uint8_t> Bytes(Text.begin(), Text.end());
+	Grid G;
+	HTS_REQUIRE(Parse(Bytes, G));
+	HTS_CHECK_EQ(G.N, 641);
+	HTS_CHECK_NEAR(G.QuadM, 250.0, 1e-9);
+	HTS_CHECK_NEAR(G.X0, -80000.0, 1e-6);
+	const int16_t Centre = G.Z[static_cast<size_t>(320) * 641 + 320];
+	HTS_CHECK_MSG(Centre > 1000 && Centre < 2200, "the grid origin (Almora, about 1,500 m) reads " + std::to_string(Centre) + " m");
+	int16_t Lo = 32767, Hi = -32768;
+	for (const int16_t V : G.Z) { Lo = std::min(Lo, V); Hi = std::max(Hi, V); }
+	HTS_CHECK_MSG(Hi > 6000, "the high Himalaya (Nanda Devi 7,816 m is inside) tops at " + std::to_string(Hi));
+	HTS_CHECK_MSG(Lo < 500, "the plains (Terai, about 200 m) bottom at " + std::to_string(Lo));
+	// the whole mesh builds with the hole of the corridor's own landscape (+-16.2 km) and every triangle faces up
+	Options O; O.bHole = true; O.HoleMinX = -16200; O.HoleMaxX = 16200; O.HoleMinY = -16200; O.HoleMaxY = 16200; O.SinkM = 30; O.SinkFadeM = 3000;
+	const Mesh M = BuildMesh(G, O);
+	HTS_CHECK(M.Idx.size() > 1000000);
+	HTS_CHECK(M.Idx.size() < 640u * 640u * 6u);
+	for (size_t T = 0; T < M.Idx.size() / 3; T += 997) HTS_CHECK(NormalZ(M, T) > 0.0);
 }
