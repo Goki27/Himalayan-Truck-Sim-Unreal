@@ -72,3 +72,13 @@ HTS_TEST(MeetingPrompt_Kind_Of_The_Other_From_Its_Size_And_Class)
 	HTS_CHECK(MeetingPrompt::OtherOf(false, false, true) == MeetingPrompt::Other::Bike);
 	HTS_CHECK(MeetingPrompt::OtherOf(false, false, false) == MeetingPrompt::Other::Car);
 }
+
+HTS_TEST(MeetingPrompt_Blocked_Says_There_Is_No_Room_And_To_Back_Up)
+{
+	HtsVeh::MeetingPrompt::In I;
+	I.K = HtsVeh::MeetingPrompt::Kind::Blocked;
+	const HtsVeh::MeetingPrompt::Out O = HtsVeh::MeetingPrompt::Make(I);
+	HTS_CHECK(O.bShow);
+	HTS_CHECK(O.Arrow < 0);
+	HTS_CHECK(!O.Key.empty() && !O.English.empty());
+}

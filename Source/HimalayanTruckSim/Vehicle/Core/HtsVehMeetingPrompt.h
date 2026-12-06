@@ -12,12 +12,13 @@ namespace HtsVeh
 {
 	namespace MeetingPrompt
 	{
-		enum class Kind { None, Reverse, PullAhead, Wait };
+		enum class Kind { None, Reverse, PullAhead, Wait, Blocked };
 		enum class Other { Vehicle, Car, Truck, Bus, Bike };
 
 		constexpr const char* ReverseKey = "hud.meeting.reverse";      // "REVERSE {0} m TO THE PASSING PLACE"
 		constexpr const char* PullAheadKey = "hud.meeting.pull_ahead"; // "PULL AHEAD {0} m TO THE PASSING PLACE"
 		constexpr const char* WaitKey = "hud.meeting.wait";            // "WAIT: ONCOMING {0}"
+		constexpr const char* BlockedKey = "hud.meeting.blocked";      // nobody can pass and no passing place is in reach: the player is told so, never left waiting in silence
 
 		struct In
 		{
@@ -77,6 +78,12 @@ namespace HtsVeh
 				O.Arrow = bBack ? -1 : 1;
 				break;
 			}
+			case Kind::Blocked:
+				O.bShow = true;
+				O.Key = BlockedKey;
+				O.English = "NO ROOM TO PASS: BACK UP TO A WIDER PLACE";
+				O.Arrow = -1;
+				break;
 			case Kind::Wait:
 				O.bShow = true;
 				O.Key = WaitKey;

@@ -837,7 +837,7 @@ void AHtsDriveHUD::DrawHUD()
 		{
 			const Hts::MeetingDirector::PlayerHint MeetH = MeetTraffic->GetMeetingHint();
 			HtsVeh::MeetingPrompt::In MeetIn;
-			if (MeetH.bActive) MeetIn.K = MeetH.bWait ? HtsVeh::MeetingPrompt::Kind::Wait : MeetH.bReverse ? HtsVeh::MeetingPrompt::Kind::Reverse : HtsVeh::MeetingPrompt::Kind::PullAhead;
+			if (MeetH.bActive) MeetIn.K = MeetH.bBlocked ? HtsVeh::MeetingPrompt::Kind::Blocked : MeetH.bWait ? HtsVeh::MeetingPrompt::Kind::Wait : MeetH.bReverse ? HtsVeh::MeetingPrompt::Kind::Reverse : HtsVeh::MeetingPrompt::Kind::PullAhead;
 			MeetIn.Metres = MeetH.Distance;
 			MeetIn.O = HtsVeh::MeetingPrompt::OtherOf(MeetH.bOtherHeavy, MeetH.bOtherBus, MeetH.bOtherTwoWheeler);
 			const HtsVeh::MeetingPrompt::Out MeetOut = HtsVeh::MeetingPrompt::Make(MeetIn);

@@ -422,6 +422,7 @@ private:
 	std::vector<Hts::Body> PlayerParts;
 	int32 PlayerHintRoad = -1;
 	Hts::MeetingDirector::PlayerHint MeetingHintNow; // GetMeetingHint: set once a frame while the world is idle (FrameSimulation)
+	float MeetingLogTimer = 0.f;
 	FVector PlayerCentreCm = FVector::ZeroVector, PlayerVelocityCmS = FVector::ZeroVector;
 	FVector PlayerFacing = FVector::ForwardVector, PlayerHalfSizeCm = FVector::ZeroVector;
 	float PlayerRadiusCm = 0.0f;

@@ -436,6 +436,17 @@ void UHtsTrafficSubsystem::FrameSimulation(double Dt, bool bAsync)
 	Lap(3);
 	Lap(4);
 	MeetingHintNow = World->MeetingHint(); // the world is idle here (joined at Tick, this frame's sync steps done): the HUD reads this copy without waiting
+#if !UE_BUILD_SHIPPING
+	// what the meeting director thinks of a queue standing in front of the player (6 Dec 2026 playtest: nobody gave way and nobody said why)
+	MeetingLogTimer += static_cast<float>(Dt);
+	if (MeetingLogTimer >= 5.f && !World->Director().Meetings().empty())
+	{
+		MeetingLogTimer = 0.f;
+		FString Ms;
+		for (const Hts::MeetingDirector::Meeting& M : World->Director().Meetings()) Ms += FString::Printf(TEXT(" #%d road %d A%d/B%d gap %.0f width %.1f need %.1f %s %s |"), M.Id, M.Road, static_cast<int32>(M.ColA.size()), static_cast<int32>(M.ColB.size()), M.Gap, M.Width, M.Need, M.bBlocked ? TEXT("BLOCKED") : TEXT(""), UTF8_TO_TCHAR(M.Why.c_str()));
+		UE_LOG(LogTemp, Display, TEXT("Hts.Traffic.Meetings:%s hint %s"), *Ms, World->MeetingHint().bActive ? (World->MeetingHint().bWait ? TEXT("wait") : TEXT("move")) : TEXT("none"));
+	}
+#endif
 
 	// the game: the steps this frame's time owes, on a worker, while the rest of the game frame runs (joined at the next Tick)
 	if (bAsync && Steps > 0)

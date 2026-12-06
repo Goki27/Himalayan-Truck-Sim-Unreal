@@ -250,6 +250,20 @@ namespace Hts
 							HintNow.Distance = std::fabs(R.HintS - A.S);
 							HintNow.Why = R.HintPlayer == R.LeadA ? R.OptionA : R.OptionB;
 						}
+				// a meeting nobody can end, with the player in it: he is told, never left standing in silence (6 Dec 2026 playtest)
+				if (!HintNow.bActive && IsNaN(R.Ended) && (R.bBlocked || R.Outcome.rfind("blocked", 0) == 0))
+					for (const NegAgent& A : Agents)
+					{
+						if (!A.bPlayer) continue;
+						const bool bIn = std::find(R.ColA.begin(), R.ColA.end(), A.Id) != R.ColA.end() || std::find(R.ColB.begin(), R.ColB.end(), A.Id) != R.ColB.end();
+						if (!bIn) continue;
+						HintNow.bActive = true;
+						HintNow.bBlocked = true;
+						HintNow.bReverse = true;
+						HintNow.Meeting = R.Id;
+						HintNow.Road = RoadId;
+						HintNow.Why = R.Outcome;
+					}
 				// the player in a meeting the other side is solving: the negotiation would hold him (he is never commanded, so the HUD tells him to wait)
 				if (!HintNow.bActive && IsNaN(R.Ended) && !R.bBlocked && R.YieldSide >= 0)
 					for (const NegAgent& A : Agents)
