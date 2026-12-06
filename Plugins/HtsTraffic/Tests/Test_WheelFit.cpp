@@ -391,3 +391,19 @@ HTS_TEST(Wheels_TheCoreMetresOffTheMeshStillLetsTheTracesWin)
 		HTS_CHECK_MSG(std::fabs(SN.Roll) < 0.5 * Deg && std::fabs(SN.Z - 100.0) < 0.02, "no core and a wall: roll " + Show(SN.Roll / Deg) + " deg, z " + Show(SN.Z));
 	}
 }
+
+HTS_TEST(Wheels_ADipUnderOneWheelDoesNotLeaveItHangingInTheAir)
+{
+	// producer 6 Dec: a traffic car at the road edge with one tyre in the air. The ground under one wheel is 18 cm lower (a broken edge, a ditch lip):
+	// the tyre must follow it down, not hang 10 cm above it
+	const std::vector<Vec3> Hubs = Car();
+	const WheelFitParams P;
+	WheelFitState S;
+	std::vector<double> G = Ground(Hubs, 0.0, 0.0);
+	for (int I = 0; I < 30; ++I) FitWheels(Hubs, G, 0.0, 1.0 / 60.0, P, S);
+	G[1] -= 0.18; G[2] -= 0.18; // the diagonal pair: a twisted ground no plane fits
+	for (int I = 0; I < 90; ++I) FitWheels(Hubs, G, 0.0, 1.0 / 60.0, P, S);
+	HTS_CHECK_MSG(std::fabs(WorstContactFlat(Hubs, G, S)) < 0.03, "worst contact " + Show(WorstContactFlat(Hubs, G, S) * 100.0) + " cm");
+	// and the other tyres stay on their ground too (the body does not tip into the dip)
+	HTS_CHECK(std::fabs(S.Pitch) < 6.0 * Deg && std::fabs(S.Roll) < 6.0 * Deg);
+}

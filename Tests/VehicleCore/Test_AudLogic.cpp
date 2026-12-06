@@ -549,3 +549,19 @@ HTS_TEST(Aud_Profiles_Are_Sane)
 	}
 	HTS_CHECK(MakeMedium4().GovernorRpm > MakeHeavy6().GovernorRpm);
 }
+
+HTS_TEST(Aud_Unity_Mix_Is_Silent_With_The_Engine_Off_Standing)
+{
+	// the producer heard a loop before the truck was started: with the Unity mix every layer, roar, wind, turbo and jake gain must be zero at the key-off standstill
+	VehicleAudioLogic L(MakeHeavy6());
+	L.bUnityStyle = true;
+	AudioIn In;                                            // ignition off, rpm 0, standing
+	const AudioOut& O = Run(L, In, 3.0);
+	const UnityParams& U = O.Synth.Unity;
+	for (int I = 0; I < UnityMaxLayers; ++I) HTS_CHECK_MSG(U.LayerGain[I] < 1e-3f, "layer " + std::to_string(I) + " " + std::to_string(U.LayerGain[I]));
+	HTS_CHECK_MSG(U.Roar < 1e-3f, "roar " + std::to_string(U.Roar));
+	HTS_CHECK_MSG(U.Wind < 1e-3f, "wind " + std::to_string(U.Wind));
+	HTS_CHECK_MSG(U.Turbo < 1e-3f, "turbo " + std::to_string(U.Turbo));
+	HTS_CHECK_MSG(U.Jake < 1e-3f, "jake " + std::to_string(U.Jake));
+	HTS_CHECK(U.StarterGain < 1e-3f && U.BeeperGain < 1e-3f);
+}
