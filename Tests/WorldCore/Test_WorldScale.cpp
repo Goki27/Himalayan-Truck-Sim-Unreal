@@ -51,3 +51,17 @@ HTS_TEST(WorldScale_TheRouteAt1600MetresIs1600MetresOnTheCorridor)
 	HTS_CHECK_NEAR(RealAltitudeM(0.0, 10.0), 0.0, 1e-12);
 	HTS_CHECK_NEAR(RealAltitudeM(-5000.0, 1.0), -50.0, 1e-9);          // below the datum stays below it
 }
+
+HTS_TEST(WorldScale_TheHazeOfARealSizeMapIsNotStretchedLikeTheCompressedOne)
+{
+	// the aerial perspective factor 8 was made for the 1:19 map (2.6 game km of hills are 50 real km); on a 1:1 map (altitude scale 1) a hill 20 km away IS 20 km away: the factor is 1, or the whole
+	// horizon turned into a flat blue slab (6 Dec 2026, frames sea_flags_*, far_1)
+	HTS_CHECK_NEAR(AerialPerspectiveFactor(1.0, 8.0), 1.0, 1e-12);
+	HTS_CHECK_NEAR(AerialPerspectiveFactor(10.0, 8.0), 8.0, 1e-12);          // Kumaon keeps its own
+	HTS_CHECK_NEAR(AerialPerspectiveFactor(1.4, 8.0), 1.0, 1e-12);           // a map that is not compressed by a whole step
+	// a broken number never gives a broken factor
+	HTS_CHECK_NEAR(AerialPerspectiveFactor(std::nan(""), 8.0), 1.0, 1e-12);
+	HTS_CHECK_NEAR(AerialPerspectiveFactor(10.0, std::nan("")), 1.0, 1e-12);
+	HTS_CHECK_NEAR(AerialPerspectiveFactor(10.0, -3.0), 1.0, 1e-12);
+	HTS_CHECK_NEAR(AerialPerspectiveFactor(0.0, 8.0), 1.0, 1e-12);
+}

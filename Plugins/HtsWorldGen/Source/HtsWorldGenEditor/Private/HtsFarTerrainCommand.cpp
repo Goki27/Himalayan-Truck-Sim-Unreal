@@ -6,6 +6,13 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Async/ParallelFor.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "FileHelpers.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionVertexColor.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
 
 // -Task=FarTerrain -Dem=<folder of N..E...hgt.gz> -Lat0=<deg> -Lon0=<deg> -K0=<scale> -Out=<far_terrain.bin> [-Half=80000] [-Quad=250]
 // The coarse real-height grid round a corridor level (the level's frame: x east, y south, metres) that the game turns into the far terrain mesh (Source/HimalayanTruckSim/World/Core/HtsFarTerrain.h:
@@ -67,5 +74,28 @@ namespace
 		return 0;
 	}
 
+	/** -Task=FarTerrainMaterial: /Game/HimalayanTruckSim/Materials/Far/M_HTS_FarTerrain, a lit material whose base colour is the mesh's vertex colour (rough, no specular). Made once, kept when it exists. */
+	int32 FarTerrainMaterialMain(const FString&)
+	{
+		const FString Long = TEXT("/Game/HimalayanTruckSim/Materials/Far/M_HTS_FarTerrain");
+		if (FPackageName::DoesPackageExist(Long)) { UE_LOG(LogHtsWorldGen, Log, TEXT("far terrain material: exists, kept")); return 0; }
+		UPackage* Pkg = CreatePackage(*Long);
+		UMaterial* M = NewObject<UMaterial>(Pkg, TEXT("M_HTS_FarTerrain"), RF_Public | RF_Standalone | RF_Transactional);
+		UMaterialExpressionVertexColor* V = NewObject<UMaterialExpressionVertexColor>(M);
+		UMaterialExpressionConstant* Rough = NewObject<UMaterialExpressionConstant>(M); Rough->R = 1.0f;
+		UMaterialExpressionConstant* Spec = NewObject<UMaterialExpressionConstant>(M); Spec->R = 0.0f;
+		M->GetExpressionCollection().AddExpression(V); M->GetExpressionCollection().AddExpression(Rough); M->GetExpressionCollection().AddExpression(Spec);
+		UMaterialEditorOnlyData* E = M->GetEditorOnlyData();
+		E->BaseColor.Connect(0, V); E->Roughness.Connect(0, Rough); E->Specular.Connect(0, Spec);
+		M->TwoSided = true;                  // the winding is checked in game; two sided so a flipped triangle is still ground
+		M->PreEditChange(nullptr); M->PostEditChange(); M->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(M);
+		TArray<UPackage*> ToSave; ToSave.Add(Pkg);
+		if (!UEditorLoadingAndSavingUtils::SavePackages(ToSave, false)) { UE_LOG(LogHtsWorldGen, Error, TEXT("far terrain material: cannot save")); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("far terrain material: made %s"), *Long);
+		return 0;
+	}
+
 	FHtsCommandRegistrar GFarTerrain(TEXT("FarTerrain"), &FarTerrainMain);
+	FHtsCommandRegistrar GFarTerrainMaterial(TEXT("FarTerrainMaterial"), &FarTerrainMaterialMain);
 }

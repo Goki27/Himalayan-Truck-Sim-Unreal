@@ -21,6 +21,7 @@ namespace HtsFar
 	struct Options
 	{
 		bool bHole = false;             // no triangles where the corridor's own landscape lies (the cell's middle inside the rectangle)
+		bool bCutHole = true;           // false: the triangles stay and the ground inside the rectangle is only sunk (a backup under a landscape that streams in cells)
 		double HoleMinX = 0.0, HoleMaxX = 0.0, HoleMinY = 0.0, HoleMaxY = 0.0;
 		double SinkM = 0.0;             // the ground next to the hole is lowered by up to this much, so the far mesh never shows through the real landscape
 		double SinkFadeM = 1000.0;      // ... fading to nothing this far from the hole
@@ -31,6 +32,7 @@ namespace HtsFar
 	struct Mesh
 	{
 		std::vector<float> Pos;         // x, y, z metres per vertex
+		std::vector<float> Nrm;         // the ground's unit normal per vertex, from the slope of the heights (z always positive)
 		std::vector<uint8_t> Col;       // r, g, b, a per vertex
 		std::vector<uint32_t> Idx;      // triangles, counter-clockwise seen from above (x east, y up the page): the normal's z is positive
 	};

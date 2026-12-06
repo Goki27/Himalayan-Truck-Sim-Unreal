@@ -52,6 +52,7 @@ namespace HtsFar
 		const double Sink = bHole && std::isfinite(O.SinkM) && O.SinkM > 0.0 && std::isfinite(O.SinkFadeM) && O.SinkFadeM > 0.0 ? O.SinkM : 0.0;
 		M.Pos.resize(static_cast<size_t>(N) * N * 3);
 		M.Col.resize(static_cast<size_t>(N) * N * 4);
+		M.Nrm.resize(static_cast<size_t>(N) * N * 3);
 		auto Zat = [&](int R, int C) { return static_cast<double>(G.Z[static_cast<size_t>(std::clamp(R, 0, N - 1)) * N + std::clamp(C, 0, N - 1)]); };
 		for (int R = 0; R < N; ++R)
 			for (int C = 0; C < N; ++C)
@@ -67,13 +68,15 @@ namespace HtsFar
 				M.Pos[3 * V] = static_cast<float>(X); M.Pos[3 * V + 1] = static_cast<float>(Y); M.Pos[3 * V + 2] = static_cast<float>(Z);
 				const double Gx = (Zat(R, C + 1) - Zat(R, C - 1)) / (2.0 * G.QuadM), Gy = (Zat(R + 1, C) - Zat(R - 1, C)) / (2.0 * G.QuadM);
 				const Colour Col = ColourFor(Zat(R, C), std::hypot(Gx, Gy));
+				const double Inv = 1.0 / std::sqrt(Gx * Gx + Gy * Gy + 1.0);
+				M.Nrm[3 * V] = static_cast<float>(-Gx * Inv); M.Nrm[3 * V + 1] = static_cast<float>(-Gy * Inv); M.Nrm[3 * V + 2] = static_cast<float>(Inv);
 				M.Col[4 * V] = Col.R; M.Col[4 * V + 1] = Col.G; M.Col[4 * V + 2] = Col.B; M.Col[4 * V + 3] = Col.A;
 			}
 		M.Idx.reserve(static_cast<size_t>(N - 1) * (N - 1) * 6);
 		for (int R = 0; R + 1 < N; ++R)
 			for (int C = 0; C + 1 < N; ++C)
 			{
-				if (bHole)
+				if (bHole && O.bCutHole)
 				{
 					const double Mx = G.X0 + (C + 0.5) * G.QuadM, My = G.Y0 + (R + 0.5) * G.QuadM;
 					if (Mx > O.HoleMinX && Mx < O.HoleMaxX && My > O.HoleMinY && My < O.HoleMaxY) continue;

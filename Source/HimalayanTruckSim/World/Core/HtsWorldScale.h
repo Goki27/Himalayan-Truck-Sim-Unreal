@@ -14,6 +14,13 @@ namespace HtsEnv
 	/** Real altitude in metres of a point GameZCm centimetres up (Unreal units), on a map with this AltitudeScale. */
 	inline double RealAltitudeM(double GameZCm, double AltitudeScale) { return GameZCm * 0.01 * AltitudeScale; }
 
+	/** The aerial perspective (haze) factor of a map: the legacy factor made for the 1:19 compressed map only where the map is compressed (AltitudeScale of 2 or more), 1 on a real size map and for any broken number. */
+	inline double AerialPerspectiveFactor(double AltitudeScale, double LegacyFactor)
+	{
+		const bool bCompressed = AltitudeScale == AltitudeScale && AltitudeScale >= 2.0 && AltitudeScale < 1.0e6;
+		return bCompressed && LegacyFactor == LegacyFactor && LegacyFactor > 0.0 && LegacyFactor < 1.0e6 ? LegacyFactor : 1.0;
+	}
+
 	/** A map's short name without the editor's play-in-editor prefix ("UEDPIE_0_Kumaon" -> "Kumaon"); a name without the prefix is returned as it is. */
 	std::string StripPlayPrefix(const std::string& MapName);
 

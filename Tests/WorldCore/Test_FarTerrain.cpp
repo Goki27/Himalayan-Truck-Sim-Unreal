@@ -152,3 +152,37 @@ HTS_TEST(FarTerrain_TheBakedFileOfTheCorridorMapIsTheRealHimalaya)
 	HTS_CHECK(M.Idx.size() < 640u * 640u * 6u);
 	for (size_t T = 0; T < M.Idx.size() / 3; T += 997) HTS_CHECK(NormalZ(M, T) > 0.0);
 }
+
+HTS_TEST(FarTerrain_NormalsAreTheSlopesOfTheGroundAndPointUp)
+{
+	Grid G = Flat(5, 100.0, 0);
+	for (int R = 0; R < 5; ++R) for (int C = 0; C < 5; ++C) G.Z[static_cast<size_t>(R) * 5 + C] = static_cast<int16_t>(C * 50);   // z = 0.5 x
+	const Mesh M = BuildMesh(G, Options());
+	HTS_REQUIRE(M.Nrm.size() == M.Pos.size());
+	const size_t V = 2 * 5 + 2;                              // the middle
+	const double L = std::sqrt(0.25 + 1.0);
+	HTS_CHECK_NEAR(M.Nrm[3 * V], -0.5 / L, 1e-5);
+	HTS_CHECK_NEAR(M.Nrm[3 * V + 1], 0.0, 1e-5);
+	HTS_CHECK_NEAR(M.Nrm[3 * V + 2], 1.0 / L, 1e-5);
+	for (size_t I = 0; I < M.Nrm.size() / 3; ++I)
+	{
+		const double Len = std::sqrt(double(M.Nrm[3 * I]) * M.Nrm[3 * I] + double(M.Nrm[3 * I + 1]) * M.Nrm[3 * I + 1] + double(M.Nrm[3 * I + 2]) * M.Nrm[3 * I + 2]);
+		HTS_CHECK_NEAR(Len, 1.0, 1e-5);
+		HTS_CHECK(M.Nrm[3 * I + 2] > 0.0f);
+	}
+}
+
+HTS_TEST(FarTerrain_WithoutACutTheMeshStaysUnderTheRealLandscapeAsABackup)
+{
+	// the corridor's landscape streams in cells: where a cell is not loaded the far mesh must still be the ground (else the planet's blue shows), 120 m under the real ground so it never shows through it
+	const Grid G = Flat(41, 100.0, 1000);                   // -2000 .. 2000
+	Options O;
+	O.bHole = true; O.bCutHole = false; O.HoleMinX = -500; O.HoleMaxX = 500; O.HoleMinY = -500; O.HoleMaxY = 500; O.SinkM = 120.0; O.SinkFadeM = 1000.0;
+	const Mesh M = BuildMesh(G, O);
+	HTS_CHECK_EQ(M.Idx.size(), static_cast<size_t>(2 * 40 * 40 * 3));        // every cell kept
+	for (size_t V = 0; V < M.Pos.size() / 3; ++V)
+	{
+		if (std::fabs(M.Pos[3 * V]) < 1e-3 && std::fabs(M.Pos[3 * V + 1]) < 1e-3) HTS_CHECK_NEAR(M.Pos[3 * V + 2], 1000.0 - 120.0, 1e-3);      // inside: fully sunk
+		if (std::fabs(M.Pos[3 * V] - 2000.0) < 1e-3 && std::fabs(M.Pos[3 * V + 1]) < 1e-3) HTS_CHECK_NEAR(M.Pos[3 * V + 2], 1000.0, 1e-3);     // far out: as it is
+	}
+}
