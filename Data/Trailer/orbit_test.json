@@ -1,0 +1,10 @@
+{
+ "name": "orbit_test",
+ "frame": "truck",
+ "hide_hud": true,
+ "keys": [
+  { "t": 0, "x": -14, "y": 6, "z": 2.2, "yaw": -25, "pitch": -4, "fov": 55 },
+  { "t": 3, "x": -6, "y": 7, "z": 1.6, "yaw": -60, "pitch": -2, "fov": 45 },
+  { "t": 6, "x": 8, "y": 6, "z": 1.4, "yaw": -150, "pitch": 0, "fov": 40 }
+ ]
+}
