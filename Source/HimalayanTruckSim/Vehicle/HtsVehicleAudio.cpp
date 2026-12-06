@@ -433,6 +433,7 @@ namespace
 {
 	TAutoConsoleVariable<int32> CVarHtsRainWipers(TEXT("hts.audio.wipers"), 1, TEXT("Wipers of the recorded rain: 0 off, 1 auto (a rain sensor: intermittent / low / high by the WMO rain classes), 2 intermittent, 3 low, 4 high."));
 #if !UE_BUILD_SHIPPING
+	TAutoConsoleVariable<int32> CVarHtsSfxReplace(TEXT("hts.audio.sfxreplace"), 1, TEXT("1: the generated sound beds replace the synthesiser's tyre, skid, wind and squeal noise (0: both play, to compare)."));
 	TAutoConsoleVariable<int32> CVarHtsRainLog(TEXT("hts.audio.rainlog"), 0, TEXT("1: a RAIN line every 2 s and a RAINSHOT line per one-shot (wipers, splash, pass-by, thunder) in the log."));
 #endif
 
@@ -567,6 +568,11 @@ void UHtsVehicleAudio::Update(const FHtsVehicleOutput& O, float Throttle, bool b
 	if (EngineVoice)
 	{
 		HtsAud::SynthParams Sp = A.Synth;
+		if (SfxVoice && CVarHtsSfxReplace.GetValueOnGameThread() > 0)   // the generated beds stand in for the synthesiser's own tyre, skid, wind and squeal noise (else both would play)
+		{
+			for (float& T : Sp.Tyre) T = 0.f;
+			Sp.Skid = 0.f; Sp.Wind = 0.f; Sp.Squeal = 0.f;
+		}
 		Sp.Master = A.Synth.Master * MasterVolume * BusEngine;
 		EngineVoice->PushParams(Sp);
 	}
