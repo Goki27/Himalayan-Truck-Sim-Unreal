@@ -5,6 +5,7 @@
 #include "Rendering/DrawElements.h"
 #include "UI/Core/HtsUiCue.h"
 #include "UI/HtsUiStyle.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -275,6 +276,10 @@ void SHtsRow::Construct(const FArguments& InArgs)
 		// a contract card of the job board: dark when idle; the selected one is cream inside a red ornate frame
 		const auto Sel = [this]() { return bFocused || bHovered; };
 		const bool bUrg = InArgs._bUrgent;
+		FString Dist = InArgs._Extra, Time;
+		if (!InArgs._Extra.Split(FString(TEXT("·")), &Dist, &Time)) { Dist = InArgs._Extra; Time.Reset(); }
+		Dist.TrimStartAndEndInline();
+		Time.TrimStartAndEndInline();
 		ChildSlot
 		[
 			SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
@@ -286,9 +291,19 @@ void SHtsRow::Construct(const FArguments& InArgs)
 				.Padding(FMargin(18.f, 10.f))
 				[
 					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 16.f, 0.f))
+					[
+						SNew(SBox).Visibility(InArgs._Photo ? EVisibility::Visible : EVisibility::Collapsed).WidthOverride(132.f).HeightOverride(88.f)
+						[
+							SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Hex(0x4A3F36)); }).Padding(FMargin(2.f))
+							[
+								SNew(SImage).Image(InArgs._Photo)
+							]
+						]
+					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(0.f, 0.f, 14.f, 0.f))
 					[
-						SNew(SBox).WidthOverride(8.f)
+						SNew(SBox).Visibility(InArgs._Photo ? EVisibility::Collapsed : EVisibility::Visible).WidthOverride(8.f)
 						[
 							SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(bUrg ? HtsUiStyle::Red() : HtsUiStyle::Marigold()))
 						]
@@ -298,7 +313,7 @@ void SHtsRow::Construct(const FArguments& InArgs)
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 26)).AutoWrapText(true)
+							SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 24)).AutoWrapText(true)
 							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Ink() : HtsUiStyle::Cream()); })
 						]
 						+ SVerticalBox::Slot().AutoHeight()
@@ -307,18 +322,38 @@ void SHtsRow::Construct(const FArguments& InArgs)
 							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36) : HtsUiStyle::Muted()); })
 						]
 					]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).HAlign(HAlign_Right)
+					// as in the concept: thin dividers, then the pay over the distance, then the time left (Extra = "distance · time")
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(10.f, 2.f, 12.f, 2.f))
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+						SNew(SBox).WidthOverride(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36, 0.35f) : HtsUiStyle::Hex(0xE8A317, 0.22f)); }) ]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).HAlign(HAlign_Left)
+					[
+						SNew(SBox).MinDesiredWidth(150.f)
 						[
-							SNew(STextBlock).Text_Lambda(ValueText).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 30))
-							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Marigold()); })
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock).Text_Lambda(ValueText).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 28))
+								.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Marigold()); })
+							]
+							+ SVerticalBox::Slot().AutoHeight()
+							[
+								SNew(STextBlock).Text(FText::FromString(Dist)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 21))
+								.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36) : HtsUiStyle::Muted()); })
+							]
 						]
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(12.f, 2.f, 12.f, 2.f))
+					[
+						SNew(SBox).WidthOverride(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36, 0.35f) : HtsUiStyle::Hex(0xE8A317, 0.22f)); }) ]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).HAlign(HAlign_Left)
+					[
+						SNew(SBox).MinDesiredWidth(104.f)
 						[
-							SNew(STextBlock).Text(FText::FromString(InArgs._Extra)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 21))
-							.ColorAndOpacity_Lambda([Sel, bUrg]() { return FSlateColor(bUrg ? HtsUiStyle::Red() : (Sel() ? HtsUiStyle::Hex(0x4A3F36) : HtsUiStyle::Muted())); })
+							SNew(STextBlock).Text(FText::FromString(Time)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 23))
+							.ColorAndOpacity_Lambda([Sel, bUrg]() { return FSlateColor(bUrg ? HtsUiStyle::Red() : (Sel() ? HtsUiStyle::Ink() : HtsUiStyle::Cream())); })
 						]
 					]
 				]
@@ -572,3 +607,105 @@ int32 SHtsFade::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometr
 	FSlateDrawElement::MakeGradient(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), MoveTemp(Stops), Orient_Horizontal, ESlateDrawEffect::None);   // left to right: the stops sit at x = 0 and x = width
 	return LayerId + 1;
 }
+
+// ------------------------------------------------------------------------------------------------ SHtsPill
+
+void SHtsPill::Construct(const FArguments& InArgs)
+{
+	OnStepDelegate = InArgs._OnStep;
+	const TAttribute<FString> Value = InArgs._Value;
+	const auto Lit = [this]() { return bHovered || bFocused; };
+	ChildSlot
+	[
+		SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
+		.BorderBackgroundColor_Lambda([Lit]() { return FSlateColor(Lit() ? HtsUiStyle::Saffron() : HtsUiStyle::Hex(0x4A3F36)); })
+		.Padding(FMargin(2.f))
+		[
+			SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
+			.BorderBackgroundColor_Lambda([Lit]() { return FSlateColor(Lit() ? HtsUiStyle::PanelRaised() : UiCtlWithAlpha(HtsUiStyle::Panel(), 0.92f)); })
+			.Padding(FMargin(16.f, 9.f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 10.f, 0.f))
+				[
+					SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 21)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted()))
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text_Lambda([Value]() { return FText::FromString(Value.Get(FString())); }).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 23)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(10.f, 0.f, 0.f, 0.f))
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("v"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 20)).ColorAndOpacity_Lambda([Lit]() { return FSlateColor(Lit() ? HtsUiStyle::Marigold() : HtsUiStyle::Muted()); })
+				]
+			]
+		]
+	];
+}
+
+FReply SHtsPill::OnKeyDown(const FGeometry&, const FKeyEvent& InKeyEvent)
+{
+	const FKey K = InKeyEvent.GetKey();
+	if (K == EKeys::Enter || K == EKeys::SpaceBar || K == EKeys::Right || K == EKeys::Gamepad_FaceButton_Bottom || K == EKeys::Gamepad_DPad_Right) { OnStepDelegate.ExecuteIfBound(1); return FReply::Handled(); }
+	if (K == EKeys::Left || K == EKeys::Gamepad_DPad_Left) { OnStepDelegate.ExecuteIfBound(-1); return FReply::Handled(); }
+	return FReply::Unhandled();
+}
+
+FReply SHtsPill::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (!MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition())) return FReply::Unhandled();
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) { OnStepDelegate.ExecuteIfBound(1); return FReply::Handled(); }
+	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton) { OnStepDelegate.ExecuteIfBound(-1); return FReply::Handled(); }
+	return FReply::Unhandled();
+}
+
+FReply SHtsPill::OnMouseWheel(const FGeometry&, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetWheelDelta() == 0.f) return FReply::Unhandled();
+	OnStepDelegate.ExecuteIfBound(MouseEvent.GetWheelDelta() > 0.f ? -1 : 1);
+	return FReply::Handled();
+}
+
+void SHtsPill::OnMouseEnter(const FGeometry& G, const FPointerEvent& E) { SCompoundWidget::OnMouseEnter(G, E); bHovered = true; }
+void SHtsPill::OnMouseLeave(const FPointerEvent& E) { SCompoundWidget::OnMouseLeave(E); bHovered = false; }
+FReply SHtsPill::OnFocusReceived(const FGeometry&, const FFocusEvent&) { bFocused = true; return FReply::Handled(); }
+void SHtsPill::OnFocusLost(const FFocusEvent&) { bFocused = false; }
+
+// ------------------------------------------------------------------------------------------------ SHtsNavItem
+
+void SHtsNavItem::Construct(const FArguments& InArgs)
+{
+	OnClickedDelegate = InArgs._OnClicked;
+	bActiveItem = InArgs._bActive;
+	bLockedItem = InArgs._bLocked;
+	ChildSlot
+	[
+		SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
+		.BorderBackgroundColor_Lambda([this]()
+		{
+			if (bActiveItem) return FSlateColor(HtsUiStyle::Marigold());
+			return FSlateColor(bHovered && !bLockedItem ? HtsUiStyle::PanelRaised() : UiCtlWithAlpha(HtsUiStyle::Panel(), 0.0f));
+		})
+		.Padding(FMargin(22.f, 9.f))
+		[
+			SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 25))
+			.ColorAndOpacity_Lambda([this]()
+			{
+				if (bActiveItem) return FSlateColor(HtsUiStyle::Ink());
+				return FSlateColor(bLockedItem ? UiCtlWithAlpha(HtsUiStyle::Muted(), 0.5f) : HtsUiStyle::Cream());
+			})
+		]
+	];
+}
+
+FReply SHtsNavItem::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || !MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition())) return FReply::Unhandled();
+	if (bLockedItem || bActiveItem) return FReply::Handled();   // nothing to open: the screen is this one, or it does not exist yet
+	OnClickedDelegate.ExecuteIfBound();
+	return FReply::Handled();
+}
+
+void SHtsNavItem::OnMouseEnter(const FGeometry& G, const FPointerEvent& E) { SCompoundWidget::OnMouseEnter(G, E); bHovered = true; }
+void SHtsNavItem::OnMouseLeave(const FPointerEvent& E) { SCompoundWidget::OnMouseLeave(E); bHovered = false; }
+FCursorReply SHtsNavItem::OnCursorQuery(const FGeometry&, const FPointerEvent&) const { return (bLockedItem || bActiveItem) ? FCursorReply::Unhandled() : FCursorReply::Cursor(EMouseCursor::Hand); }

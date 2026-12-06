@@ -66,7 +66,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnFraction, float);
 	DECLARE_DELEGATE_OneParam(FOnDetail, const FString&);
 
-	SLATE_BEGIN_ARGS(SHtsRow) : _Kind(EHtsRowKind::Choice), _bNarrowLabel(false), _bUrgent(false) {}
+	SLATE_BEGIN_ARGS(SHtsRow) : _Kind(EHtsRowKind::Choice), _bNarrowLabel(false), _bUrgent(false), _Photo(nullptr) {}
 		SLATE_ARGUMENT(EHtsRowKind, Kind)
 		SLATE_ARGUMENT(FString, Label)
 		/** A sentence shown at the bottom of the screen while this row is focused. */
@@ -76,6 +76,8 @@ public:
 		SLATE_ARGUMENT(FString, Sub)
 		SLATE_ARGUMENT(FString, Extra)
 		SLATE_ARGUMENT(bool, bUrgent)
+		/** Card kind: the photo of the cargo (HtsUiArt::CargoPhoto), drawn at the left; none = the plain accent stripe. */
+		SLATE_ARGUMENT(const FSlateBrush*, Photo)
 		/** The value as text (choice, toggle, slider, action, value). */
 		SLATE_ATTRIBUTE(FString, Value)
 		/** The slider position, 0 .. 1. */
@@ -194,4 +196,53 @@ public:
 private:
 	FLinearColor Colour = FLinearColor::Black;
 	bool bReversed = false;
+};
+
+/** A filter pill of the job board: a small label, the current value and a chevron. A click (or Enter, Right, wheel up) steps to the next value, a right click (Left, wheel down) to the previous one. A real drop-down list is not built: the pills have 3 to 6 values. */
+class SHtsPill : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE_OneParam(FOnStep, int32);
+
+	SLATE_BEGIN_ARGS(SHtsPill) {}
+		SLATE_ARGUMENT(FString, Label)
+		SLATE_ATTRIBUTE(FString, Value)
+		SLATE_EVENT(FOnStep, OnStep)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+
+private:
+	FOnStep OnStepDelegate;
+	bool bHovered = false, bFocused = false;
+};
+
+/** An item of the top bar of the job board: the active one is a marigold plate, a locked one is dim (its screen does not exist yet) and does nothing. */
+class SHtsNavItem : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SHtsNavItem) : _bActive(false), _bLocked(false) {}
+		SLATE_ARGUMENT(FString, Label)
+		SLATE_ARGUMENT(bool, bActive)
+		SLATE_ARGUMENT(bool, bLocked)
+		SLATE_EVENT(FSimpleDelegate, OnClicked)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+
+private:
+	FSimpleDelegate OnClickedDelegate;
+	bool bActiveItem = false, bLockedItem = false, bHovered = false;
 };

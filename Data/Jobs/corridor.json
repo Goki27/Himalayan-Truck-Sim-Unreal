@@ -6,7 +6,7 @@
       "produces": {"potatoes": 2, "apples": 2}, "wants": {"packaged_food": 2, "gravel": 2, "cement_bags": 2}},
     {"id": "kosi_bazaar_yard", "name": {"en": "Kosi Bazaar Yard", "hi": "कोसी बाज़ार यार्ड"}, "lat": 29.6341, "lon": 79.6268, "size": 2,
       "produces": {"sand": 3, "gravel": 3}, "wants": {"potatoes": 2, "water": 2, "packaged_food": 1}},
-    {"id": "ranikhet_nh_stores", "fuel": true, "name": {"en": "Ranikhet Cantonment Stores", "hi": "रानीखेत छावनी भंडार"}, "lat": 29.6434, "lon": 79.4322, "size": 2,
+    {"id": "ranikhet_nh_stores", "fuel": true, "name": {"en": "Ranikhet Cantonment Stores", "hi": "रानीखेत छावनी भंडार"}, "lat": 29.6496, "lon": 79.4200, "size": 2,
       "produces": {"water": 2, "packaged_food": 2, "cement_bags": 1}, "wants": {"apples": 2, "potatoes": 2, "sand": 1}}
   ],
   "yards": [

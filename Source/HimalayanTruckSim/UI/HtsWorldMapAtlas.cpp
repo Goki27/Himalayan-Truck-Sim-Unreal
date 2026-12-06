@@ -101,6 +101,17 @@ void FHtsAtlas::Ensure(const HtsWorld::WorldMap& World)
 		if (!AtlasLoadRelief(FPaths::Combine(Base, FString::Printf(TEXT("atlas_%s.bin"), *Id)), *Region)) continue;
 		AtlasLoadRoads(FPaths::Combine(Base, FString::Printf(TEXT("atlas_roads_%s.json"), *Id)), World, *Region);
 		UE_LOG(LogHtsAtlas, Display, TEXT("Atlas of %s: relief %d x %d, %d roads."), *Id, Region->Relief.W, Region->Relief.H, Region->Roads.Num());
+		Regions.RemoveAll([&Id](const TUniquePtr<FHtsAtlasRegion>& R) { return R->RegionId == Id; });   // the job board may have loaded the picture alone before: this one has the roads too
 		Regions.Add(MoveTemp(Region));
 	}
+}
+
+const FHtsAtlasRegion* FHtsAtlas::LoadRelief(const FString& RegionId)
+{
+	if (const FHtsAtlasRegion* Have = Find(RegionId)) return Have;
+	TUniquePtr<FHtsAtlasRegion> Region = MakeUnique<FHtsAtlasRegion>();
+	Region->RegionId = RegionId;
+	if (!AtlasLoadRelief(FPaths::Combine(FPaths::ProjectDir(), TEXT("Data/Ui"), FString::Printf(TEXT("atlas_%s.bin"), *RegionId)), *Region)) return nullptr;
+	Regions.Add(MoveTemp(Region));
+	return Regions.Last().Get();
 }

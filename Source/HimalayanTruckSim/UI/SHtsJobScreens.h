@@ -27,8 +27,14 @@ private:
 	void RebuildList();
 	void ShowDetail(const FString& JobId);
 
+
 	FString Typed;
 	int32 SortIndex = 0;
+	int32 RegionIndex = 0;   // 0 all, 1..3 the altitude bands of HtsUi::JobMap::TerrainBand + 1
+	int32 CargoIndex = 0;    // 0 all, then the cargoes the board holds
+	std::vector<std::string> CargoIds;
+	FString PlaceFilter;     // the pin the player clicked on the map
+	TSharedPtr<class SHtsJobMap> Map;
 	bool bUrgentOnly = false;
 	FString FocusedId;
 	std::vector<HtsJobs::Job> Shown;

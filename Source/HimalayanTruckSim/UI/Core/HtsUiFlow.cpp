@@ -373,6 +373,8 @@ namespace HtsUi
 		case Screen::Hub: return OnHub(E, C);
 		case Screen::JobBoard:
 			if (E == FlowEvent::Back) return Pop();
+			if (E == FlowEvent::OpenGarage) { Cur = Screen::Garage; return Done(InputEffect(Cur)); }   // the top bar of the board: the screen is swapped, Back still lands at the depot
+			if (E == FlowEvent::OpenMap) { Cur = Screen::WorldMap; return Done(InputEffect(Cur)); }
 			if (E == FlowEvent::JobAccepted)
 			{
 				if (!C.bJobOffered) return FlowResult();

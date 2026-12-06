@@ -49,6 +49,8 @@ namespace HtsUi::JobMap
 	public:
 		/** False with the reason when the text is not that (the paths are empty then). An entry with fewer than two points or a non-finite one is skipped. */
 		bool Load(std::string_view Text, std::string& Error);
+		/** Like Load, but keeps what is there: a second file (the 1:1 corridor) joins the first; a pair of the same name is replaced. */
+		bool Add(std::string_view Text, std::string& Error);
 		/** The path from A to B (read backwards when it is stored b to a); false when the pair has none. */
 		bool Find(const std::string& A, const std::string& B, std::vector<LatLon>& Out) const;
 		size_t Count() const { return Items.size(); }
@@ -59,6 +61,12 @@ namespace HtsUi::JobMap
 
 	/** The route of a job: the baked road path, or a flagged straight line between the two places. False when a place is unknown to the data. */
 	bool RouteForJob(const RoutePaths& Paths, const HtsJobs::JobData& Data, const std::string& From, const std::string& To, RouteResult& Out);
+
+	/** The altitude bands of the Region filter: 0 plains (Terai and Bhabar, below 600 m), 1 lower hills (to 1,500 m), 2 upper hills (design values; Kumaon runs from Haldwani at 434 m to Nainital at 1,938 m). Unknown or negative = 0. */
+	constexpr double TerrainPlainsMaxM = 600.0, TerrainLowerMaxM = 1500.0;
+	int TerrainBand(double AltM);
+	/** A job is in a band when either end is (the altitude is that of the place on the road, Data/Jobs/yards.json); Band < 0 = no filter, everything matches; a place without altitude matches no band. */
+	bool JobInTerrain(const HtsJobs::JobData& Data, const HtsJobs::Job& J, int Band);
 
 	/** The first Fraction (0..1) of the line's length, cut inside a segment: the route drawn in by the glow. */
 	std::vector<LatLon> Reveal(const std::vector<LatLon>& Line, double Fraction);

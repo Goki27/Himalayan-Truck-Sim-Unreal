@@ -644,6 +644,27 @@
     "input.shifter.positions": {"en": "Gates", "hi": "गेट"},
     "input.shifter.invalid": {"en": "Two gears are pressed at once. Check the lever.", "hi": "दो गियर एक साथ दबे हैं। लीवर जाँचें।"},
     "input.event.connected": {"en": "{0} connected", "hi": "{0} जुड़ गया"},
-    "input.event.lost": {"en": "{0} disconnected", "hi": "{0} हट गया"}
+    "input.event.lost": {"en": "{0} disconnected", "hi": "{0} हट गया"},
+    "nav.home": {"en": "Home", "hi": "होम"},
+    "nav.jobs": {"en": "Job Board", "hi": "काम की सूची"},
+    "nav.truck": {"en": "My Truck", "hi": "मेरा ट्रक"},
+    "nav.garage": {"en": "Garage", "hi": "गैराज"},
+    "nav.driver": {"en": "Driver", "hi": "ड्राइवर"},
+    "nav.map": {"en": "World Map", "hi": "दुनिया का नक्शा"},
+    "nav.soon": {"en": "Coming soon", "hi": "जल्द आ रहा है"},
+    "nav.day": {"en": "Day {0}", "hi": "दिन {0}"},
+    "nav.altitude": {"en": "{0} m", "hi": "{0} मी"},
+    "nav.temperature": {"en": "about {0} °C", "hi": "लगभग {0} °C"},
+    "job.region": {"en": "Region", "hi": "इलाका"},
+    "job.region.all": {"en": "All Kumaon", "hi": "पूरा कुमाऊँ"},
+    "job.region.plains": {"en": "Plains, below 600 m", "hi": "मैदान, 600 मी से नीचे"},
+    "job.region.lower": {"en": "Lower hills", "hi": "निचली पहाड़ियाँ"},
+    "job.region.upper": {"en": "Upper hills, above 1,500 m", "hi": "ऊँची पहाड़ियाँ, 1,500 मी से ऊपर"},
+    "job.cargo_filter": {"en": "Cargo", "hi": "माल"},
+    "job.cargo.all": {"en": "All types", "hi": "सभी प्रकार"},
+    "job.place_filter": {"en": "Jobs at {0}", "hi": "{0} के काम"},
+    "job.place_clear": {"en": "Show all places", "hi": "सभी जगह दिखाएँ"},
+    "job.map_straight": {"en": "No road path for this pair yet: straight line", "hi": "इस जोड़ी के लिए अभी सड़क का रास्ता नहीं: सीधी रेखा"},
+    "job.route_note": {"en": "{0} km along the real road, climbing {1} m, steepest {2} %", "hi": "असली सड़क पर {0} किमी, {1} मी चढ़ाई, सबसे तीखी {2} %"}
   }
 }

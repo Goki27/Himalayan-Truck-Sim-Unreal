@@ -417,3 +417,32 @@ HTS_TEST(Flow_ThePumpOfTheDepotOpensFromTheHubAndThePrepScreen)
 	HTS_CHECK(F.Current() == Screen::Prep);                                 // the job is still taken
 	HTS_CHECK(!F.Dispatch(FlowEvent::OpenFuel, C).bHandled == false);
 }
+
+// the top bar of the job board takes the player to the garage or the map without a round trip through the depot
+HTS_TEST(Flow_JobBoardNavBarGoesToGarageAndMapAndBackLandsAtTheDepot)
+{
+	Flow F = AtMainMenu();
+	FlowContext C;
+	WalkToHub(F, C);
+	HTS_REQUIRE(F.Dispatch(FlowEvent::OpenJobBoard, C).bHandled);
+	HTS_REQUIRE(F.Dispatch(FlowEvent::OpenGarage, C).bHandled);
+	HTS_CHECK(F.Current() == Screen::Garage);
+	HTS_REQUIRE(F.Dispatch(FlowEvent::Back, C).bHandled);
+	HTS_CHECK(F.Current() == Screen::Hub);                                   // not the job board: it was replaced
+	HTS_REQUIRE(F.Dispatch(FlowEvent::OpenJobBoard, C).bHandled);
+	HTS_REQUIRE(F.Dispatch(FlowEvent::OpenMap, C).bHandled);
+	HTS_CHECK(F.Current() == Screen::WorldMap);
+	HTS_REQUIRE(F.Dispatch(FlowEvent::Back, C).bHandled);
+	HTS_CHECK(F.Current() == Screen::Hub);
+}
+
+HTS_TEST(Flow_JobBoardIgnoresEventsThatBelongElsewhere)
+{
+	Flow F = AtMainMenu();
+	FlowContext C;
+	WalkToHub(F, C);
+	HTS_REQUIRE(F.Dispatch(FlowEvent::OpenJobBoard, C).bHandled);
+	HTS_CHECK(!F.Dispatch(FlowEvent::StartDrive, C).bHandled);
+	HTS_CHECK(!F.Dispatch(FlowEvent::OpenSettings, C).bHandled);
+	HTS_CHECK(F.Current() == Screen::JobBoard);
+}

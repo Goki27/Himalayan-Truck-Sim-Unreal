@@ -6,11 +6,14 @@
 #include "GeneralProjectSettings.h"
 #include "Jobs/HtsEconomySubsystem.h"
 #include "UI/Core/HtsUiStrings.h"
+#include "UI/HtsUiArt.h"
 #include "UI/HtsUiStyle.h"
 #include "UI/HtsUiSubsystem.h"
 #include "UI/SHtsUiControls.h"
 #include "Widgets/Input/SEditableText.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -108,36 +111,59 @@ void SHtsMainMenu::Construct(const FArguments& InArgs)
 	TSharedPtr<SHtsButton> NewButton = UiMenuButton(W, S->T("menu.new_career"), HtsUi::FlowEvent::NewCareer);
 
 	TSharedRef<SVerticalBox> Column = SNew(SVerticalBox);
-	Column->AddSlot().AutoHeight()
+	// the title: the painted logo of the key art; the plain words only when the picture file is missing
+	if (const FSlateBrush* Logo = HtsUiArt::TitleLogo())
+	{
+		Column->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(FMargin(0.f, 0.f, 0.f, 10.f))
+		[
+			SNew(SBox).WidthOverride(560.f).HeightOverride(560.f * 477.f / 1000.f)[ SNew(SImage).Image(Logo) ]
+		];
+	}
+	else
+	{
+		Column->AddSlot().AutoHeight()[ SNew(STextBlock).Text(FText::FromString(S->T("brand.studio"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 38)).ColorAndOpacity(FSlateColor(HtsUiStyle::Saffron())) ];
+		Column->AddSlot().AutoHeight()[ UiMenuTitle(S, S->T("brand.game"), bHindi ? 80 : 84) ];
+		Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ SNew(STextBlock).Text(FText::FromString(SecondTitle)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 46)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream())).AutoWrapText(true) ];
+	}
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 14.f))
 	[
-		SNew(STextBlock).Text(FText::FromString(S->T("brand.studio"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 38)).ColorAndOpacity(FSlateColor(HtsUiStyle::Saffron()))
-	];
-	Column->AddSlot().AutoHeight()
-	[
-		UiMenuTitle(S, S->T("brand.game"), bHindi ? 80 : 84)
-	];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
-	[
-		SNew(STextBlock).Text(FText::FromString(SecondTitle)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 46)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream())).AutoWrapText(true)
-	];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 20.f))
-	[
-		SNew(STextBlock).Text(FText::FromString(S->T("brand.tagline"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 27)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
+		SNew(STextBlock).Text(FText::FromString(S->T("brand.tagline"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 25)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream())).ShadowOffset(FVector2D(1.f, 1.f)).ShadowColorAndOpacity(HtsUiStyle::Ink()).AutoWrapText(true)
 	];
 	Column->AddSlot().FillHeight(1.f)[ SNullWidget::NullWidget ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ ContinueButton.ToSharedRef() ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ NewButton.ToSharedRef() ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("menu.load_career"), HtsUi::FlowEvent::LoadCareer, false, false, !Context.bHasSave) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("menu.settings"), HtsUi::FlowEvent::OpenSettings) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("menu.credits"), HtsUi::FlowEvent::OpenCredits) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 26.f))[ UiMenuButton(W, S->T("menu.quit"), HtsUi::FlowEvent::Quit, false, true) ];
+	// the buttons sit on a thin painted rule, as in the concept art: a marigold line with a diamond at each end
+	TSharedRef<SVerticalBox> Buttons = SNew(SVerticalBox);
+	Buttons->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ ContinueButton.ToSharedRef() ];
+	Buttons->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ NewButton.ToSharedRef() ];
+	Buttons->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("menu.load_career"), HtsUi::FlowEvent::LoadCareer, false, false, !Context.bHasSave) ];
+	Buttons->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("menu.settings"), HtsUi::FlowEvent::OpenSettings) ];
+	Buttons->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("menu.credits"), HtsUi::FlowEvent::OpenCredits) ];
+	Buttons->AddSlot().AutoHeight()[ UiMenuButton(W, S->T("menu.quit"), HtsUi::FlowEvent::Quit, false, true) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 22.f))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(0.f, 6.f, 22.f, 6.f))
+		[
+			SNew(SBox).WidthOverride(4.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0xE8A317, 0.75f))) ]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[ Buttons ]
+	];
 	Column->AddSlot().AutoHeight()[ UiMenuHints(S, false) ];
 
+	const FSlateBrush* KeyArt = HtsUiArt::MenuKeyArt();
 	ChildSlot
 	[
 		SNew(SOverlay)
-		+ SOverlay::Slot()[ UiMenuFrame(Column, 800.f) ]
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 52.f, 54.f))
+		// the key art fills the screen (the sides are cropped, never stretched); without the file the 3D world behind shows through the same veil as before
+		+ SOverlay::Slot()[ SNew(SScaleBox).Stretch(EStretch::ScaleToFill)[ SNew(SImage).Image(KeyArt) ] ]
+		+ SOverlay::Slot()[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Veil(KeyArt ? 0.0f : 0.20f))).Padding(0.f) ]
+		+ SOverlay::Slot().HAlign(HAlign_Left)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ SNew(SBox).WidthOverride(640.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Veil(0.90f))).Padding(0.f) ] ]
+			+ SHorizontalBox::Slot().AutoWidth()[ SNew(SBox).WidthOverride(360.f)[ SNew(SHtsFade).Colour(HtsUiStyle::Veil(0.90f)) ] ]
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Left)[ SNew(SBox).WidthOverride(640.f).Padding(FMargin(72.f, 44.f, 40.f, 40.f))[ Column ] ]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 40.f, 34.f))
 		[
 			SNew(SBox).WidthOverride(760.f).HAlign(HAlign_Right)
 			[

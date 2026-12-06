@@ -34,6 +34,8 @@ public:
 	/** Loads the files of every region of the world once (the game thread); a second call does nothing. */
 	void Ensure(const HtsWorld::WorldMap& World);
 	const FHtsAtlasRegion* Find(const FString& RegionId) const;
+	/** The relief of one region without the world map (the job board needs only the picture); loads it once, nullptr when the file is missing. Roads are not read. */
+	const FHtsAtlasRegion* LoadRelief(const FString& RegionId);
 
 private:
 	TArray<TUniquePtr<FHtsAtlasRegion>> Regions;

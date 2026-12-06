@@ -170,3 +170,72 @@ HTS_TEST(JobMap_RealPathsJoinEveryRoutePairOnTheRoadsAndLieOnTheRelief)
 	}
 	HTS_CHECK_EQ(Missing, 0);
 }
+
+HTS_TEST(JobMap_TerrainBandsByAltitude)
+{
+	HTS_CHECK_EQ(TerrainBand(0.0), 0);
+	HTS_CHECK_EQ(TerrainBand(434.0), 0);       // Haldwani
+	HTS_CHECK_EQ(TerrainBand(TerrainPlainsMaxM), 1);
+	HTS_CHECK_EQ(TerrainBand(1650.0), 2);      // the upper hills start at 1,500 m
+	HTS_CHECK_EQ(TerrainBand(-50.0), 0);
+	HTS_CHECK_EQ(TerrainBand(std::nan("")), 0);
+}
+
+HTS_TEST(JobMap_JobInTerrainTakesEitherEndAndAnyMatchesAll)
+{
+	HtsJobs::JobData D; std::string Err;
+	HTS_REQUIRE(D.LoadPlaces(MustReadProjectFile("Data/Jobs/places.json"), Err));
+	HTS_REQUIRE(D.LoadYards(MustReadProjectFile("Data/Jobs/yards.json"), Err));
+	HtsJobs::Job J; J.From = "haldwani_mandi"; J.To = "kathgodam_yard";
+	HTS_CHECK(JobInTerrain(D, J, -1));
+	HTS_CHECK(JobInTerrain(D, J, 0));
+	HTS_CHECK(!JobInTerrain(D, J, 2));
+	HtsJobs::Job Ghost; Ghost.From = "ghost"; Ghost.To = "nowhere";
+	HTS_CHECK(JobInTerrain(D, Ghost, -1));     // no filter: everything shows
+	HTS_CHECK(!JobInTerrain(D, Ghost, 1));     // unknown altitude never matches a band
+	// every band has places, so the filter never offers an empty choice
+	int Count[3] = { 0, 0, 0 };
+	for (const HtsJobs::Place& P : D.Places()) { if (const HtsJobs::Yard* Y = D.FindYard(P.Id)) ++Count[TerrainBand(Y->AltM)]; }
+	HTS_CHECK(Count[0] > 0); HTS_CHECK(Count[1] > 0); HTS_CHECK(Count[2] > 0);
+}
+
+HTS_TEST(JobMap_AddKeepsWhatIsThereAndReplacesAPairOfTheSameName)
+{
+	RoutePaths P; std::string Err;
+	HTS_REQUIRE(P.Load(TinyPaths, Err));
+	HTS_REQUIRE(P.Add("{\"routes\":[{\"a\":\"u\",\"b\":\"v\",\"p\":[[1,1],[2,2]]},{\"a\":\"x\",\"b\":\"y\",\"p\":[[5,5],[6,6]]}]}", Err));
+	HTS_CHECK_EQ(P.Count(), static_cast<size_t>(2));   // x|y was replaced, u|v joined
+	std::vector<LatLon> L;
+	HTS_REQUIRE(P.Find("x", "y", L));
+	HTS_CHECK_NEAR(L.front().Lat, 5.0, 1e-9);
+	HTS_CHECK(!P.Add("garbage", Err));
+	HTS_CHECK_EQ(P.Count(), static_cast<size_t>(2));   // a bad second file takes nothing away
+}
+
+// the 1:1 corridor jobs (Data/Jobs/corridor.json): their road paths are baked from graph_v2.json by the tool Debug_BuildCorridorRoutes
+HTS_TEST(JobMap_CorridorRoutesHaveARealRoadPathOfTheMeasuredLength)
+{
+	HtsJobs::JobData D; std::string Err;
+	HTS_REQUIRE(D.LoadPlaces(MustReadProjectFile("Data/Jobs/places.json"), Err));
+	HTS_REQUIRE(D.LoadRoutes(MustReadProjectFile("Data/Jobs/routes.json"), Err));
+	HTS_REQUIRE(D.AddFullScale(MustReadProjectFile("Data/Jobs/corridor.json"), Err));
+	RoutePaths P;
+	HTS_REQUIRE(P.Load(MustReadProjectFile("Data/Ui/job_routes.json"), Err));
+	HTS_REQUIRE(P.Add(MustReadProjectFile("Data/Ui/job_routes_corridor.json"), Err));
+	int Seen = 0;
+	for (const HtsJobs::Route& R : D.Routes())
+	{
+		const HtsJobs::Place* A = D.FindPlace(R.A);
+		const HtsJobs::Place* Bp = D.FindPlace(R.B);
+		if (!A || !Bp || !A->bFullScale) continue;
+		++Seen;
+		std::vector<LatLon> L;
+		HTS_CHECK_MSG(P.Find(R.A, R.B, L), R.A + "|" + R.B);
+		if (L.size() < 2) continue;
+		HTS_CHECK_MSG(DistanceKm(L.front(), { A->Lat, A->Lon }) < 0.5, R.A + " start");      // the yard is on the road, the place lat/lon was read off the map: within 500 m
+		HTS_CHECK_MSG(DistanceKm(L.back(), { Bp->Lat, Bp->Lon }) < 0.5, R.B + " end");
+		const double Km = LengthKm(L);
+		HTS_CHECK_MSG(Km >= R.Km * 0.9 && Km <= R.Km * 1.1, R.A + "|" + R.B + " drawn " + std::to_string(Km) + " km, measured " + std::to_string(R.Km));   // 1:1: the same road, measured the same way (simplifying cuts a few corners)
+	}
+	HTS_CHECK_EQ(Seen, 3);
+}

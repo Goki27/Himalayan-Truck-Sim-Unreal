@@ -161,3 +161,133 @@ HTS_TEST(Debug_BuildJobRoutes)
 	std::fclose(F);
 	HTS_CHECK_EQ(Failed, 0);
 }
+
+/** A tool: bakes Data/Ui/job_routes_corridor.json, the road path of the routes of the 1:1 corridor (Data/Jobs/corridor.json) from the corridor's own road network
+ *  (Data/Map/AlmoraRanikhet/graph_v2.json: OSM ways with samples in transverse-Mercator ground metres, x east, y north).
+ *  The yards of corridor.json are in level metres (x = grid x, y = - grid y). A place is snapped to the nearest station within 150 m; the shortest road over
+ *  the stations (the ways meet at the shared OSM nodes) is simplified to 25 m and written as degrees (local ellipsoidal tangent plane at the grid origin, scale k0:
+ *  under a metre of error within the 25 km of the level; the map shows it to about 100 m).
+ *  Run: run_tests.bat --filter Debug_BuildCorridorRoutes --set build_corridor_routes=1 */
+HTS_TEST(Debug_BuildCorridorRoutes)
+{
+	if (HtsTest::Setting("build_corridor_routes") != "1") return;
+	const std::string OutPath = HtsTest::Setting("out", ProjectFile("Data/Ui/job_routes_corridor.json"));
+	std::string Text, Err;
+	if (!ReadWholeFile(ProjectFile("Data/Map/AlmoraRanikhet/graph_v2.json"), Text)) { HTS_FAIL("cannot read graph_v2.json"); return; }
+	HtsWorld::Json Root;
+	if (!HtsWorld::ParseJson(Text, Root, Err)) { HTS_FAIL("graph_v2.json: " + Err); return; }
+	Text.clear(); Text.shrink_to_fit();
+	const HtsWorld::Json* Grid = Root.Find("grid");
+	const HtsWorld::Json* Roads = Root.Find("roads");
+	const HtsWorld::Json* Junctions = Root.Find("junctions");
+	if (!Grid || !Roads || !Roads->IsArray() || !Junctions || !Junctions->IsArray()) { HTS_FAIL("graph_v2.json has no grid, roads or junctions"); return; }
+	const double Lat0 = Grid->NumberOr("lat0", 0.0), Lon0 = Grid->NumberOr("lon0", 0.0), K0 = Grid->NumberOr("k0", 1.0);
+	// the stations of every way, one vertex each; consecutive stations are joined
+	std::vector<PathPoint> Pos;
+	std::vector<std::vector<std::pair<int, double>>> Adj;
+	std::vector<int> RoadFirst;
+	std::vector<std::vector<double>> RoadS;
+	const auto AddEdge = [&](int A, int B) { const double L = std::hypot(Pos[static_cast<size_t>(A)].X - Pos[static_cast<size_t>(B)].X, Pos[static_cast<size_t>(A)].Y - Pos[static_cast<size_t>(B)].Y); Adj[static_cast<size_t>(A)].push_back({ B, L }); Adj[static_cast<size_t>(B)].push_back({ A, L }); };
+	for (const HtsWorld::Json& R : Roads->Items)
+	{
+		RoadFirst.push_back(static_cast<int>(Pos.size()));
+		RoadS.emplace_back();
+		const HtsWorld::Json* S = R.Find("samples");
+		if (!S || !S->IsArray()) continue;
+		int Prev = -1;
+		for (const HtsWorld::Json& Row : S->Items)
+		{
+			if (Row.Numbers.size() < 3) continue;
+			Pos.push_back(PathPoint{ Row.Numbers[1], Row.Numbers[2] });
+			Adj.emplace_back();
+			RoadS.back().push_back(Row.Numbers[0]);
+			const int V = static_cast<int>(Pos.size()) - 1;
+			if (Prev >= 0) AddEdge(Prev, V);
+			Prev = V;
+		}
+	}
+	// a node two or more ways share joins their stations there
+	for (const HtsWorld::Json& J : Junctions->Items)
+	{
+		const HtsWorld::Json* Rs = J.Find("roads");
+		if (!Rs || !Rs->IsArray()) continue;
+		int First = -1;
+		for (const HtsWorld::Json& Ref : Rs->Items)
+		{
+			const int Ri = static_cast<int>(Ref.NumberOr("road", -1));
+			const double Sv = Ref.NumberOr("s", 0.0);
+			if (Ri < 0 || static_cast<size_t>(Ri) >= RoadS.size() || RoadS[static_cast<size_t>(Ri)].empty()) continue;
+			const std::vector<double>& Ss = RoadS[static_cast<size_t>(Ri)];
+			size_t Best = 0;
+			for (size_t I = 1; I < Ss.size(); ++I) if (std::fabs(Ss[I] - Sv) < std::fabs(Ss[Best] - Sv)) Best = I;
+			const int V = RoadFirst[static_cast<size_t>(Ri)] + static_cast<int>(Best);
+			if (First < 0) First = V; else if (V != First) { Adj[static_cast<size_t>(First)].push_back({ V, 0.0 }); Adj[static_cast<size_t>(V)].push_back({ First, 0.0 }); }
+		}
+	}
+	HtsJobs::JobData D;
+	if (!D.AddFullScale(MustReadProjectFile("Data/Jobs/corridor.json"), Err)) { HTS_FAIL("corridor.json: " + Err); return; }
+	HtsWorld::Json Corr;
+	if (!HtsWorld::ParseJson(MustReadProjectFile("Data/Jobs/corridor.json"), Corr, Err)) { HTS_FAIL("corridor.json: " + Err); return; }
+	const HtsWorld::Json* Yards = Corr.Find("yards");
+	const HtsWorld::Json* CRoutes = Corr.Find("routes");
+	if (!Yards || !CRoutes) { HTS_FAIL("corridor.json has no yards or routes"); return; }
+	const auto Snap2 = [&](const std::string& Id) -> int
+	{
+		for (const HtsWorld::Json& Y : Yards->Items)
+		{
+			if (Y.StringOr("id") != Id) continue;
+			const double X = Y.NumberOr("x", 0.0), Yg = -Y.NumberOr("y", 0.0);
+			int Best = -1; double BestD = 150.0;
+			for (size_t I = 0; I < Pos.size(); ++I) { const double Dd = std::hypot(Pos[I].X - X, Pos[I].Y - Yg); if (Dd < BestD) { BestD = Dd; Best = static_cast<int>(I); } }
+			return Best;
+		}
+		return -1;
+	};
+	// metres of the tangent plane at (Lat0, Lon0): WGS84, scale k0
+	const double A = 6378137.0, E2 = 0.00669437999014, Sin0 = std::sin(Lat0 * 3.14159265358979 / 180.0);
+	const double W = std::sqrt(1.0 - E2 * Sin0 * Sin0);
+	const double M = A * (1.0 - E2) / (W * W * W), Nn = A / W;
+	const auto ToLatLon = [&](double Xm, double Ym) { return HtsWorld::LatLon{ Lat0 + (Ym / (K0 * M)) * 180.0 / 3.14159265358979, Lon0 + (Xm / (K0 * Nn * std::cos(Lat0 * 3.14159265358979 / 180.0))) * 180.0 / 3.14159265358979 }; };
+	HtsWorld::JsonWriter Wr;
+	Wr.BeginObject().Key("version").Int(1).Key("unit").Str("degrees; path along the 1:1 corridor road network (graph_v2.json), simplified to 25 m").Key("source").Str("graph_v2.json via Debug_BuildCorridorRoutes").Key("routes").BeginArray();
+	int Written = 0, Failed = 0;
+	for (const HtsWorld::Json& R : CRoutes->Items)
+	{
+		const std::string Ia = R.StringOr("a"), Ib = R.StringOr("b");
+		const int Sa = Snap2(Ia), Sb = Snap2(Ib);
+		if (Sa < 0 || Sb < 0) { ++Failed; std::printf("  no snap %s|%s\n", Ia.c_str(), Ib.c_str()); continue; }
+		std::vector<double> Dist(Pos.size(), 1e30);
+		std::vector<int> Prev(Pos.size(), -1);
+		using Item = std::pair<double, int>;
+		std::priority_queue<Item, std::vector<Item>, std::greater<Item>> Q;
+		Dist[static_cast<size_t>(Sa)] = 0.0; Q.emplace(0.0, Sa);
+		while (!Q.empty())
+		{
+			const auto [Dd, U] = Q.top(); Q.pop();
+			if (Dd > Dist[static_cast<size_t>(U)]) continue;
+			if (U == Sb) break;
+			for (const auto& [V, L] : Adj[static_cast<size_t>(U)]) if (Dd + L < Dist[static_cast<size_t>(V)]) { Dist[static_cast<size_t>(V)] = Dd + L; Prev[static_cast<size_t>(V)] = U; Q.emplace(Dd + L, V); }
+		}
+		if (Dist[static_cast<size_t>(Sb)] > 1e29) { ++Failed; std::printf("  no path %s|%s\n", Ia.c_str(), Ib.c_str()); continue; }
+		std::vector<HtsUi::Atlas::Pt> Line;
+		for (int V = Sb; V >= 0; V = Prev[static_cast<size_t>(V)]) Line.push_back({ Pos[static_cast<size_t>(V)].X, Pos[static_cast<size_t>(V)].Y });
+		std::reverse(Line.begin(), Line.end());
+		const std::vector<HtsUi::Atlas::Pt> Simple = HtsUi::Atlas::Simplify(Line, 25.0);
+		std::printf("  %s|%s: %.2f km along %zu stations, %zu points drawn\n", Ia.c_str(), Ib.c_str(), Dist[static_cast<size_t>(Sb)] / 1000.0, Line.size(), Simple.size());
+		Wr.BeginObject().Key("a").Str(Ia).Key("b").Str(Ib).Key("p").BeginArray();
+		for (const HtsUi::Atlas::Pt& P : Simple)
+		{
+			const HtsWorld::LatLon L = ToLatLon(P.X, P.Y);
+			Wr.BeginArray().Num(std::round(L.Lat * 1e5) / 1e5).Num(std::round(L.Lon * 1e5) / 1e5).EndArray();
+		}
+		Wr.EndArray().EndObject();
+		++Written;
+	}
+	Wr.EndArray().EndObject();
+	std::printf("%d corridor paths, %d without\n", Written, Failed);
+	std::FILE* F = std::fopen(OutPath.c_str(), "wb");
+	if (!F) { HTS_FAIL("cannot write " + OutPath); return; }
+	std::fwrite(Wr.Output().data(), 1, Wr.Output().size(), F);
+	std::fclose(F);
+	HTS_CHECK_EQ(Failed, 0);
+}

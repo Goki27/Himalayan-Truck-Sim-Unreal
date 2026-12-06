@@ -164,11 +164,12 @@ namespace HtsUi::Atlas
 	{
 		struct Stop { double T, R, G, B; };
 		static const Stop Stops[] = {
-			{ 0.00, 0.38, 0.46, 0.26 },   // the plains: olive green
-			{ 0.20, 0.55, 0.58, 0.30 },   // the fields: yellow green
-			{ 0.45, 0.74, 0.62, 0.36 },   // the foothills: ochre
-			{ 0.70, 0.64, 0.50, 0.36 },   // the slopes: warm brown
-			{ 1.00, 0.92, 0.90, 0.84 },   // rock and snow: pale
+			{ 0.00, 0.17, 0.28, 0.17 },   // the valleys: deep forest green (painted-board palette, a design value)
+			{ 0.25, 0.25, 0.36, 0.20 },   // the lower slopes: pine
+			{ 0.50, 0.38, 0.41, 0.26 },   // the terraces and meadows: olive
+			{ 0.72, 0.47, 0.44, 0.38 },   // bare rock: warm grey
+			{ 0.88, 0.64, 0.65, 0.68 },   // the high crags: cool grey
+			{ 1.00, 0.94, 0.96, 0.99 },   // snow
 		};
 		const double T = Clamp01(T01);
 		for (size_t I = 1; I < sizeof(Stops) / sizeof(Stops[0]); ++I)
@@ -178,7 +179,7 @@ namespace HtsUi::Atlas
 			const auto L = [&](double A, double B) { return AtlasByte(255.0 * (A + (B - A) * K)); };
 			return Rgb{ L(Stops[I - 1].R, Stops[I].R), L(Stops[I - 1].G, Stops[I].G), L(Stops[I - 1].B, Stops[I].B) };
 		}
-		return Rgb{ AtlasByte(255.0 * Stops[4].R), AtlasByte(255.0 * Stops[4].G), AtlasByte(255.0 * Stops[4].B) };
+		return Rgb{ AtlasByte(255.0 * Stops[5].R), AtlasByte(255.0 * Stops[5].G), AtlasByte(255.0 * Stops[5].B) };
 	}
 
 	Rgb Texel(uint8_t Shade, uint8_t Elev, uint8_t River)

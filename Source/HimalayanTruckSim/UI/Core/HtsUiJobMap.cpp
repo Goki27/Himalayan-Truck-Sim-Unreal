@@ -41,6 +41,11 @@ namespace HtsUi::JobMap
 	bool RoutePaths::Load(std::string_view Text, std::string& Error)
 	{
 		Items.clear();
+		return Add(Text, Error);
+	}
+
+	bool RoutePaths::Add(std::string_view Text, std::string& Error)
+	{
 		HtsWorld::Json Root;
 		if (!HtsWorld::ParseJson(Text, Root, Error)) return false;
 		const HtsWorld::Json* Routes = Root.Find("routes");
@@ -143,5 +148,22 @@ namespace HtsUi::JobMap
 		std::vector<size_t> Out;
 		for (size_t I = 0; I < Jobs.size(); ++I) if (Jobs[I].From == PlaceId || Jobs[I].To == PlaceId) Out.push_back(I);
 		return Out;
+	}
+}
+
+namespace HtsUi::JobMap
+{
+	int TerrainBand(double AltM)
+	{
+		if (!(AltM >= TerrainPlainsMaxM)) return 0;   // also NaN and negative
+		return AltM < TerrainLowerMaxM ? 1 : 2;
+	}
+
+	bool JobInTerrain(const HtsJobs::JobData& Data, const HtsJobs::Job& J, int Band)
+	{
+		if (Band < 0) return true;
+		for (const std::string* Id : { &J.From, &J.To })
+			if (const HtsJobs::Yard* Y = Data.FindYard(*Id)) if (TerrainBand(Y->AltM) == Band) return true;
+		return false;
 	}
 }
