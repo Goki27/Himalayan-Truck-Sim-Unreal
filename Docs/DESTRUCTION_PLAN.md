@@ -1,0 +1,24 @@
+# Destruction of roadside props (producer order 6 Dec 2026)
+
+Producer: "any crate, any stall: if our truck hits it we want real-life destruction, it should happen like it can happen in real." This is a core feature for an award-level driving game, so it is built on the mechanics of the hit, not on a canned animation.
+
+## How a hit is decided (built, tested: `World/Core/HtsDestruct.*`, `Tests/WorldCore/Test_Destruct.cpp`)
+- Two bodies close at a speed. The energy the prop absorbs is `E = 1/2 * mu * v^2 * (1 - e^2)` with the reduced mass `mu = mi*mp/(mi+mp)` and the prop's restitution `e`.
+- `E` against the prop's own energies (`Data/Destruct/props.json`): below the topple energy nothing happens; topple energy: the prop falls over; from half the break energy: some of its pre-fractured pieces break loose (more with more energy); at the break energy: every piece is released.
+- The truck loses `mp*v*(1+e)/(mi+mp)` of speed: a 60 kg crate stack costs an 8 t truck about 0.1 m/s, a 300 kg stall costs more, a 2 t masonry shrine is a real obstacle.
+- Hostile inputs (NaN, negative, infinite speed, zero mass, a broken props file) never give a NaN energy or a crash (tests).
+
+## Honest status of the numbers
+Every number in `props.json` is a DESIGN VALUE (labelled in each entry). Risk: too tough = props feel like cardboard in reverse, too fragile = every touch is a mess. To calibrate: (1) pick real references (USDA Wood Handbook for timber strength, frangible sign-post crash tests, NHAI / IRC practice for breakaway posts), (2) drop tests in the engine with a real mass dropped from a known height onto each prop, compare the break height with the energy in the file, (3) a short video comparison of a real crate or stall being hit. Until then the file says "design value".
+
+## What is still to build (in this order)
+1. **Models into the engine.** The producer's Meshy models are filed in `HimalayanTruckSim 5.9/AssetDrop/040..049` (glb: tea stall, bus shelter, shrine, sacks, crates, tarp load, cab garland, cow, dog, rock pile). They need: import, scale to real size (a crate about 0.5 m), a collision hull, a cleaned material, then licence check (Meshy output terms) before shipping.
+2. **Pre-fracture in Blender** (one fracture recipe per material, `Tools/blender/`): wood = planks and slats along the grain, tin = bent sheets, masonry = chunks, sacks = a slumped heap, rocks = pieces. Pieces are named `<prop>_p01..pNN` so `pieces` in the file matches the mesh.
+3. **`AHtsBreakableProp`** (engine glue): the intact mesh while untouched; on a vehicle hit (the truck body's contact impulse, mass and closing speed) it calls `HtsDestruct::Resolve`, then swaps to the piece meshes as simulated bodies with the given speed in a cone away from the impactor, and the truck feels the speed loss. Topple = the intact mesh simulated as one body.
+4. **Budget** (Docs/PERFORMANCE.md): at most N live debris bodies in the world, oldest pieces sleep then fade after about 30 s, far pieces are never simulated, Nanite on intact meshes. Measured on the laptop before it ships.
+5. **Cargo crates on the truck** use the same rules (a hard stop breaks the load), tied to the damage and the job payment.
+6. **Sound and dust**: wood crack, tin crash, stone thud per material (the SFX set), dust puff by material.
+7. **Animals and people** are not destroyed (a hit on a cow or dog is a different system: braking, penalty, no gore); this plan covers objects only.
+
+## Rules followed
+Tests first (red, then green), plain-C++ core, design values labelled with their risk, no feature code that cannot be tested headless, the engine glue proven in a capture before it is called done.

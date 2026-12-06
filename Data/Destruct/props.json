@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "_note": "Roadside props that break when a vehicle hits them (Docs/DESTRUCTION_PLAN.md). EVERY NUMBER HERE IS A DESIGN VALUE (basis in each entry) until drop tests and the references named in the plan calibrate it; risk: a prop too tough makes the world feel like cardboard-in-reverse, too fragile makes every touch a mess. mass_kg: the whole prop; break_j: energy the prop absorbs before every connection gives way; topple_j: energy that tips it over; pieces: the pre-fractured parts the engine releases; restitution: 0..1.",
+  "props": [
+    {"id": "crate_stack", "material": "wood", "mass_kg": 60, "pieces": 12, "break_j": 400, "topple_j": 60, "restitution": 0.2, "basis": "design value: 12 thin pine fruit crates with apples, slats a few mm thick"},
+    {"id": "sack_stack", "material": "jute", "mass_kg": 400, "pieces": 8, "break_j": 3000, "topple_j": 800, "restitution": 0.05, "basis": "design value: 16 jute sacks of 25 kg tied, they slump and burst, never bounce"},
+    {"id": "tea_stall", "material": "wood_tin", "mass_kg": 300, "pieces": 24, "break_j": 6000, "topple_j": 2500, "restitution": 0.1, "basis": "design value: wooden posts and rusted tin sheets, light roadside construction"},
+    {"id": "bus_shelter", "material": "concrete_tin", "mass_kg": 1200, "pieces": 16, "break_j": 20000, "topple_j": 9000, "restitution": 0.1, "basis": "design value: thin concrete posts with a tin roof"},
+    {"id": "shrine", "material": "masonry", "mass_kg": 2000, "pieces": 14, "break_j": 90000, "topple_j": 30000, "restitution": 0.05, "basis": "design value: whitewashed masonry; a fast heavy truck is needed to break it (and the story should punish that)"},
+    {"id": "milestone", "material": "stone", "mass_kg": 150, "pieces": 3, "break_j": 3000, "topple_j": 900, "restitution": 0.1, "basis": "design value: a painted stone post, breaks into 3"},
+    {"id": "sign_pole", "material": "steel", "mass_kg": 60, "pieces": 2, "break_j": 1800, "topple_j": 300, "restitution": 0.15, "basis": "design value: thin steel pole bending at the base; pieces = pole + sign"},
+    {"id": "wooden_fence", "material": "wood", "mass_kg": 40, "pieces": 6, "break_j": 500, "topple_j": 100, "restitution": 0.2, "basis": "design value: a field fence panel of rough posts and rails"},
+    {"id": "rock_pile", "material": "loose_rock", "mass_kg": 500, "pieces": 10, "break_j": 4000, "topple_j": 0, "restitution": 0.05, "basis": "design value: a landslide debris pile, scatters when driven into"}
+  ]
+}
