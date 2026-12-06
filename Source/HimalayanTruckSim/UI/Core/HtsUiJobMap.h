@@ -59,6 +59,16 @@ namespace HtsUi::JobMap
 		std::unordered_map<std::string, std::vector<LatLon>> Items;   // "a|b"
 	};
 
+	/** A name written on the map (a town or a peak): both languages, the place, and for a peak its published height in metres (0 for a town). */
+	struct Label
+	{
+		std::string En, Hi;
+		LatLon At;
+		double PeakM = 0.0;
+	};
+	/** {"labels":[{"en","hi","lat","lon","peak_m"?}]}: false with the reason when the text is not that. An entry without a name or with a point off the globe is skipped; a missing Hindi name is the English one. */
+	bool LoadLabels(std::string_view Text, std::vector<Label>& Out, std::string& Error);
+
 	/** The route of a job: the baked road path, or a flagged straight line between the two places. False when a place is unknown to the data. */
 	bool RouteForJob(const RoutePaths& Paths, const HtsJobs::JobData& Data, const std::string& From, const std::string& To, RouteResult& Out);
 

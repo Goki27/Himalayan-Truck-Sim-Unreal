@@ -57,6 +57,14 @@ void SHtsJobMap::Construct(const FArguments& InArgs)
 	OnPlaceClicked = InArgs._OnPlaceClicked;
 	FontName = HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 24);
 	FontSmall = HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 19);
+	FString LabelText;
+	if (FFileHelper::LoadFileToString(LabelText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Data/Ui/map_labels.json"))))
+	{
+		const FTCHARToUTF8 Utf8(*LabelText);
+		std::vector<HtsUi::JobMap::Label> Loaded;
+		std::string LabelError;
+		if (HtsUi::JobMap::LoadLabels(std::string_view(Utf8.Get(), static_cast<size_t>(Utf8.Length())), Loaded, LabelError)) for (const HtsUi::JobMap::Label& L : Loaded) Labels.Add(L);
+	}
 	SetCanTick(true);
 	SetClipping(EWidgetClipping::ClipToBounds);   // the 3D relief reaches past the edges
 }
@@ -128,7 +136,7 @@ void SHtsJobMap::FitTargets(FView& Out) const
 	const double Lat0 = (LatMin + LatMax) * 0.5;
 	const double Aspect = LastSize.Y > 1.f ? LastSize.X / LastSize.Y : 1.4;
 	const double LonSpanScaled = (LonMax - LonMin) * FMath::Cos(Lat0 * JobMapDegToRad);
-	const double Need = FMath::Max((LatMax - LatMin) * 1.0, LonSpanScaled / Aspect) * 1.55;   // a margin of about a fifth on every side (design value)
+	const double Need = FMath::Max((LatMax - LatMin) * 1.0, LonSpanScaled / Aspect) * (Is3D() ? 1.7 : 1.55);   // a margin of about a fifth on every side, more in 3D where the surroundings with their names are the point (design values)
 	Out.Lat = Lat0;
 	Out.Lon = (LonMin + LonMax) * 0.5;
 	Out.SpanLat = FMath::Clamp(Need, 0.14, 4.0);   // not closer than about 15 km (the relief is 270 m a cell, about 6 px at that size), not wider than the region
@@ -211,9 +219,10 @@ bool SHtsJobMap::PlaceScreenPos(const FString& PlaceId, FVector2f& Out) const
 	return false;
 }
 
-bool SHtsJobMap::ChipHit(const FVector2f& Local) const
+int32 SHtsJobMap::ChipAt(const FVector2f& Local) const
 {
-	return Local.X >= LastSize.X - 98.f && Local.X <= LastSize.X - 10.f && Local.Y >= 10.f && Local.Y <= 46.f;
+	if (ZMax <= 0.0 || Local.Y < 10.f || Local.Y > 46.f || Local.X < LastSize.X - 120.f || Local.X > LastSize.X - 10.f) return 0;
+	return Local.X < LastSize.X - 65.f ? 2 : 3;
 }
 
 void SHtsJobMap::ZoomBy(double Notches)
@@ -246,7 +255,7 @@ FReply SHtsJobMap::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEv
 	FReply Reply = FReply::Handled().ReleaseMouseCapture();
 	if (bWasDragged) return Reply;   // a drag is not a click
 	const FVector2f Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	if (ChipHit(Local)) { Set3D(!b3D); return Reply; }
+	if (const int32 Half = ChipAt(Local)) { Set3D(Half == 3); return Reply; }
 	const FString Id = PlaceAt(Local);
 	if (!Id.IsEmpty()) OnPlaceClicked.ExecuteIfBound(Id);
 	return Reply;
@@ -274,7 +283,7 @@ FReply SHtsJobMap::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 	const FString Id = PlaceAt(Local);
 	HoverPin = INDEX_NONE;
 	for (int32 I = 0; I < Pins.Num(); ++I) if (Pins[I].Id == Id && !Id.IsEmpty()) HoverPin = I;
-	bOverChip = ChipHit(Local);
+	bOverChip = ChipAt(Local) != 0;
 	return FReply::Unhandled();
 }
 
@@ -318,7 +327,7 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 		const double HalfLon = HalfLat * (Size.X / FMath::Max(1.f, Size.Y)) / FMath::Cos(Current.Lat * JobMapDegToRad);
 		const double LatN = Current.Lat + HalfLat * 1.9, LatS = Current.Lat - HalfLat * 1.0;
 		const double LonW = Current.Lon - HalfLon * 1.45, LonE = Current.Lon + HalfLon * 1.45;
-		constexpr int32 Nx = 80, Ny = 56;
+		constexpr int32 Nx = 128, Ny = 88;   // the picture is twice as sharp since the 152 m bake: the grid follows
 		const FSlateRenderTransform Xf = G.ToPaintGeometry().GetAccumulatedRenderTransform();
 		TArray<FSlateVertex> Verts;
 		TArray<SlateIndex> Idx;
@@ -459,6 +468,32 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 	End(EndFrom, EndTo, HtsUiStyle::Marigold());
 	End(EndTo, EndFrom, HtsUiStyle::Red());
 
+	// the names around the route: the towns and the peaks of the region, small, never over a pin, a card or another name
+	{
+		const bool bHindi = Sys() && Sys()->GetLanguage() == HtsUi::Lang::Hi;
+		TArray<FSlateRect> Taken;
+		for (const FPin& P : Pins) { const FVector2f C = ToScreen(P.At, Current, Size); Taken.Add(FSlateRect(C.X - 30.f, C.Y - 24.f, C.X + 340.f, C.Y + 40.f)); }   // a pin and its name card
+		for (int32 Pass = 0; Pass < 2; ++Pass)   // the peaks first: they are the landmarks
+			for (const HtsUi::JobMap::Label& L : Labels)
+			{
+				if ((L.PeakM > 0.0) != (Pass == 0)) continue;
+				const FVector2f C = ToScreen(L.At, Current, Size);
+				const FString Name = HtsUiStyle::FromUtf8(bHindi ? L.Hi : L.En) + (L.PeakM > 0.0 && Sys() ? TEXT("  ") + Sys()->Num(L.PeakM, 0) + TEXT(" m") : FString());
+				const FVector2f Ts = Measure->Measure(Name, FontSmall);
+				const FSlateRect R(C.X - 6.f, C.Y - Ts.Y * 0.5f - 2.f, C.X + 14.f + Ts.X, C.Y + Ts.Y * 0.5f + 2.f);
+				if (R.Left < 6.f || R.Top < 6.f || R.Right > Size.X - 6.f || R.Bottom > Size.Y - 36.f) continue;
+				bool bFree = true;
+				for (const FSlateRect& T : Taken) if (FSlateRect::DoRectanglesIntersect(T, R)) { bFree = false; break; }
+				if (!bFree) continue;
+				Taken.Add(R);
+				const FLinearColor Tone = L.PeakM > 0.0 ? HtsUiStyle::Marigold() : HtsUiStyle::Cream();
+				Diamond(C, L.PeakM > 0.0 ? 11.f : 8.f, HtsUiStyle::Hex(0x05090C), 18);
+				Diamond(C, L.PeakM > 0.0 ? 7.f : 5.f, Tone, 19);
+				Text(Name, FVector2f(C.X + 11.f, C.Y - Ts.Y * 0.5f) + FVector2f(1.f, 1.f), FontSmall, HtsUiStyle::Hex(0x05090C, 0.9f), 19);
+				Text(Name, FVector2f(C.X + 11.f, C.Y - Ts.Y * 0.5f), FontSmall, JobMapA(Tone, 0.95f), 20);
+			}
+	}
+
 	// the compass at the top left and the scale bar and the credit at the bottom
 	{
 		const FVector2f C(64.f, 70.f);
@@ -476,7 +511,7 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 		const double KmPerPx = Current.SpanLat * 111.195 / FMath::Max(1.f, Size.Y);
 		static const double Steps[] = { 1, 2, 5, 10, 20, 50, 100 };
 		double Km = Steps[0];
-		for (const double S : Steps) if (S / KmPerPx <= 190.0) Km = S;
+		for (const double S : Steps) if (S / KmPerPx <= 130.0) Km = S;
 		const float Len = static_cast<float>(Km / KmPerPx);
 		const FVector2f P0(24.f, Size.Y - 34.f);
 		Lines(TArray<FVector2f>{ P0 + FVector2f(0.f, -7.f), P0, P0 + FVector2f(Len, 0.f), P0 + FVector2f(Len, -7.f) }, HtsUiStyle::Cream(), 2.f, 20);
@@ -488,12 +523,16 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 	// the view switch at the top right: the tilted relief with real heights, or the flat painted map (only offered when the heights could be fitted)
 	if (ZMax > 0.0)
 	{
-		const FString Label = b3D ? TEXT("3D") : TEXT("Flat");
-		const FVector2f Pos(Size.X - 98.f, 10.f), Sz(88.f, 36.f);
-		Box(Pos - FVector2f(1.5f, 1.5f), Sz + FVector2f(3.f, 3.f), b3D ? HtsUiStyle::Marigold() : HtsUiStyle::Hex(0x32454E), 24, HtsUiStyle::Rounded8());
+		// two halves, the lit one is the view in use
+		const FVector2f Pos(Size.X - 120.f, 10.f), Sz(110.f, 36.f);
+		Box(Pos - FVector2f(1.5f, 1.5f), Sz + FVector2f(3.f, 3.f), HtsUiStyle::Hex(0x32454E), 24, HtsUiStyle::Rounded8());
 		Box(Pos, Sz, HtsUiStyle::Hex(0x0B1216, 0.92f), 25, HtsUiStyle::Rounded8());
-		const FVector2f Ts = Measure->Measure(Label, FontName);
-		Text(Label, Pos + (Sz - Ts) * 0.5f, FontName, b3D ? HtsUiStyle::Marigold() : HtsUiStyle::Cream(), 26);
+		const bool bOn3D = b3D;
+		const FVector2f Half(55.f, 36.f);
+		Box(Pos + FVector2f(bOn3D ? 55.f : 0.f, 0.f), Half, HtsUiStyle::Hex(0xFFC62E, 0.95f), 26, HtsUiStyle::Rounded8());
+		const FVector2f A = Measure->Measure(TEXT("2D"), FontName), B = Measure->Measure(TEXT("3D"), FontName);
+		Text(TEXT("2D"), Pos + FVector2f((Half.X - A.X) * 0.5f, (Half.Y - A.Y) * 0.5f), FontName, bOn3D ? HtsUiStyle::Cream() : HtsUiStyle::Ink(), 27);
+		Text(TEXT("3D"), Pos + FVector2f(55.f + (Half.X - B.X) * 0.5f, (Half.Y - B.Y) * 0.5f), FontName, bOn3D ? HtsUiStyle::Ink() : HtsUiStyle::Cream(), 27);
 	}
 	return LayerId + 30;
 }

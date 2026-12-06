@@ -10,6 +10,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "UI/Core/HtsUiCue.h"
 #include "UI/Core/HtsUiFlow.h"
+#include "UI/Core/HtsUiSamples.h"
 #include "Vehicle/Core/HtsAudMenu.h"
 #include "HtsMenuAudio.generated.h"
 
@@ -17,6 +18,13 @@ class UHtsUiSubsystem;
 
 /** The settings screen's bus volumes for the world's game instance (all 1 without a UI subsystem): HtsAud::BusGain of each slider, master included unless the engine applies it. */
 HIMALAYANTRUCKSIM_API void HtsReadBusVolumes(const UWorld* World, float& Engine, float& WorldBus, float* Music = nullptr, float* Ui = nullptr);
+
+/** The recorded front-end sounds (Data/AudioUi), decoded off the game thread and handed to the voice in one piece. */
+struct FHtsMenuSampleSet
+{
+	HtsUi::Samples::Pcm Sfx[4];
+	HtsUi::Samples::Pcm Music[HtsUi::Samples::MusicCount];
+};
 
 /** The voice: renders HtsAud::MenuSynth on the audio thread. The game thread hands it the mix targets and the UI sounds to start (a short lock). */
 UCLASS(ClassGroup = (Hts))
@@ -30,6 +38,10 @@ public:
 
 	void PushMix(const HtsAud::MenuMixIn& Mix);
 	void QueueSound(HtsAud::UiSound Sound);
+	/** A recorded UI sound; it is only played when the set has arrived (HasSamples), else the caller uses the synthesised one. */
+	void QueueSample(HtsUi::Samples::Slot Slot);
+	void GiveSamples(TSharedPtr<FHtsMenuSampleSet, ESPMode::ThreadSafe> Set);
+	bool HasSample(HtsUi::Samples::Slot Slot) const;
 
 protected:
 	virtual bool Init(int32& SampleRate) override;
@@ -40,6 +52,11 @@ private:
 	HtsAud::MenuMixIn Pending;                     // under Lock
 	TArray<HtsAud::UiSound> Queued;                // under Lock
 	TArray<HtsAud::UiSound> Taken;                 // audio thread
+	TArray<HtsUi::Samples::Slot> QueuedSlots;       // under Lock
+	TArray<HtsUi::Samples::Slot> TakenSlots;        // audio thread
+	TSharedPtr<FHtsMenuSampleSet, ESPMode::ThreadSafe> PendingSet;   // under Lock
+	HtsUi::Samples::Player Samples;                 // audio thread
+	TAtomic<uint32> SlotMask{ 0 };                  // which recorded UI sounds are loaded, readable from the game thread
 	TUniquePtr<HtsAud::MenuSynth> Synth;           // made in Init, then only the audio thread touches it
 };
 

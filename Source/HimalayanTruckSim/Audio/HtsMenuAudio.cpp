@@ -3,7 +3,10 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Async/Async.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "UI/HtsUiSubsystem.h"
 
@@ -73,11 +76,29 @@ void UHtsMenuSynthComponent::QueueSound(HtsAud::UiSound Sound)
 	if (Queued.Num() < 32) Queued.Add(Sound);
 }
 
+void UHtsMenuSynthComponent::QueueSample(HtsUi::Samples::Slot Slot)
+{
+	FScopeLock L(&Lock);
+	if (QueuedSlots.Num() < 32) QueuedSlots.Add(Slot);
+}
+
+void UHtsMenuSynthComponent::GiveSamples(TSharedPtr<FHtsMenuSampleSet, ESPMode::ThreadSafe> Set)
+{
+	FScopeLock L(&Lock);
+	PendingSet = MoveTemp(Set);
+}
+
+bool UHtsMenuSynthComponent::HasSample(HtsUi::Samples::Slot Slot) const
+{
+	return (SlotMask.Load() >> static_cast<uint32>(Slot)) & 1u;
+}
+
 bool UHtsMenuSynthComponent::Init(int32& SampleRate)
 {
 	NumChannels = 2;
 	Synth = MakeUnique<HtsAud::MenuSynth>(SampleRate > 0 ? static_cast<float>(SampleRate) : 48000.f, 1u);
 	Taken.Reserve(32);
+	TakenSlots.Reserve(32);
 	return true;
 }
 
@@ -89,15 +110,32 @@ int32 UHtsMenuSynthComponent::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 		return FMath::Max(0, NumSamples);
 	}
 	HtsAud::MenuMixIn Mix;
+	TSharedPtr<FHtsMenuSampleSet, ESPMode::ThreadSafe> NewSet;
 	{
 		FScopeLock L(&Lock);
 		Mix = Pending;
 		Taken.Reset();
 		Taken.Append(Queued);
 		Queued.Reset();
+		TakenSlots.Reset();
+		TakenSlots.Append(QueuedSlots);
+		QueuedSlots.Reset();
+		NewSet = MoveTemp(PendingSet);
+	}
+	if (NewSet.IsValid())
+	{
+		uint32 Mask = 0;
+		for (int32 I = 0; I < 4; ++I) { Samples.SetSlot(static_cast<HtsUi::Samples::Slot>(I), MoveTemp(NewSet->Sfx[I])); if (Samples.HasSlot(static_cast<HtsUi::Samples::Slot>(I))) Mask |= 1u << I; }
+		for (int32 I = 0; I < HtsUi::Samples::MusicCount; ++I) Samples.SetMusic(I, MoveTemp(NewSet->Music[I]));
+		SlotMask.Store(Mask);
 	}
 	for (HtsAud::UiSound S : Taken) Synth->Play(S);
-	Synth->Render(OutAudio, NumSamples / 2, Mix);
+	for (HtsUi::Samples::Slot S : TakenSlots) Samples.Play(S);
+	// the recorded music replaces the synthesised score (the valley ambience stays synthesised)
+	HtsAud::MenuMixIn SynthMix = Mix;
+	if (Samples.HasMusic()) SynthMix.Music = 0.f;
+	Synth->Render(OutAudio, NumSamples / 2, SynthMix);
+	Samples.Render(OutAudio, NumSamples / 2, Synth->SampleRate(), Samples.HasMusic() ? Mix.Music : 0.f, Mix.Ui);
 	return NumSamples;
 }
 
@@ -120,6 +158,24 @@ void UHtsMenuAudioSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Voice = NewObject<UHtsMenuSynthComponent>(Host, TEXT("HtsMenuVoice"));
 	Voice->RegisterComponent();
 	Voice->Start();
+
+	// the recorded sounds: read and decoded on a worker, handed over in one piece (until then the synthesised ones play)
+	TWeakObjectPtr<UHtsMenuSynthComponent> WeakVoice = Voice;
+	Async(EAsyncExecution::ThreadPool, [WeakVoice]()
+	{
+		auto Set = MakeShared<FHtsMenuSampleSet, ESPMode::ThreadSafe>();
+		int32 Loaded = 0;
+		auto Read = [](const char* Rel, HtsUi::Samples::Pcm& Out)
+		{
+			TArray<uint8> Bytes;
+			if (!FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectDir() / UTF8_TO_TCHAR(Rel)), FILEREAD_Silent)) return false;
+			return HtsUi::Samples::ParseWav16(std::vector<uint8_t>(Bytes.GetData(), Bytes.GetData() + Bytes.Num()), Out);
+		};
+		for (int32 I = 0; I < 4; ++I) Loaded += Read(HtsUi::Samples::SlotFile(static_cast<HtsUi::Samples::Slot>(I)), Set->Sfx[I]) ? 1 : 0;
+		for (int32 I = 0; I < HtsUi::Samples::MusicCount; ++I) Loaded += Read(HtsUi::Samples::MusicFile(I), Set->Music[I]) ? 1 : 0;
+		UE_LOG(LogHtsMenuAudio, Display, TEXT("Menu audio: %d of %d recorded files loaded (Data/AudioUi)"), Loaded, 4 + HtsUi::Samples::MusicCount);
+		AsyncTask(ENamedThreads::GameThread, [WeakVoice, Set]() { if (UHtsMenuSynthComponent* V = WeakVoice.Get()) V->GiveSamples(Set); });
+	});
 	const UGameInstance* GI = InWorld.GetGameInstance();
 	if (UHtsUiSubsystem* Ui = GI ? GI->GetSubsystem<UHtsUiSubsystem>() : nullptr)
 	{
@@ -130,6 +186,8 @@ void UHtsMenuAudioSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void UHtsMenuAudioSubsystem::OnCue(HtsUi::Cue C, HtsUi::Screen S)
 {
+	HtsUi::Samples::Slot Rec;
+	if (Voice && HtsUi::Samples::SlotForCue(C, Rec) && Voice->HasSample(Rec)) { Voice->QueueSample(Rec); return; }   // the recorded click replaces the synthesised one
 	switch (C)
 	{
 	case HtsUi::Cue::ScreenShown:
@@ -183,7 +241,7 @@ void UHtsMenuAudioSubsystem::Tick(float DeltaTime)
 		if (!bLoggedStart && bScene)
 		{
 			bLoggedStart = true;
-			UE_LOG(LogHtsMenuAudio, Display, TEXT("Menu audio: music %.2f, ambience %.2f, ui %.2f (synthesised: tanpura, flute, pad, wind, birds, far horn, ui sounds)"), Mix.Music, Mix.Ambience, Mix.Ui);
+			UE_LOG(LogHtsMenuAudio, Display, TEXT("Menu audio: music %.2f, ambience %.2f, ui %.2f (recorded music and UI sounds from Data/AudioUi once loaded; valley ambience and the screen whoosh stay synthesised)"), Mix.Music, Mix.Ambience, Mix.Ui);
 		}
 	}
 	Voice->PushMix(Mix);

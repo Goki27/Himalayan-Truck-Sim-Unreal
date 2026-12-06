@@ -793,7 +793,7 @@ void SHtsGarage::Build()
 	Left->AddSlot().AutoHeight()[ UiJobText(S->T("garage.company_title"), HtsUiStyle::EFont::Display, 92, HtsUiStyle::Marigold(), false) ];
 	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 14.f))
 	[
-		UiJobText(S->T(C.Company.c_str()) + TEXT("  |  ") + HtsUiStyle::FromUtf8(C.DriverName), HtsUiStyle::EFont::UiSemi, 26, HtsUiStyle::Cream())
+		UiJobText((C.Company.empty() ? FString() : S->T(C.Company.c_str()) + TEXT("  |  ")) + HtsUiStyle::FromUtf8(C.DriverName), HtsUiStyle::EFont::UiSemi, 26, HtsUiStyle::Cream())
 	];
 	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ UiJobText(S->T("garage.truck"), HtsUiStyle::EFont::UiSemi, 24, HtsUiStyle::Muted(), false) ];
 	Left->AddSlot().FillHeight(1.f)[ SNew(SScrollBox).ScrollBarVisibility(EVisibility::Collapsed) + SScrollBox::Slot()[ List ] ];

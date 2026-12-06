@@ -268,3 +268,38 @@ HTS_TEST(JobMap_BreakAttempts_OddInputsNeverCrashOrLie)
 	HTS_CHECK(!P.Find("c", "d", L));
 	HTS_CHECK(P.Find("e", "f", L));
 }
+
+// ---------------------------------------------------------------------------------------------- the names around the routes
+
+HTS_TEST(JobMap_Labels_TheShippedFileLoadsWithBothLanguagesInsideTheRelief)
+{
+	std::vector<HtsUi::JobMap::Label> L;
+	std::string Err;
+	HTS_REQUIRE(HtsUi::JobMap::LoadLabels(MustReadProjectFile("Data/Ui/map_labels.json"), L, Err));
+	HTS_CHECK(L.size() >= 14);
+	int Peaks = 0;
+	for (const HtsUi::JobMap::Label& X : L)
+	{
+		HTS_CHECK_MSG(!X.En.empty() && !X.Hi.empty(), X.En);
+		HTS_CHECK_MSG(X.At.Lat > 28.55 && X.At.Lat < 31.35 && X.At.Lon > 77.7 && X.At.Lon < 80.9, X.En);   // inside the baked relief of Uttarakhand
+		if (X.PeakM > 0.0) { ++Peaks; HTS_CHECK_MSG(X.PeakM > 3000.0 && X.PeakM < 8849.0, X.En); }
+	}
+	HTS_CHECK(Peaks >= 3);
+}
+
+HTS_TEST(JobMap_Labels_BreakAttempts_BadEntriesAreSkippedAndBadFilesRefused)
+{
+	std::vector<HtsUi::JobMap::Label> L;
+	std::string Err;
+	HTS_CHECK(!HtsUi::JobMap::LoadLabels("", L, Err));
+	HTS_CHECK(!HtsUi::JobMap::LoadLabels("{\"labels\": 5}", L, Err));
+	HTS_CHECK(!HtsUi::JobMap::LoadLabels("not json at all", L, Err));
+	// a nameless one, one without coordinates, one outside the globe and one good: only the good one stays
+	HTS_REQUIRE(HtsUi::JobMap::LoadLabels("{\"labels\":[{\"hi\":\"x\",\"lat\":29,\"lon\":79},{\"en\":\"A\",\"hi\":\"a\"},{\"en\":\"B\",\"hi\":\"b\",\"lat\":999,\"lon\":79},{\"en\":\"Good\",\"hi\":\"g\",\"lat\":29.5,\"lon\":79.5}]}", L, Err));
+	HTS_CHECK_EQ(L.size(), static_cast<size_t>(1));
+	HTS_CHECK(L.size() == 1 && L[0].En == "Good");
+	HTS_CHECK(L.size() == 1 && L[0].PeakM == 0.0);
+	// a missing Hindi name falls back to the English one: the label is never blank in Hindi
+	HTS_REQUIRE(HtsUi::JobMap::LoadLabels("{\"labels\":[{\"en\":\"Only\",\"lat\":29.5,\"lon\":79.5}]}", L, Err));
+	HTS_CHECK(L.size() == 1 && L[0].Hi == "Only");
+}

@@ -39,7 +39,8 @@ public:
 	void Set3D(bool bOn) { b3D = bOn; }
 	/** Zoom (the wheel) and the 3D chip: for the mouse and for the tests. */
 	void ZoomBy(double Notches);
-	bool ChipHit(const FVector2f& Local) const;
+	/** The 2D / 3D switch at the top right of the map: 0 = not on it, 2 = the 2D half, 3 = the 3D half. */
+	int32 ChipAt(const FVector2f& Local) const;
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -79,6 +80,7 @@ private:
 	FOnPlace OnPlaceClicked;
 	TArray<FPin> Pins;
 	TArray<FLine> OtherLines;
+	TArray<HtsUi::JobMap::Label> Labels;   // the towns and peaks written on the map (Data/Ui/map_labels.json)
 	FLine Chosen;
 	FString SelFrom, SelTo, FilterPlace;
 	FView Current, Target;

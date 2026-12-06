@@ -167,3 +167,30 @@ namespace HtsUi::JobMap
 		return false;
 	}
 }
+
+namespace HtsUi::JobMap
+{
+	bool LoadLabels(std::string_view Text, std::vector<Label>& Out, std::string& Error)
+	{
+		Out.clear();
+		HtsWorld::Json Root;
+		if (!HtsWorld::ParseJson(Text, Root, Error)) return false;
+		const HtsWorld::Json* List = Root.Find("labels");
+		if (!List || !List->IsArray()) { Error = "no labels array"; return false; }
+		for (const HtsWorld::Json& E : List->Items)
+		{
+			Label L;
+			L.En = E.StringOr("en");
+			L.Hi = E.StringOr("hi");
+			const HtsWorld::Json* Lat = E.Find("lat");
+			const HtsWorld::Json* Lon = E.Find("lon");
+			if (L.En.empty() || !Lat || !Lon || !Lat->IsNumber() || !Lon->IsNumber()) continue;
+			L.At = LatLon{ E.NumberOr("lat", 0.0), E.NumberOr("lon", 0.0) };
+			if (!std::isfinite(L.At.Lat) || !std::isfinite(L.At.Lon) || std::fabs(L.At.Lat) > 90.0 || std::fabs(L.At.Lon) > 180.0) continue;
+			if (L.Hi.empty()) L.Hi = L.En;
+			L.PeakM = std::max(0.0, E.NumberOr("peak_m", 0.0));
+			Out.push_back(std::move(L));
+		}
+		return true;
+	}
+}

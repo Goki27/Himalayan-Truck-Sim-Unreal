@@ -215,7 +215,7 @@ HTS_TEST(Atlas_TheTexelsOfAGridAreOneRgbaPerCell)
 }
 
 /** A tool: bakes the atlas files of a region from its real data (run once, the results are in the project): the relief (hill shade, height, rivers from the heights) into Data/Ui/atlas_<region>.bin and the main roads into
- *  Data/Ui/atlas_roads_<region>.json. Run: run_tests.bat --filter Debug_BuildAtlas --set build_atlas=1 [--set region=uttarakhand] [--set dir=<Data/Generated/uttarakhand>] */
+ *  Data/Ui/atlas_roads_<region>.json. Run: run_tests.bat --filter Debug_BuildAtlas --set build_atlas=1 [--set region=uttarakhand] [--set dir=<Data/Generated/uttarakhand>] [--set step=8]: cells of step x step height samples; 4 gives a picture twice as sharp (the river threshold scales with it) */
 HTS_TEST(Debug_BuildAtlas)
 {
 	if (HtsTest::Setting("build_atlas") != "1") return;
@@ -242,7 +242,7 @@ HTS_TEST(Debug_BuildAtlas)
 	const size_t HeaderLen = Head[6] == 1 ? static_cast<size_t>(Head[8]) | (static_cast<size_t>(Head[9]) << 8) : 0;
 	if (HeaderLen == 0) { std::fclose(F); HTS_FAIL("numpy version not handled"); return; }
 	std::fseek(F, static_cast<long>(10 + HeaderLen), SEEK_SET);
-	constexpr int Step = 8;
+	const int Step = std::max(2, std::atoi(HtsTest::Setting("step", "8").c_str()));
 	const int Cells = Size / Step;
 	if (Size <= 0 || Cells < 16) { std::fclose(F); HTS_FAIL("bad size"); return; }
 	HtsUi::Atlas::Grid G;
@@ -278,7 +278,7 @@ HTS_TEST(Debug_BuildAtlas)
 	for (size_t I = 0; I < G.Z.size(); ++I)
 	{
 		R.Elev[I] = HtsUi::Atlas::ElevationByte(G.Z[I], 0.f, ZMax);
-		R.River[I] = HtsUi::Atlas::RiverByte(Acc[I], 350.f);
+		R.River[I] = HtsUi::Atlas::RiverByte(Acc[I], 350.f * static_cast<float>(Step * Step) / 64.f);
 		if (R.River[I]) ++RiverCells;
 	}
 	const std::string Bytes = HtsUi::Atlas::ReliefToBytes(R);

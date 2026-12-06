@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "_note": "Names shown on the job board map around the routes: real towns and Himalayan peaks of Kumaon. Coordinates are approximate (rounded to 0.01 degree, from public gazetteers), good enough for a label on a 150 m relief picture; peak heights are the published ones in metres. Not a survey.",
+  "labels": [
+    {"en": "Almora", "hi": "अल्मोड़ा", "lat": 29.60, "lon": 79.66},
+    {"en": "Ranikhet", "hi": "रानीखेत", "lat": 29.64, "lon": 79.43},
+    {"en": "Kausani", "hi": "कौसानी", "lat": 29.84, "lon": 79.60},
+    {"en": "Kasar Devi", "hi": "कसार देवी", "lat": 29.64, "lon": 79.68},
+    {"en": "Binsar", "hi": "बिनसर", "lat": 29.70, "lon": 79.76},
+    {"en": "Dwarahat", "hi": "द्वाराहाट", "lat": 29.78, "lon": 79.43},
+    {"en": "Mukteshwar", "hi": "मुक्तेश्वर", "lat": 29.47, "lon": 79.65},
+    {"en": "Nainital", "hi": "नैनीताल", "lat": 29.39, "lon": 79.45},
+    {"en": "Bhimtal", "hi": "भीमताल", "lat": 29.34, "lon": 79.56},
+    {"en": "Kainchi Dham", "hi": "कैंची धाम", "lat": 29.41, "lon": 79.51},
+    {"en": "Kathgodam", "hi": "काठगोदाम", "lat": 29.27, "lon": 79.53},
+    {"en": "Haldwani", "hi": "हल्द्वानी", "lat": 29.22, "lon": 79.51},
+    {"en": "Bageshwar", "hi": "बागेश्वर", "lat": 29.84, "lon": 79.77},
+    {"en": "Pithoragarh", "hi": "पिथौरागढ़", "lat": 29.58, "lon": 80.22},
+    {"en": "Nanda Devi", "hi": "नंदा देवी", "lat": 30.38, "lon": 79.97, "peak_m": 7816},
+    {"en": "Trishul", "hi": "त्रिशूल", "lat": 30.28, "lon": 79.77, "peak_m": 7120},
+    {"en": "Nandakot", "hi": "नंदाकोट", "lat": 30.29, "lon": 80.07, "peak_m": 6861},
+    {"en": "Panchachuli", "hi": "पंचाचूली", "lat": 30.21, "lon": 80.43, "peak_m": 6904}
+  ]
+}

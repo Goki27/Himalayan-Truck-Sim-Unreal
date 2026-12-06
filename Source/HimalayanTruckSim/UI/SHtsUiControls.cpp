@@ -231,31 +231,12 @@ void SHtsBand::Construct(const FArguments& InArgs)
 
 FVector2D SHtsBand::ComputeDesiredSize(float) const
 {
-	return FVector2D(100.0, BandHeight);
+	return FVector2D(0.0, 0.0);   // shortcut: the painted diamond strips were dropped on 7 Dec (producer: they looked generated); the widget stays an empty placeholder so every screen keeps compiling, delete the callers when convenient
 }
 
 int32 SHtsBand::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	const FVector2f Size = UiCtlSize(AllottedGeometry);
-	const float H = BandHeight;
-	const FLinearColor Colours[4] = { HtsUiStyle::Marigold(), HtsUiStyle::Red(), HtsUiStyle::Teal(), HtsUiStyle::Cream() };
-	// a thin ink base so the pattern reads on any background
-	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(Size.X, H), FSlateLayoutTransform(FVector2f(0.f, 0.f))), HtsUiStyle::White(), ESlateDrawEffect::None, HtsUiStyle::Hex(0x05090C, 0.85f));
-	const float Cell = H;
-	const int32 Count = FMath::Min(400, FMath::CeilToInt(Size.X / Cell));
-	for (int32 I = 0; I < Count; ++I)
-	{
-		const float X = I * Cell;
-		const FLinearColor C = Colours[(bFlipped ? Count - 1 - I : I) % 4];
-		// the diamond of every cell, in the colour of the cell, with a small ink diamond in it
-		const float D = Cell * 0.62f;
-		FSlateDrawElement::MakeRotatedBox(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(FVector2f(D, D), FSlateLayoutTransform(FVector2f(X + (Cell - D) * 0.5f, (H - D) * 0.5f))), HtsUiStyle::White(), ESlateDrawEffect::None,
-			FMath::DegreesToRadians(45.f), TOptional<FVector2f>(FVector2f(D * 0.5f, D * 0.5f)), FSlateDrawElement::RelativeToElement, C);
-		const float S = D * 0.38f;
-		FSlateDrawElement::MakeRotatedBox(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(FVector2f(S, S), FSlateLayoutTransform(FVector2f(X + (Cell - S) * 0.5f, (H - S) * 0.5f))), HtsUiStyle::White(), ESlateDrawEffect::None,
-			FMath::DegreesToRadians(45.f), TOptional<FVector2f>(FVector2f(S * 0.5f, S * 0.5f)), FSlateDrawElement::RelativeToElement, HtsUiStyle::Hex(0x05090C));
-	}
-	return LayerId + 3;
+	return LayerId;
 }
 
 // ------------------------------------------------------------------------------------------------ SHtsRow

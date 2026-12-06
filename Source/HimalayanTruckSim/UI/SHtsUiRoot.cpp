@@ -280,7 +280,7 @@ void SHtsLoading::Construct(const FArguments& InArgs)
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(FMargin(0.f, 0.f, 18.f, 0.f))
 						[
-							SNew(STextBlock).Text(FText::FromString(TipLabel)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 40)).ColorAndOpacity(FSlateColor(HtsUiStyle::Saffron()))
+							SNew(STextBlock).Text(FText::FromString(TipLabel)).Visibility_Lambda([TipText]() { return TipText().IsEmpty() ? EVisibility::Hidden : EVisibility::Visible; }).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 40)).ColorAndOpacity(FSlateColor(HtsUiStyle::Saffron()))
 						]
 						+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Top)
 						[

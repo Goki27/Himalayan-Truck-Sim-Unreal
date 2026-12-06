@@ -385,14 +385,14 @@ void SHtsPauseMenu::Construct(const FArguments& InArgs)
 		SNew(STextBlock).Text(FText::FromString(S->TF("pause.gearbox", { S->T(HtsUi::GearboxModeSettingsKey(S->GetSettings().Gameplay.Gearbox)) }))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
 	];
 	Column->AddSlot().FillHeight(1.f)[ SNullWidget::NullWidget ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ ResumeButton.ToSharedRef() ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.map"), HtsUi::FlowEvent::OpenMap) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.settings"), HtsUi::FlowEvent::OpenSettings) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ ControlsButton ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.restart"), HtsUi::FlowEvent::RestartJob) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.abandon"), HtsUi::FlowEvent::AbandonJob, false, true, !Context.bJobAccepted, Context.bJobAccepted ? FString() : S->T("pause.no_job_short")) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ UiMenuButton(W, S->T("pause.to_menu"), HtsUi::FlowEvent::ToMenu) ];
-	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 26.f))[ UiMenuButton(W, S->T("pause.quit"), HtsUi::FlowEvent::Quit, false, true) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ ResumeButton.ToSharedRef() ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ UiMenuButton(W, S->T("pause.map"), HtsUi::FlowEvent::OpenMap) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ UiMenuButton(W, S->T("pause.settings"), HtsUi::FlowEvent::OpenSettings) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ ControlsButton ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ UiMenuButton(W, S->T("pause.restart"), HtsUi::FlowEvent::RestartJob) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ UiMenuButton(W, S->T("pause.abandon"), HtsUi::FlowEvent::AbandonJob, false, true, !Context.bJobAccepted, Context.bJobAccepted ? FString() : S->T("pause.no_job_short")) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ UiMenuButton(W, S->T("pause.to_menu"), HtsUi::FlowEvent::ToMenu) ];
+	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 12.f))[ UiMenuButton(W, S->T("pause.quit"), HtsUi::FlowEvent::Quit, false, true) ];
 	Column->AddSlot().AutoHeight()[ UiMenuHints(S, true) ];
 
 	// a floating card as in the pause concept: dark panel, marigold outline, the lotus on top; well under half the width so the road stays in view
@@ -412,7 +412,7 @@ void SHtsPauseMenu::Construct(const FArguments& InArgs)
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 						[
-							SNew(SBox).WidthOverride(93.f).HeightOverride(87.f)[ SNew(SImage).Image(Lotus) ]
+							SNew(SBox).WidthOverride(74.f).HeightOverride(69.f)[ SNew(SImage).Image(Lotus) ]
 						]
 						+ SVerticalBox::Slot().FillHeight(1.f)[ Column ]
 					]

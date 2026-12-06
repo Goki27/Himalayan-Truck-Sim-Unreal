@@ -300,7 +300,7 @@
     "credits.osm": {"en": "Roads and places: © OpenStreetMap contributors (Open Database Licence, openstreetmap.org/copyright).", "hi": "सड़कें और जगहें: © OpenStreetMap योगदानकर्ता (ओपन डेटाबेस लाइसेंस, openstreetmap.org/copyright)।"},
     "credits.srtm": {"en": "Heights of the land: SRTM, NASA / USGS.", "hi": "ज़मीन की ऊँचाई: SRTM, NASA / USGS।"},
     "credits.natural_earth": {"en": "Map of India: Natural Earth, free vector map data (public domain), India point-of-view file.", "hi": "भारत का नक्शा: Natural Earth, मुफ़्त वेक्टर नक्शा डेटा (सार्वजनिक), भारत के दृष्टिकोण वाली फ़ाइल।"},
-    "credits.fonts": {"en": "Fonts: Teko, Rajdhani and Noto Sans Devanagari (SIL Open Font License 1.1), Material Icons (Apache License 2.0).", "hi": "फ़ॉन्ट: Teko, Rajdhani और Noto Sans Devanagari (SIL ओपन फ़ॉन्ट लाइसेंस 1.1), Material Icons (अपाचे लाइसेंस 2.0)।"},
+    "credits.fonts": {"en": "Fonts: Playfair Display, Hind, Teko, Rajdhani and Noto Sans Devanagari (SIL Open Font License 1.1), Material Icons (Apache License 2.0).", "hi": "फ़ॉन्ट: Playfair Display, Hind, Teko, Rajdhani और Noto Sans Devanagari (SIL ओपन फ़ॉन्ट लाइसेंस 1.1), Material Icons (अपाचे लाइसेंस 2.0)।"},
     "credits.kenney": {"en": "Interface shapes, icons and key prompts: Kenney (kenney.nl), CC0.", "hi": "इंटरफ़ेस के आकार, आइकन और कुंजी चिह्न: Kenney (kenney.nl), CC0।"},
     "credits.gear_sound": {"en": "Gear shift sound: qubodup, freesound.org, CC BY 4.0.", "hi": "गियर बदलने की आवाज़: qubodup, freesound.org, CC BY 4.0।"},
     "credits.licences": {"en": "The full licence texts are in the Data/Ui/licences folder of the game.", "hi": "पूरे लाइसेंस पाठ खेल के Data/Ui/licences फ़ोल्डर में हैं।"},

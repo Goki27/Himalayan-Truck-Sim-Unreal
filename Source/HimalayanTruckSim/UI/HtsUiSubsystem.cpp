@@ -1256,6 +1256,12 @@ namespace
 		S->SettingsEdited(EHtsUiSettingsPart::Language);
 	}));
 
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdTab(TEXT("hts.Ui.Tab"), TEXT("hts.Ui.Tab <0..6>: the settings page the next hts.Ui.Show Settings opens on (for pictures)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+	{
+		if (UHtsUiSubsystem* S = UiSubDebug(W)) if (Args.Num() >= 1) S->SetSettingsTab(FMath::Clamp(FCString::Atoi(*Args[0]), 0, 6));
+	}));
+
 	// hts.Ui.Selftest: a scripted pass over the front end with real Slate key events (focus, Down, a screen change, Esc back), the result in the log lines "Selftest: ...". For the CommonUI proof run:
 	// the game is started with -ExecCmds="hts.Ui.Selftest" and the lines are read from its log.
 	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdSelftest(TEXT("hts.Ui.Selftest"), TEXT("Runs the scripted front-end pass (menu, Down, settings, Esc back) and logs Selftest: lines."),

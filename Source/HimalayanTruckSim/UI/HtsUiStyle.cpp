@@ -20,6 +20,7 @@ namespace HtsUiStyle
 		{
 			TSharedPtr<FStandaloneCompositeFont> Display, Ui, UiSemi, UiBold, Serif;
 			bool bTried = false;
+			bool bHind = false;
 			bool bOk = false;
 		};
 
@@ -66,7 +67,7 @@ namespace HtsUiStyle
 	FLinearColor PanelRaised() { return Hex(0x1C2A31); }
 	FLinearColor Cream() { return Hex(0xF4EAD5); }
 	FLinearColor Muted() { return Hex(0xB9AA90); }
-	FLinearColor Saffron() { return Hex(0xF28C28); }
+	FLinearColor Saffron() { return Hex(0xFFC62E); }
 	FLinearColor Marigold() { return Hex(0xFFC62E); }
 	FLinearColor Red() { return Hex(0xD7352B); }
 	FLinearColor Teal() { return Hex(0x137F7A); }
@@ -96,9 +97,33 @@ namespace HtsUiStyle
 				F.Serif->FallbackTypeface.Typeface.Fonts.Add(SerifFallback);
 			}
 		}
-		F.Ui = UiMakeFont(UiLoadFace(TEXT("Rajdhani_Medium")), Devanagari);
-		F.UiSemi = UiMakeFont(UiLoadFace(TEXT("Rajdhani_SemiBold")), Devanagari);
-		F.UiBold = UiMakeFont(UiLoadFace(TEXT("Rajdhani_Bold")), Devanagari);
+		// the reading text: Hind (Indian Type Foundry, OFL; Latin and Devanagari in one family) as loose files, Rajdhani when a file is missing
+		const auto Hind = [&](const TCHAR* File) -> TSharedPtr<FStandaloneCompositeFont>
+		{
+			const FString Path = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Data/Ui/fonts"), File));
+			if (!FPaths::FileExists(Path)) return nullptr;
+			TSharedPtr<FStandaloneCompositeFont> Font = MakeShared<FStandaloneCompositeFont>();
+			FTypefaceEntry Main(FName(TEXT("Regular")));
+			Main.Font = FFontData(Path, EFontHinting::Auto, EFontLoadingPolicy::LazyLoad);
+			Font->DefaultTypeface.Fonts.Add(Main);
+			if (Devanagari)
+			{
+				FTypefaceEntry Fallback(FName(TEXT("Devanagari")));
+				Fallback.Font = FFontData(Devanagari);
+				Font->FallbackTypeface.Typeface.Fonts.Add(Fallback);
+			}
+			return Font;
+		};
+		F.Ui = Hind(TEXT("Hind-Medium.ttf"));
+		F.UiSemi = Hind(TEXT("Hind-SemiBold.ttf"));
+		F.UiBold = Hind(TEXT("Hind-Bold.ttf"));
+		F.bHind = F.Ui.IsValid() && F.UiSemi.IsValid() && F.UiBold.IsValid();
+		if (!F.bHind)
+		{
+			F.Ui = UiMakeFont(UiLoadFace(TEXT("Rajdhani_Medium")), Devanagari);
+			F.UiSemi = UiMakeFont(UiLoadFace(TEXT("Rajdhani_SemiBold")), Devanagari);
+			F.UiBold = UiMakeFont(UiLoadFace(TEXT("Rajdhani_Bold")), Devanagari);
+		}
 		F.bOk = F.Display.IsValid() && F.Ui.IsValid() && F.UiSemi.IsValid() && F.UiBold.IsValid() && Devanagari != nullptr;
 		return F.bOk;
 	}
@@ -134,7 +159,7 @@ namespace HtsUiStyle
 		const FUiFonts& F = UiFontsState();
 	const bool bSerif = Role == EFont::Display && GUiSerifDisplay && F.Serif.IsValid();
 		const float Scale = Role == EFont::Display ? FMath::Min(GUiTextScale, 1.2f) : GUiTextScale;   // the big headlines are large already: the text size setting grows the reading text more
-		const float Scaled = FMath::Max(8.f, static_cast<float>(Size) * Scale * (bSerif ? 0.64f : 1.f));   // Playfair is far wider than condensed Teko: the same headline needs a smaller size
+		const float Scaled = FMath::Max(8.f, static_cast<float>(Size) * Scale * (bSerif ? 0.64f : 1.f) * (F.bHind && Role != EFont::Display ? 0.9f : 1.f));   // Playfair is far wider than condensed Teko, Hind roomier than Rajdhani: the layouts were set for the narrow faces
 		const TSharedPtr<FStandaloneCompositeFont>* Pick = nullptr;
 		switch (Role)
 		{
