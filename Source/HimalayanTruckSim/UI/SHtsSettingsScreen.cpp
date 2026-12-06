@@ -100,16 +100,15 @@ void SHtsSettings::Construct(const FArguments& InArgs)
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(STextBlock).Text(FText::FromString(Sub->T("settings.title"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 92)).ColorAndOpacity(FSlateColor(HtsUiStyle::Marigold()))
+					SNew(STextBlock).Text(FText::FromString(Sub->T("settings.title"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Display, 64)).ColorAndOpacity(FSlateColor(HtsUiStyle::Marigold()))
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 6.f, 0.f, 14.f))
+				+ SVerticalBox::Slot().FillHeight(1.f).Padding(FMargin(0.f, 10.f, 0.f, 0.f))
 				[
-					SAssignNew(TabRow, SHorizontalBox)
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(0.f, 0.f, 22.f, 0.f))[ SNew(SBox).WidthOverride(300.f)[ SAssignNew(TabRow, SVerticalBox) ] ]
+						+ SHorizontalBox::Slot().FillWidth(1.f)[ SAssignNew(PageBox, SBox) ]
 				]
-				+ SVerticalBox::Slot().FillHeight(1.f)
-				[
-					SAssignNew(PageBox, SBox)
-				]
+				
 				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(4.f, 12.f, 0.f, 12.f))
 				[
 					SNew(SBox).MinDesiredHeight(60.f)
@@ -135,9 +134,9 @@ void SHtsSettings::BuildTabs()
 	for (int32 I = 0; I < TabCount; ++I)
 	{
 		TSharedPtr<SHtsButton> Button;
-		TabRow->AddSlot().FillWidth(1.f).Padding(FMargin(I == 0 ? 0.f : 8.f, 0.f, 0.f, 0.f))
+		TabRow->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
 		[
-			SAssignNew(Button, SHtsButton).Label(Sub->T(UiSetTabKeys[I])).FontSize(18).bCentered(true).bPrimary(I == Tab)
+			SAssignNew(Button, SHtsButton).Label(Sub->T(UiSetTabKeys[I])).FontSize(22).bPrimary(I == Tab)
 			.OnClicked(UiSetDelegate([this, I]() { SetTab(I); }))
 		];
 		TabButtons.Add(Button);

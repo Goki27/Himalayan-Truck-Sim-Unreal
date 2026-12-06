@@ -86,7 +86,7 @@ private:
 
 	int32 Tab = 0;
 	TSharedPtr<SBox> PageBox;
-	TSharedPtr<SHorizontalBox> TabRow;
+	TSharedPtr<SVerticalBox> TabRow;
 	TSharedPtr<SBox> OverlayBox;
 	TArray<TSharedPtr<SHtsButton>> TabButtons;
 	TMap<FString, TSharedPtr<SHtsButton>> SlotButtons;   // "Action|slot"
