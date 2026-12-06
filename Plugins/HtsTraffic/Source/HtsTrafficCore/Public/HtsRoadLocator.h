@@ -32,6 +32,19 @@ namespace Hts
 		 *  False when the point is on no road. */
 		HTSTRAFFICCORE_API bool Locate(const Vec2& P, double Height, int HintRoad, RoadLocation& Out, const Vec2& Forward = Vec2(NoValue, NoValue)) const;
 
+		/** The nearest road for a truck that is off every road (the Backspace recovery, 16 Nov 2026): every road with a point within MaxM
+		 *  of P on the map counts (height does not limit it: a truck that went over a cliff lies far below the road it left), and the nearest
+		 *  of them to P in 3D wins. The place is the middle of that road at the nearest s, so the truck is put back wholly on the carriageway,
+		 *  not on the edge it went over. Out.S is where along the road P lies, Out.D = 0; OutPos is the road surface there. Unlike Locate there
+		 *  is no verge or height window. False when no road is within MaxM (MaxM above 5000 m is refused: a map-wide sweep), or for a broken input. */
+		HTSTRAFFICCORE_API bool Nearest(const Vec3& P, double MaxM, RoadLocation& Out, Vec3& OutPos) const;
+
+		/** The way to drive a road at S and the pitch of its grade there, in radians (yaw in the HeadingOf frame, pitch nose up):
+		 *  the road's own direction unless Facing points the other way, turned to the allowed way on a one-way road. For the Backspace
+		 *  recovery, so the game module gets the road maths from here instead of pulling the road and network internals across the DLL
+		 *  boundary. False for a road that is not there, or a broken input. */
+		HTSTRAFFICCORE_API bool NearestRoadHeading(int Road, double S, const Vec2& Facing, double& OutYawRad, double& OutPitchRad) const;
+
 		/** The player's Body for a box of HalfLen x HalfWidth (metres) centred at P, facing Forward, moving with Velocity. Dir is the way it
 		 *  faces along the road (a reversing truck keeps its facing, VAlong goes negative); the half sizes are those of the box's footprint
 		 *  along and across the road, so a truck turned across the lane takes the room it really takes. False when the truck is on no road. */

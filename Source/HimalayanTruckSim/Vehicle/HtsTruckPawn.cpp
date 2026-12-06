@@ -1099,12 +1099,31 @@ void AHtsTruckPawn::LogCamGround(const TCHAR* Tag)
 
 void AHtsTruckPawn::ResetUpright()
 {
-	FRotator R = GetActorRotation();
-	R.Pitch = 0.f; R.Roll = 0.f;
-	SetActorLocationAndRotation(GetActorLocation() + FVector(0.f, 0.f, 60.f), R, false, nullptr, ETeleportType::TeleportPhysics);
+	// Backspace stands the truck upright. A truck that is off the road is put back on the nearest road (the producer, 16 Nov 2026: after going over
+	// the edge it stood upright in the field); one the traffic still sees on a road stands up where it is, and a coupled trailer keeps that too
+	// (teleporting the tractor alone would leave it behind). The traffic's locator finds the road under a point that is far below it, so this
+	// needs no ground trace and is safe in a shipping build.
+	FVector At = GetActorLocation();
+	float YawDeg = GetActorRotation().Yaw;
+	float PitchDeg = 0.f;
+	bool bRecovered = false;
+	if (const UHtsTrafficSubsystem* Traffic = GetWorld() ? GetWorld()->GetSubsystem<UHtsTrafficSubsystem>() : nullptr)
+	{
+		FVector RoadCm;
+		float RoadYaw = 0.f, RoadPitch = 0.f;
+		if (!Trailer && !bTrailerCoupled && !Traffic->HasPlayerBody() && Traffic->NearestRoadPose(At, GetActorForwardVector(), 100.0, RoadCm, RoadYaw, RoadPitch))
+		{
+			At = RoadCm;
+			YawDeg = RoadYaw;
+			PitchDeg = RoadPitch;
+			bRecovered = true;
+		}
+	}
+	SetActorLocationAndRotation(At + FVector(0.f, 0.f, 60.f), FRotator(PitchDeg, YawDeg, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Hull->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Hull->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	if (Sim.IsValid()) Sim->RequestTeleport();
+	if (bRecovered) UE_LOG(LogTemp, Log, TEXT("HtsTruck: Backspace put the truck back on the nearest road at %.1f %.1f m, yaw %.0f, pitch %.1f"), At.X * 0.01, At.Y * 0.01, YawDeg, PitchDeg);
 }
 
 #if !UE_BUILD_SHIPPING

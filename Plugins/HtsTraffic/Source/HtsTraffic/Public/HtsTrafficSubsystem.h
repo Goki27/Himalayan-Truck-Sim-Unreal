@@ -228,6 +228,10 @@ public:
 	/** Game-thread milliseconds of the last traffic tick: the player's body, the core step, the actors and the instances (budget 1.2 ms). */
 	double LastFrameMs() const { return LastFrameMs_; }
 	const Hts::RoadLocator* GetLocator() const { return Locator.Get(); }
+	/** A pose on the nearest road for a truck that is off it (Backspace recovery, 16 Nov 2026): the middle of the nearest carriageway
+	 *  within MaxM on the map, with the yaw along the road the way Facing points and the pitch of its grade (a one-way road's allowed way
+	 *  wins). False when no road is that near, or the traffic has no world yet. Game thread. */
+	bool NearestRoadPose(const FVector& WorldCm, const FVector& Facing, double MaxM, FVector& OutCm, float& OutYawDeg, float& OutPitchDeg) const;
 	/** Whether vehicles of this category are spawned at all (ApplyModelAvailability), and which catalogue model a vehicle wears (null: pack mesh). */
 	bool SpawnsCategory(Hts::VehicleCategory Category) const
 	{

@@ -570,6 +570,20 @@ void UHtsTrafficSubsystem::SampleMotion()
 	for (auto It = MotionTracks.CreateIterator(); It; ++It) if (!Seen.Contains(It.Key())) It.RemoveCurrent();
 }
 
+bool UHtsTrafficSubsystem::NearestRoadPose(const FVector& WorldCm, const FVector& Facing, double MaxM, FVector& OutCm, float& OutYawDeg, float& OutPitchDeg) const
+{
+	if (!World.IsValid() || !Locator.IsValid()) return false;
+	RoadLocation Loc;
+	Vec3 Pos;
+	if (!Locator->Nearest(Vec3(WorldCm.X * 0.01, WorldCm.Y * 0.01, WorldCm.Z * 0.01), MaxM, Loc, Pos)) return false;
+	double YawRad = 0.0, PitchRad = 0.0;
+	if (!Locator->NearestRoadHeading(Loc.Road, Loc.S, Vec2(Facing.X, Facing.Y), YawRad, PitchRad)) return false;
+	OutCm = FVector(Pos.X * 100.0, Pos.Y * 100.0, Pos.Z * 100.0);
+	OutYawDeg = static_cast<float>(FMath::RadiansToDegrees(YawRad));
+	OutPitchDeg = static_cast<float>(FMath::RadiansToDegrees(PitchRad));
+	return true;
+}
+
 void UHtsTrafficSubsystem::UpdatePlayerBody()
 {
 	bHasPlayerBody = false;

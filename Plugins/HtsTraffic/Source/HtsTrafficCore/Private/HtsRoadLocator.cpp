@@ -105,6 +105,69 @@ namespace Hts
 		return true;
 	}
 
+	bool RoadLocator::Nearest(const Vec3& P, double MaxM, RoadLocation& Out, Vec3& OutPos) const
+	{
+		if (Net == nullptr || !IsFinite(P.X) || !IsFinite(P.Y) || !IsFinite(P.Z) || !IsFinite(MaxM) || !(MaxM > 0.0)) return false;
+		if (MaxM > 5000.0 || std::fabs(P.X) > 1.0e9 || std::fabs(P.Y) > 1.0e9) return false; // a broken transform (the cell index would overflow), or a map-wide sweep
+		// every cell that can hold a centre-line sample within MaxM on the map (one extra: a segment can reach in from a cell outside the box)
+		const int64_t Cx0 = static_cast<int64_t>(std::floor((P.X - MaxM) / CellSize)) - 1, Cx1 = static_cast<int64_t>(std::floor((P.X + MaxM) / CellSize)) + 1;
+		const int64_t Cy0 = static_cast<int64_t>(std::floor((P.Y - MaxM) / CellSize)) - 1, Cy1 = static_cast<int64_t>(std::floor((P.Y + MaxM) / CellSize)) + 1;
+		const double ReachSq = MaxM * MaxM;
+		double Best3Sq = Unlimited, BestS = 0.0;
+		int BestRoad = -1;
+		for (int64_t Cx = Cx0; Cx <= Cx1; ++Cx)
+			for (int64_t Cy = Cy0; Cy <= Cy1; ++Cy)
+			{
+				const auto It = Grid.find(CellKey(Cx, Cy));
+				if (It == Grid.end()) continue;
+				for (int R : It->second)
+				{
+					// the whole centre line, segment by segment (the query runs once on a key press, and an off-road point can lie beside any
+					// part of a road in the cell: Road::NearestIndex's coarse skip is not accurate enough for the distance that picks the road)
+					const Road& Rd = Net->RoadOf(R);
+					if (Rd.Count() < 2) continue;
+					const double Step = Rd.Spacing();
+					for (int J = 0; J + 1 < Rd.Count(); ++J)
+					{
+						const Vec3 A = Rd.PointAtIndex(J), B = Rd.PointAtIndex(J + 1);
+						const Vec2 Ab = B.XY() - A.XY();
+						const double LenSq = Ab.LengthSq();
+						if (!(LenSq > 1e-12)) continue;
+						const double U = Clamp((P.XY() - A.XY()).Dot(Ab) / LenSq, 0.0, 1.0);
+						const double H2 = (P.XY() - (A.XY() + Ab * U)).LengthSq();
+						if (H2 > ReachSq) continue; // not within MaxM of this road on the map: not a candidate, however high or low the truck is
+						const double Dz = P.Z - (A.Z + (B.Z - A.Z) * U);
+						const double D3 = H2 + Dz * Dz;
+						if (D3 >= Best3Sq) continue;
+						Best3Sq = D3;
+						BestRoad = R;
+						BestS = (static_cast<double>(J) + U) * Step;
+					}
+				}
+			}
+		if (BestRoad < 0) return false;
+		Out.Road = BestRoad;
+		Out.S = BestS;
+		Out.D = 0.0; // the middle of the road: wholly on the carriageway, not on the edge it went over
+		OutPos = Net->RoadOf(BestRoad).Pos(BestS, 0.0);
+		return true;
+	}
+
+	bool RoadLocator::NearestRoadHeading(int Road, double S, const Vec2& Facing, double& OutYawRad, double& OutPitchRad) const
+	{
+		if (Net == nullptr || Road < 0 || Road >= Net->RoadCount() || !IsFinite(S) || !IsFinite(Facing.X) || !IsFinite(Facing.Y)) return false;
+		const Hts::Road& Rd = Net->RoadOf(Road);
+		if (Rd.Count() < 2 || !(Rd.Length() > 0.0)) return false;
+		S = Clamp(S, 0.0, Rd.Length());
+		const Vec2 T = Rd.Tangent(S);
+		int Dir = (Facing.LengthSq() > 1e-12 && T.Dot(Facing) < 0.0) ? -1 : 1;
+		if (!Net->AllowsDir(Road, Dir)) Dir = -Dir; // a one-way road: its allowed way wins over the way the truck pointed
+		if (!Net->AllowsDir(Road, Dir)) Dir = 1;
+		OutYawRad = HeadingOf(T * static_cast<double>(Dir));
+		OutPitchRad = std::atan(Rd.Grade(S, Dir));
+		return true;
+	}
+
 	bool RoadLocator::MakePlayerBody(const Vec2& P, double Height, const Vec2& Forward, const Vec2& Velocity, double HalfLen, double HalfWidth, int HintRoad, Body& Out) const
 	{
 		if (!IsFinite(HalfLen) || !IsFinite(HalfWidth) || HalfLen <= 0.0 || HalfWidth <= 0.0) return false;

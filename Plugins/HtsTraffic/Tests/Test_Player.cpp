@@ -84,6 +84,114 @@ HTS_TEST(Player_LocatorSaysNoForAPointOffTheRoad)
 	HTS_CHECK(!L.Locate(Vec2(1.0e12, 1.0e12), 0.0, -1, Loc));
 }
 
+HTS_TEST(Player_NearestRoadPutsAnOffRoadTruckBackOnTheRoad)
+{
+	// Backspace recovery (producer, 16 Nov 2026): a truck off the road comes back to the middle of the nearest road, not upright in the field.
+	WorldRig R(OneRoad());
+	RoadLocator L;
+	L.Build(R.Net);
+	RoadLocation Loc;
+	Vec3 Pos;
+	HTS_REQUIRE(L.Nearest(Vec3(100.0, 20.0, 0.0), 30.0, Loc, Pos)); // 17 m off the side
+	HTS_CHECK_EQ(Loc.Road, 0);
+	HTS_CHECK_NEAR(Loc.S, 100.0, 0.05);
+	HTS_CHECK_NEAR(Loc.D, 0.0, 1e-9);
+	HTS_CHECK_NEAR(Pos.X, 100.0, 0.05);
+	HTS_CHECK_NEAR(Pos.Y, 0.0, 0.05);
+	HTS_CHECK_NEAR(Pos.Z, 0.0, 1e-6);
+	// height is no limit: a truck 200 m down the slope is recovered to the road above it (the map distance is what counts)
+	HTS_REQUIRE(L.Nearest(Vec3(40.0, -10.0, -200.0), 30.0, Loc, Pos));
+	HTS_CHECK_EQ(Loc.Road, 0);
+	HTS_CHECK_NEAR(Loc.S, 40.0, 0.05);
+	HTS_CHECK_NEAR(Pos.Z, 0.0, 1e-6);
+	// at the end of the road the nearest point is the end, not the centre line carried on into the field
+	HTS_REQUIRE(L.Nearest(Vec3(220.0, 0.0, 0.0), 30.0, Loc, Pos));
+	HTS_CHECK_NEAR(Loc.S, 200.0, 0.05);
+	HTS_CHECK_NEAR(Pos.X, 200.0, 0.05);
+	// no road within reach, broken input, and a locator never built: false, no crash
+	HTS_CHECK(!L.Nearest(Vec3(100.0, 40.0, 0.0), 30.0, Loc, Pos));
+	HTS_CHECK(!L.Nearest(Vec3(NoValue, 0.0, 0.0), 30.0, Loc, Pos));
+	HTS_CHECK(!L.Nearest(Vec3(100.0, 0.0, NoValue), 30.0, Loc, Pos));
+	HTS_CHECK(!L.Nearest(Vec3(100.0, 0.0, 0.0), 0.0, Loc, Pos));
+	HTS_CHECK(!L.Nearest(Vec3(1.0e12, 1.0e12, 0.0), 30.0, Loc, Pos));
+	RoadLocator Empty;
+	HTS_CHECK(!Empty.Nearest(Vec3(100.0, 0.0, 0.0), 30.0, Loc, Pos));
+}
+
+HTS_TEST(Player_NearestRoadTakesTheRoadAtTheTrucksLevel)
+{
+	// two roads cross on the map at 8 m apart in height: a truck on the low road's line belongs to the low road, one on the high road's line to the high
+	WorldRig R(StackedRoads());
+	RoadLocator L;
+	L.Build(R.Net);
+	RoadLocation Loc;
+	Vec3 Pos;
+	HTS_REQUIRE(L.Nearest(Vec3(0.0, 0.0, 0.2), 30.0, Loc, Pos));
+	HTS_CHECK_EQ(Loc.Road, 0);
+	HTS_CHECK_NEAR(Pos.Z, 0.0, 1e-6);
+	HTS_REQUIRE(L.Nearest(Vec3(0.0, 0.0, 8.1), 30.0, Loc, Pos));
+	HTS_CHECK_EQ(Loc.Road, 1);
+	HTS_CHECK_NEAR(Pos.Z, 8.0, 1e-6);
+}
+
+HTS_TEST(Player_NearestRoadHeadingFollowsTheRoadAndItsGrade)
+{
+	// the Backspace recovery needs the way to face on the road it comes back to (16 Nov 2026): the heading follows the way the truck
+	// pointed, and the pitch follows the climb, so the game module asks the core instead of reaching for Road and Network internals
+	RoadGraph G;
+	G.Version = 1;
+	G.Region = "graded";
+	G.Run = "t";
+	G.DriveSide = "left";
+	GraphRoad Rd = StraightRoad(Vec2(0.0, 0.0), 0.0, 200.0, 3.0, 0.05); // rises 5 % towards +s
+	SetDefaults(Rd, 1, "Road", 2, 50.0);
+	SetCrossSection(Rd, 3.0, 1.0, 1.0);
+	G.Roads = { Rd };
+	AddComponentOfAllRoads(G, true);
+	WorldRig W(G);
+	RoadLocator L;
+	L.Build(W.Net);
+	double Yaw = 9.0, Pitch = 9.0;
+	HTS_REQUIRE(L.NearestRoadHeading(0, 100.0, Vec2(1.0, 0.0), Yaw, Pitch));
+	HTS_CHECK_NEAR(Yaw, 0.0, 1e-6);
+	HTS_CHECK_NEAR(Pitch, std::atan(0.05), 1e-6); // nose up the way the road climbs
+	HTS_REQUIRE(L.NearestRoadHeading(0, 100.0, Vec2(-1.0, 0.0), Yaw, Pitch));
+	HTS_CHECK_NEAR(std::fabs(Yaw), Pi, 1e-6);
+	HTS_CHECK_NEAR(Pitch, -std::atan(0.05), 1e-6); // nose down the other way
+	HTS_REQUIRE(L.NearestRoadHeading(0, 100.0, Vec2(0.0, 0.0), Yaw, Pitch)); // no facing at all: the road's own way
+	HTS_CHECK_NEAR(Yaw, 0.0, 1e-6);
+	// no such road, a number that is not a number, a locator never built: false, no crash
+	HTS_CHECK(!L.NearestRoadHeading(7, 100.0, Vec2(1.0, 0.0), Yaw, Pitch));
+	HTS_CHECK(!L.NearestRoadHeading(0, NoValue, Vec2(1.0, 0.0), Yaw, Pitch));
+	HTS_CHECK(!L.NearestRoadHeading(0, 100.0, Vec2(NoValue, 0.0), Yaw, Pitch));
+	RoadLocator Empty;
+	HTS_CHECK(!Empty.NearestRoadHeading(0, 100.0, Vec2(1.0, 0.0), Yaw, Pitch));
+}
+
+HTS_TEST(Player_NearestRoadHeadingKeepsAOneWayRoadsAllowedWay)
+{
+	// a truck pointing against a one-way road comes back facing the way the road allows
+	RoadGraph G;
+	G.Version = 1;
+	G.Region = "oneway";
+	G.Run = "t";
+	G.DriveSide = "left";
+	GraphRoad Rd = StraightRoad(Vec2(0.0, 0.0), 0.0, 200.0, 3.0);
+	SetDefaults(Rd, 1, "OneWay", 2, 50.0);
+	SetCrossSection(Rd, 3.0, 1.0, 1.0);
+	Rd.OneWay = 1;
+	Rd.LanesFwd = 1;
+	Rd.LanesBwd = 0;
+	G.Roads = { Rd };
+	AddComponentOfAllRoads(G, true);
+	WorldRig W(G);
+	RoadLocator L;
+	L.Build(W.Net);
+	double Yaw = 9.0, Pitch = 9.0;
+	HTS_REQUIRE(L.NearestRoadHeading(0, 100.0, Vec2(-1.0, 0.0), Yaw, Pitch)); // the truck pointed the way it may not go
+	HTS_CHECK_NEAR(Yaw, 0.0, 1e-6); // still the allowed way
+}
+
 HTS_TEST(Player_LocatorTakesTheRoadAtTheTrucksHeight)
 {
 	WorldRig R(StackedRoads());

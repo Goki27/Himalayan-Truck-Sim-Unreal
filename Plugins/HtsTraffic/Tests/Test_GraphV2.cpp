@@ -619,6 +619,35 @@ HTS_TEST(Corridor_TheRealGraphLoadsWhole)
 #endif
 }
 
+HTS_TEST(Corridor_NearestRoadPutsAFallenTruckBackOnRoad208)
+{
+	// Case 3 of the producer's 16 Nov P0 list: the Backspace recovery asks the core for the nearest road (the pawn keeps standing upright on the
+	// spot only when it is already on a road). A truck over the right edge of road 208, mid-way along it, comes back to its middle.
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	Network Net;
+	FaultList NF;
+	Net.Build(C.G, NetworkOptions(), NF);
+	GV_REQUIRE_MSG(NF.ErrorCount == 0, NF.ToText());
+	RoadLocator L;
+	L.Build(Net);
+	const Road& Rd = Net.RoadOf(208);
+	const Vec3 Off = Rd.Pos(120.0, 5.0); // 3.1 m past the right edge (half width 1.875), in the bank
+	// and the traffic itself says it is off every road there (the producer's spot is on the road; this is the fall)
+	RoadLocation OnRoad;
+	HTS_CHECK_MSG(!L.Locate(Off.XY(), Off.Z, 208, OnRoad), "the test point is still on a road");
+	RoadLocation Loc;
+	Vec3 Pos;
+	HTS_REQUIRE(L.Nearest(Off, 15.0, Loc, Pos));
+	HTS_CHECK_EQ(Loc.Road, 208);
+	HTS_CHECK_NEAR(Loc.S, 120.0, 0.5);
+	HTS_CHECK_NEAR(Loc.D, 0.0, 1e-9);
+	const Vec3 Mid = Rd.Point(120.0);
+	HTS_CHECK_NEAR(Pos.X, Mid.X, 0.01);
+	HTS_CHECK_NEAR(Pos.Y, Mid.Y, 0.01);
+	HTS_CHECK_NEAR(Pos.Z, Mid.Z, 0.01);
+}
+
 HTS_TEST(Corridor_ItSitsOnTheLevelFrame)
 {
 	// the route start of terrain.json ("start": x 10732.969, y -4678.288 grid, z 1604.831) is on a road of the graph in the level's metres
