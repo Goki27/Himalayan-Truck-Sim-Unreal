@@ -82,6 +82,17 @@ void SHtsSettings::Construct(const FArguments& InArgs)
 	[
 		SNew(SOverlay)
 		+ SOverlay::Slot()[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Veil(0.95f))).Padding(0.f) ]
+			// the framed card of the settings concept: a dark panel with a marigold outline behind the content
+			+ SOverlay::Slot().HAlign(HAlign_Center).Padding(FMargin(0.f, 30.f, 0.f, 30.f))
+			[
+				SNew(SBox).WidthOverride(1440.f)
+				[
+					SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0xE8A317, 0.8f))).Padding(1.5f)
+					[
+						SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x120D0A, 0.96f))).Padding(0.f)
+					]
+				]
+			]
 		+ SOverlay::Slot().HAlign(HAlign_Center)
 		[
 			SNew(SBox).WidthOverride(1380.f).Padding(FMargin(0.f, 56.f, 0.f, 44.f))

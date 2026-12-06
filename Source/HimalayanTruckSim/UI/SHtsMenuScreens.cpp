@@ -367,7 +367,7 @@ void SHtsPauseMenu::Construct(const FArguments& InArgs)
 	if (!S) return;
 	const TWeakObjectPtr<UHtsUiSubsystem> W = Host;
 	const HtsUi::FlowContext Context = S->BuildContext();
-	TSharedPtr<SHtsButton> ResumeButton = UiMenuButton(W, S->T("pause.resume"), HtsUi::FlowEvent::Resume, true);
+	TSharedPtr<SHtsButton> ResumeButton = UiMenuButton(W, S->T("pause.resume"), HtsUi::FlowEvent::Resume);
 
 	TSharedRef<SHtsButton> ControlsButton = SNew(SHtsButton).Label(S->T("pause.controls")).OnClicked(FSimpleDelegate::CreateLambda([W]()
 	{
@@ -375,7 +375,7 @@ void SHtsPauseMenu::Construct(const FArguments& InArgs)
 	}));
 
 	TSharedRef<SVerticalBox> Column = SNew(SVerticalBox);
-	Column->AddSlot().AutoHeight()[ UiMenuTitle(S, S->T("pause.title"), 110) ];
+	Column->AddSlot().AutoHeight()[ UiMenuTitle(S, S->T("pause.title"), 72) ];
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
 	[
 		SNew(STextBlock).Text(FText::FromString(Context.bJobAccepted ? S->T("pause.job") : S->T("pause.no_job"))).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 26)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted())).AutoWrapText(true)
@@ -395,7 +395,31 @@ void SHtsPauseMenu::Construct(const FArguments& InArgs)
 	Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 26.f))[ UiMenuButton(W, S->T("pause.quit"), HtsUi::FlowEvent::Quit, false, true) ];
 	Column->AddSlot().AutoHeight()[ UiMenuHints(S, true) ];
 
-	ChildSlot[ UiMenuFrame(Column, 700.f) ];   // a side panel of well under half the width: the road stays in view
+	// a floating card as in the pause concept: dark panel, marigold outline, the lotus on top; well under half the width so the road stays in view
+	const FSlateBrush* Lotus = HtsUiArt::Load(TEXT("orn_lotus.png"), FVector2f(150.f, 140.f));
+	ChildSlot
+	[
+		SNew(SOverlay)
+		+ SOverlay::Slot()[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Veil(0.28f))).Padding(0.f) ]
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill).Padding(FMargin(56.f, 24.f, 0.f, 24.f))
+		[
+			SNew(SBox).WidthOverride(660.f)
+			[
+				SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0xE8A317, 0.85f))).Padding(1.5f)
+				[
+					SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Veil(0.93f))).Padding(FMargin(36.f, 14.f, 36.f, 22.f))
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+						[
+							SNew(SBox).WidthOverride(93.f).HeightOverride(87.f)[ SNew(SImage).Image(Lotus) ]
+						]
+						+ SVerticalBox::Slot().FillHeight(1.f)[ Column ]
+					]
+				]
+			]
+		]
+	];
 	SetInitialFocus(ResumeButton);
 }
 
