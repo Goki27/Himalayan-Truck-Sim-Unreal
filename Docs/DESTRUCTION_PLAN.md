@@ -22,3 +22,6 @@ Every number in `props.json` is a DESIGN VALUE (labelled in each entry). Risk: t
 
 ## Rules followed
 Tests first (red, then green), plain-C++ core, design values labelled with their risk, no feature code that cannot be tested headless, the engine glue proven in a capture before it is called done.
+
+## What the ten Meshy models are (inspected in Blender 6 Dec 2026)
+Each file is one mesh of about 30,000 triangles (the bus shelter 29,113) with one material and three images (colour, normal, roughness or similar), and every model is scaled to the same 1.9 m on its longest side, so none has its real size yet: the tea stall (about 3 m), the shelter (about 3 m), the cow (about 1.8 m long) and the dog need their real size set by hand; a crate stack about 1 m, a sack stack about 1.2 m. 30 k triangles are fine as Nanite props, but a pre-fractured version needs a clean low-poly mesh per piece, so for the breakable props the plan is: keep the Meshy look as the texture source, re-model or retopologise the pieces in Blender.
