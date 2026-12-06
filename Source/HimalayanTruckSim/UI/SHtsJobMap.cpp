@@ -1,5 +1,7 @@
 #include "UI/SHtsJobMap.h"
 
+#include <cmath>
+
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Jobs/HtsEconomySubsystem.h"
@@ -56,6 +58,7 @@ void SHtsJobMap::Construct(const FArguments& InArgs)
 	FontName = HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 24);
 	FontSmall = HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 19);
 	SetCanTick(true);
+	SetClipping(EWidgetClipping::ClipToBounds);   // the 3D relief reaches past the edges
 }
 
 void SHtsJobMap::SetJobs(const std::vector<HtsJobs::Job>& Shown)
@@ -86,6 +89,7 @@ void SHtsJobMap::SetJobs(const std::vector<HtsJobs::Job>& Shown)
 		OtherLines.Add(MoveTemp(L));
 	}
 	HoverPin = -1;
+	bFitted = false;
 	FitTargets(Target);
 	if (!bViewReady) { Current = Target; bViewReady = true; }
 }
@@ -130,11 +134,40 @@ void SHtsJobMap::FitTargets(FView& Out) const
 	Out.SpanLat = FMath::Clamp(Need, 0.14, 4.0);   // not closer than about 15 km (the relief is 270 m a cell, about 6 px at that size), not wider than the region
 }
 
+namespace
+{
+	// the 3D view: the ground tilted back by 55 degrees, heights lifted 4x (design values: a real 1:1 mountain looks flat from this far), a slight perspective
+	constexpr double kSinPitch = 0.819, kCosPitch = 0.574, kLiftExaggeration = 4.0, kPerspective = 0.0007;
+}
+
+double SHtsJobMap::HeightM(const LatLon& P) const
+{
+	if (!(ZMax > 0.0)) return 0.0;
+	const FHtsAtlasRegion* Region = FHtsAtlas::Get().LoadRelief(JobMapRegion);
+	if (!Region || !Region->HasRelief()) return 0.0;
+	return FMath::Max(0.0, HtsUi::Atlas::ElevationAt(Region->Relief, P.Lat, P.Lon, ZMax));
+}
+
+void SHtsJobMap::FitHeights()
+{
+	bFitted = true;
+	ZMax = -1.0;
+	const FHtsAtlasRegion* Region = FHtsAtlas::Get().LoadRelief(JobMapRegion);
+	if (!Region || !Region->HasRelief()) return;
+	std::vector<std::pair<double, double>> Known;
+	for (const FPin& P : Pins) if (P.AltM > 0.0) Known.emplace_back(HtsUi::Atlas::ElevationAt(Region->Relief, P.At.Lat, P.At.Lon, 255.0), P.AltM);   // with ZMax 255 the answer is the byte itself
+	ZMax = HtsUi::Atlas::FitZMax(Known);
+}
+
 FVector2f SHtsJobMap::ToScreen(const LatLon& P, const FView& V, const FVector2f& Size) const
 {
 	const double PxPerLat = Size.Y / V.SpanLat;
 	const double PxPerLon = PxPerLat * FMath::Cos(V.Lat * JobMapDegToRad);
-	return FVector2f(static_cast<float>(Size.X * 0.5 + (P.Lon - V.Lon) * PxPerLon), static_cast<float>(Size.Y * 0.5 - (P.Lat - V.Lat) * PxPerLat));
+	const double Gx = (P.Lon - V.Lon) * PxPerLon, Gy = (P.Lat - V.Lat) * PxPerLat;
+	if (!Is3D()) return FVector2f(static_cast<float>(Size.X * 0.5 + Gx), static_cast<float>(Size.Y * 0.5 - Gy));
+	const double Lift = (HeightM(P) - RefM) * (PxPerLat / 111195.0) * kLiftExaggeration;
+	const double K = 1.0 / FMath::Max(0.4, 1.0 + Gy * kPerspective);   // farther (north) is smaller
+	return FVector2f(static_cast<float>(Size.X * 0.5 + Gx * K), static_cast<float>(Size.Y * 0.66 - (Gy * kSinPitch + Lift * kCosPitch) * K));
 }
 
 TArray<FVector2f> SHtsJobMap::Project(const TArray<LatLon>& L, const FView& V, const FVector2f& Size) const
@@ -160,6 +193,8 @@ void SHtsJobMap::Tick(const FGeometry& AllottedGeometry, const double InCurrentT
 	Current.Lon += (Target.Lon - Current.Lon) * K;
 	Current.SpanLat += (Target.SpanLat - Current.SpanLat) * K;
 	if (Chosen.Pts.Num() >= 2) Reveal = FMath::Min(1.f, Reveal + InDeltaTime / 1.6f);   // the road draws itself in 1.6 s (design value)
+	if (!bFitted && Pins.Num() >= 2) FitHeights();
+	if (Is3D()) RefM += (HeightM(LatLon{ Current.Lat, Current.Lon }) - RefM) * K;
 }
 
 FString SHtsJobMap::PlaceAt(const FVector2f& Local) const
@@ -176,31 +211,82 @@ bool SHtsJobMap::PlaceScreenPos(const FString& PlaceId, FVector2f& Out) const
 	return false;
 }
 
+bool SHtsJobMap::ChipHit(const FVector2f& Local) const
+{
+	return Local.X >= LastSize.X - 98.f && Local.X <= LastSize.X - 10.f && Local.Y >= 10.f && Local.Y <= 46.f;
+}
+
+void SHtsJobMap::ZoomBy(double Notches)
+{
+	if (!std::isfinite(Notches)) return;
+	Target.SpanLat = FMath::Clamp(Target.SpanLat * FMath::Pow(0.8, FMath::Clamp(Notches, -6.0, 6.0)), 0.14, 4.0);   // the wheel: about a fifth per notch (design value); the limits are the ones of the fit
+}
+
+FReply SHtsJobMap::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+	DownAt = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	bDown = true;
+	bDragged = false;
+	return FReply::Handled().CaptureMouse(AsShared());
+}
+
+FReply SHtsJobMap::OnMouseWheel(const FGeometry&, const FPointerEvent& MouseEvent)
+{
+	ZoomBy(MouseEvent.GetWheelDelta());
+	return FReply::Handled();
+}
+
 FReply SHtsJobMap::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
-	const FString Id = PlaceAt(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
-	if (Id.IsEmpty()) return FReply::Unhandled();
-	OnPlaceClicked.ExecuteIfBound(Id);
-	return FReply::Handled();
+	const bool bWasDragged = bDragged;
+	bDown = false;
+	bDragged = false;
+	FReply Reply = FReply::Handled().ReleaseMouseCapture();
+	if (bWasDragged) return Reply;   // a drag is not a click
+	const FVector2f Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	if (ChipHit(Local)) { Set3D(!b3D); return Reply; }
+	const FString Id = PlaceAt(Local);
+	if (!Id.IsEmpty()) OnPlaceClicked.ExecuteIfBound(Id);
+	return Reply;
 }
 
 FReply SHtsJobMap::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	const FString Id = PlaceAt(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+	const FVector2f Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	if (bDown)
+	{
+		if (!bDragged && (Local - DownAt).Size() > 5.f) bDragged = true;
+		if (bDragged)
+		{
+			// the map follows the hand: the same pixels in the ground plane (the heights are ignored for the inverse)
+			const FVector2f D = MouseEvent.GetCursorDelta() / FMath::Max(0.0001f, MyGeometry.GetAccumulatedLayoutTransform().GetScale());
+			const double PxPerLat = LastSize.Y / Target.SpanLat;
+			const double PxPerLon = PxPerLat * FMath::Cos(Target.Lat * JobMapDegToRad);
+			const double Dy = Is3D() ? D.Y / kSinPitch : D.Y;
+			Target.Lon = FMath::Clamp(Target.Lon - D.X / PxPerLon, 77.0, 82.0);
+			Target.Lat = FMath::Clamp(Target.Lat + Dy / PxPerLat, 28.5, 31.6);
+			Current.Lon = Target.Lon; Current.Lat = Target.Lat;
+		}
+		return FReply::Handled();
+	}
+	const FString Id = PlaceAt(Local);
 	HoverPin = INDEX_NONE;
 	for (int32 I = 0; I < Pins.Num(); ++I) if (Pins[I].Id == Id && !Id.IsEmpty()) HoverPin = I;
+	bOverChip = ChipHit(Local);
 	return FReply::Unhandled();
 }
 
 void SHtsJobMap::OnMouseLeave(const FPointerEvent&)
 {
 	HoverPin = INDEX_NONE;
+	bOverChip = false;
 }
 
 FCursorReply SHtsJobMap::OnCursorQuery(const FGeometry&, const FPointerEvent&) const
 {
-	return HoverPin != INDEX_NONE ? FCursorReply::Cursor(EMouseCursor::Hand) : FCursorReply::Unhandled();
+	return (HoverPin != INDEX_NONE || bOverChip) ? FCursorReply::Cursor(EMouseCursor::Hand) : FCursorReply::Unhandled();
 }
 
 int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSlateRect& Cull, FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const
@@ -223,7 +309,43 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 
 	// the base: dark ground, then the relief of the visible rectangle
 	Box(FVector2f::ZeroVector, Size, HtsUiStyle::Hex(0x0B1216), 0);
-	if (const FHtsAtlasRegion* Region = FHtsAtlas::Get().LoadRelief(JobMapRegion); Region && Region->HasRelief() && bViewReady)
+	if (const FHtsAtlasRegion* Region = FHtsAtlas::Get().LoadRelief(JobMapRegion); Is3D() && Region && Region->HasRelief() && bViewReady)
+	{
+		// 3D: the relief picture on a grid whose corners are lifted by the real heights; rows are drawn from the far (north) to the near (south), so the near hills cover the far ones
+		const HtsUi::Atlas::ReliefData& R = Region->Relief;
+		const HtsUi::JobMap::Bounds B{ R.LatS, R.LatN, R.LonW, R.LonE };
+		const double HalfLat = Current.SpanLat * 0.5;
+		const double HalfLon = HalfLat * (Size.X / FMath::Max(1.f, Size.Y)) / FMath::Cos(Current.Lat * JobMapDegToRad);
+		const double LatN = Current.Lat + HalfLat * 1.9, LatS = Current.Lat - HalfLat * 1.0;
+		const double LonW = Current.Lon - HalfLon * 1.45, LonE = Current.Lon + HalfLon * 1.45;
+		constexpr int32 Nx = 80, Ny = 56;
+		const FSlateRenderTransform Xf = G.ToPaintGeometry().GetAccumulatedRenderTransform();
+		TArray<FSlateVertex> Verts;
+		TArray<SlateIndex> Idx;
+		Verts.Reserve((Nx + 1) * (Ny + 1));
+		for (int32 Y = 0; Y <= Ny; ++Y)
+		{
+			const double Ty = static_cast<double>(Y) / Ny;
+			const double Lat = LatN + (LatS - LatN) * Ty;
+			for (int32 X = 0; X <= Nx; ++X)
+			{
+				const double Lon = LonW + (LonE - LonW) * (static_cast<double>(X) / Nx);
+				const FVector2f P = ToScreen(LatLon{ Lat, Lon }, Current, Size);
+				const HtsUi::JobMap::Uv Uv = HtsUi::JobMap::ToUv(LatLon{ Lat, Lon }, B);
+				const float Haze = static_cast<float>(1.0 - 0.45 * (1.0 - Ty));   // the far rows melt into the dark: depth
+				const FColor Col(static_cast<uint8>(255 * Haze), static_cast<uint8>(247 * Haze), static_cast<uint8>(235 * Haze), 255);
+				Verts.Add(FSlateVertex::Make(Xf, P, FVector2f(static_cast<float>(FMath::Clamp(Uv.U, 0.0, 1.0)), static_cast<float>(FMath::Clamp(Uv.V, 0.0, 1.0))), Col));
+			}
+		}
+		for (int32 Y = 0; Y < Ny; ++Y)
+			for (int32 X = 0; X < Nx; ++X)
+			{
+				const SlateIndex A = static_cast<SlateIndex>(Y * (Nx + 1) + X), Bi = A + 1, C = static_cast<SlateIndex>(A + (Nx + 1)), D = C + 1;
+				Idx.Add(A); Idx.Add(Bi); Idx.Add(C); Idx.Add(Bi); Idx.Add(D); Idx.Add(C);
+			}
+		FSlateDrawElement::MakeCustomVerts(Out, LayerId + 1, FSlateApplication::Get().GetRenderer()->GetResourceHandle(Region->Brush), Verts, Idx, nullptr, 0, 0);
+	}
+	else if (Region && Region->HasRelief() && bViewReady)   // flat: the picture cropped to the visible rectangle
 	{
 		const HtsUi::Atlas::ReliefData& R = Region->Relief;
 		const HtsUi::JobMap::Bounds B{ R.LatS, R.LatN, R.LonW, R.LonE };
@@ -322,6 +444,12 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 		const bool bRoom = C.X - 30.f - Card.X > 10.f, bRoomRight = C.X + 30.f + Card.X < Size.X - 10.f;
 		const bool bLeft = (OtherC.X > C.X && bRoom) || !bRoomRight;   // the card sits on the side away from the other end, so it does not cover the road
 		FVector2f Pos(bLeft ? C.X - 30.f - Card.X : C.X + 30.f, C.Y - Card.Y * 0.5f + (OtherC.Y > C.Y ? -Card.Y * 0.3f : Card.Y * 0.3f));
+		if (!bRoom && OtherC.X > C.X)
+		{
+			// no room on the far side and the road runs to the right: the card goes above the pin (below it near the top edge), clear of the road
+			Pos = FVector2f(FMath::Clamp(C.X - 20.f, 8.f, Size.X - Card.X - 8.f), C.Y - 34.f - Card.Y);
+			if (Pos.Y < 8.f) Pos.Y = C.Y + 34.f;
+		}
 		Pos.Y = FMath::Clamp(Pos.Y, 8.f, Size.Y - Card.Y - 34.f);   // above the credit line
 		Box(Pos, Card, HtsUiStyle::Hex(0x1A1410, 0.92f), 16, HtsUiStyle::Rounded8());
 		Box(Pos, FVector2f(5.f, Card.Y), Colour, 17);
@@ -356,6 +484,16 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 		const FString Credit = TEXT("Relief: SRTM  |  Roads: OpenStreetMap contributors");
 		const FVector2f Cs = Measure->Measure(Credit, FontSmall);
 		Text(Credit, FVector2f(Size.X - Cs.X - 14.f, Size.Y - Cs.Y - 8.f), FontSmall, JobMapA(HtsUiStyle::Muted(), 0.8f), 22);
+	}
+	// the view switch at the top right: the tilted relief with real heights, or the flat painted map (only offered when the heights could be fitted)
+	if (ZMax > 0.0)
+	{
+		const FString Label = b3D ? TEXT("3D") : TEXT("Flat");
+		const FVector2f Pos(Size.X - 98.f, 10.f), Sz(88.f, 36.f);
+		Box(Pos - FVector2f(1.5f, 1.5f), Sz + FVector2f(3.f, 3.f), b3D ? HtsUiStyle::Marigold() : HtsUiStyle::Hex(0x32454E), 24, HtsUiStyle::Rounded8());
+		Box(Pos, Sz, HtsUiStyle::Hex(0x0B1216, 0.92f), 25, HtsUiStyle::Rounded8());
+		const FVector2f Ts = Measure->Measure(Label, FontName);
+		Text(Label, Pos + (Sz - Ts) * 0.5f, FontName, b3D ? HtsUiStyle::Marigold() : HtsUiStyle::Cream(), 26);
 	}
 	return LayerId + 30;
 }

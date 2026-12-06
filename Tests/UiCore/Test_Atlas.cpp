@@ -322,3 +322,55 @@ HTS_TEST(Debug_BuildAtlas)
 	std::fclose(O);
 	std::printf("roads %s: %zu roads, %zu points, %zu bytes\n", OutRoads.c_str(), Roads, Points, W.Output().size());
 }
+
+// ---------------------------------------------------------------------------------------------- reading heights off the relief (the map's hover and the route profile)
+
+namespace
+{
+	HtsUi::Atlas::ReliefData UiTestRamp()
+	{
+		// 3 x 3 cells, 10 N .. 8 N and 70 E .. 72 E; the byte is the column: 0, 100, 200 (west to east), so the height rises to the east
+		HtsUi::Atlas::ReliefData R;
+		R.W = 3; R.H = 3; R.LatN = 10.0; R.LatS = 8.0; R.LonW = 70.0; R.LonE = 72.0;
+		R.Shade.assign(9, 0); R.River.assign(9, 0); R.Elev.assign(9, 0);
+		for (int Y = 0; Y < 3; ++Y) for (int X = 0; X < 3; ++X) R.Elev[Y * 3 + X] = static_cast<uint8_t>(X * 100);
+		return R;
+	}
+}
+
+HTS_TEST(Atlas_ElevationAt_ReadsTheByteScaledByZMaxAndBlendsBetweenCells)
+{
+	using namespace HtsUi::Atlas;
+	const ReliefData R = UiTestRamp();
+	HTS_CHECK_NEAR(ElevationAt(R, 9.0, 70.0, 2550.0), 0.0, 1e-6);       // west edge: byte 0
+	HTS_CHECK_NEAR(ElevationAt(R, 9.0, 71.0, 2550.0), 1000.0, 1e-6);    // the middle column: byte 100 of 255 of 2550 m
+	HTS_CHECK_NEAR(ElevationAt(R, 9.0, 72.0, 2550.0), 2000.0, 1e-6);
+	HTS_CHECK_NEAR(ElevationAt(R, 9.0, 70.5, 2550.0), 500.0, 1e-6);     // half a cell: halfway
+	HTS_CHECK_NEAR(ElevationAt(R, 8.0, 72.0, 2550.0), 2000.0, 1e-6);    // the corners are inside
+}
+
+HTS_TEST(Atlas_ElevationAt_RefusesWhatItCannotKnow)
+{
+	using namespace HtsUi::Atlas;
+	const ReliefData R = UiTestRamp();
+	HTS_CHECK(ElevationAt(R, 11.0, 71.0, 2550.0) < 0.0);                // north of the picture
+	HTS_CHECK(ElevationAt(R, 9.0, 73.0, 2550.0) < 0.0);                 // east of it
+	HTS_CHECK(ElevationAt(R, 9.0, 71.0, 0.0) < 0.0);                    // no height range yet
+	HTS_CHECK(ElevationAt(R, 9.0, 71.0, -5.0) < 0.0);
+	HTS_CHECK(ElevationAt(R, std::nan(""), 71.0, 2550.0) < 0.0);        // not a number
+	HTS_CHECK(ElevationAt(ReliefData(), 9.0, 71.0, 2550.0) < 0.0);      // an empty picture
+	ReliefData Torn = R; Torn.Elev.resize(4);                           // a damaged picture
+	HTS_CHECK(ElevationAt(Torn, 9.0, 71.0, 2550.0) < 0.0);
+}
+
+HTS_TEST(Atlas_FitZMax_TakesTheMedianOfTheKnownPlaces)
+{
+	using namespace HtsUi::Atlas;
+	// three places whose bytes and real altitudes agree on 7650 m, plus one far off: the median ignores it
+	std::vector<std::pair<double, double>> P = { { 51.0, 1530.0 }, { 60.0, 1800.0 }, { 100.0, 3000.0 }, { 40.0, 5000.0 } };
+	HTS_CHECK_NEAR(FitZMax(P), 7650.0, 1.0);
+	HTS_CHECK(FitZMax({ { 51.0, 1530.0 } }) < 0.0);                     // one place is not enough to trust
+	HTS_CHECK(FitZMax({}) < 0.0);
+	HTS_CHECK(FitZMax({ { 0.0, 1500.0 }, { 4.0, 1500.0 } }) < 0.0);     // bytes near zero say nothing
+	HTS_CHECK(FitZMax({ { 50.0, -1.0 }, { 60.0, 0.0 } }) < 0.0);        // unknown altitudes
+}

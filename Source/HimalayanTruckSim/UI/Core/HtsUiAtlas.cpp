@@ -289,4 +289,30 @@ namespace HtsUi::Atlas
 		}
 		return Out;
 	}
+
+	double ElevationAt(const ReliefData& R, double Lat, double Lon, double ZMax)
+	{
+		if (!R.IsValid() || !std::isfinite(Lat) || !std::isfinite(Lon) || !(ZMax > 0.0) || !std::isfinite(ZMax)) return -1.0;
+		if (!(R.LatN > R.LatS) || !(R.LonE > R.LonW)) return -1.0;
+		if (Lat > R.LatN || Lat < R.LatS || Lon < R.LonW || Lon > R.LonE) return -1.0;
+		const double X = (Lon - R.LonW) / (R.LonE - R.LonW) * (R.W - 1);
+		const double Y = (R.LatN - Lat) / (R.LatN - R.LatS) * (R.H - 1);
+		const int X0 = std::min(static_cast<int>(X), R.W - 2 < 0 ? 0 : R.W - 2), Y0 = std::min(static_cast<int>(Y), R.H - 2 < 0 ? 0 : R.H - 2);
+		const int X1 = std::min(X0 + 1, R.W - 1), Y1 = std::min(Y0 + 1, R.H - 1);
+		const double Fx = X - X0, Fy = Y - Y0;
+		const auto At = [&](int Cx, int Cy) { return static_cast<double>(R.Elev[static_cast<size_t>(Cy) * R.W + Cx]); };
+		const double B = (At(X0, Y0) * (1.0 - Fx) + At(X1, Y0) * Fx) * (1.0 - Fy) + (At(X0, Y1) * (1.0 - Fx) + At(X1, Y1) * Fx) * Fy;
+		return B * ZMax / 255.0;
+	}
+
+	double FitZMax(const std::vector<std::pair<double, double>>& ByteAndAltitude)
+	{
+		std::vector<double> Estimates;
+		for (const auto& P : ByteAndAltitude)
+			if (P.first >= 8.0 && P.second > 0.0 && std::isfinite(P.second)) Estimates.push_back(P.second * 255.0 / P.first);
+		if (Estimates.size() < 2) return -1.0;
+		std::sort(Estimates.begin(), Estimates.end());
+		const size_t N = Estimates.size();
+		return N % 2 ? Estimates[N / 2] : 0.5 * (Estimates[N / 2 - 1] + Estimates[N / 2]);
+	}
 }

@@ -76,4 +76,8 @@ namespace HtsUi::Atlas
 	bool ReliefFromBytes(std::string_view Bytes, ReliefData& Out, std::string& Error);
 	/** The picture as B, G, R, A bytes for a texture (empty when the data is not valid). */
 	std::vector<uint8_t> ReliefToBgra(const ReliefData& R);
+	/** The height in metres at a point: the relative-height byte (0..255 of ZMax) read bilinearly between the four cells around it; -1 outside the picture, without a height range, or from a damaged picture. */
+	double ElevationAt(const ReliefData& R, double Lat, double Lon, double ZMax);
+	/** The ZMax that fits places of known altitude: pairs of (byte at the place, real altitude in metres); the median of Altitude * 255 / byte, so one wrong place does not move it. -1 with fewer than two usable places. */
+	double FitZMax(const std::vector<std::pair<double, double>>& ByteAndAltitude);
 }
