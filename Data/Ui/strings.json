@@ -218,6 +218,8 @@
     "hub.licence": {"en": "Licence", "hi": "लाइसेंस"},
 
     "job.title": {"en": "Job board", "hi": "काम की सूची"},
+    "job.subtitle": {"en": "FREIGHT CONTRACTS · HIMALAYAN REGION", "hi": "माल ढुलाई के ठेके · हिमालय क्षेत्र"},
+    "job.accept_btn": {"en": "Accept job", "hi": "काम लें"},
     "job.cargo": {"en": "Cargo", "hi": "माल"},
     "job.from": {"en": "From", "hi": "कहाँ से"},
     "job.to": {"en": "To", "hi": "कहाँ तक"},

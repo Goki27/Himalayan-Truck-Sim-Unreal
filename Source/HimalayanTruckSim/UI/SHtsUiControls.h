@@ -57,7 +57,7 @@ private:
 	TSharedPtr<class STextBlock> LabelText;
 };
 
-enum class EHtsRowKind : uint8 { Choice, Toggle, Slider, Action, Value };
+enum class EHtsRowKind : uint8 { Choice, Toggle, Slider, Action, Value, Card };
 
 class SHtsRow : public SCompoundWidget
 {
@@ -66,12 +66,16 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnFraction, float);
 	DECLARE_DELEGATE_OneParam(FOnDetail, const FString&);
 
-	SLATE_BEGIN_ARGS(SHtsRow) : _Kind(EHtsRowKind::Choice), _bNarrowLabel(false) {}
+	SLATE_BEGIN_ARGS(SHtsRow) : _Kind(EHtsRowKind::Choice), _bNarrowLabel(false), _bUrgent(false) {}
 		SLATE_ARGUMENT(EHtsRowKind, Kind)
 		SLATE_ARGUMENT(FString, Label)
 		/** A sentence shown at the bottom of the screen while this row is focused. */
 		SLATE_ARGUMENT(FString, Detail)
 		SLATE_ARGUMENT(bool, bNarrowLabel)
+		/** Card kind (the job board): Label = the route, Value = the pay, Sub = what is carried, Extra = distance and deadline. */
+		SLATE_ARGUMENT(FString, Sub)
+		SLATE_ARGUMENT(FString, Extra)
+		SLATE_ARGUMENT(bool, bUrgent)
 		/** The value as text (choice, toggle, slider, action, value). */
 		SLATE_ATTRIBUTE(FString, Value)
 		/** The slider position, 0 .. 1. */

@@ -162,7 +162,8 @@ void SHtsJobBoard::Construct(const FArguments& InArgs)
 	CountText = SNew(STextBlock).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiSemi, 24)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted()));
 
 	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox);
-	Left->AddSlot().AutoHeight()[ UiJobText(S->T("job.title"), HtsUiStyle::EFont::Display, 92, HtsUiStyle::Marigold(), false) ];
+	Left->AddSlot().AutoHeight()[ UiJobText(S->T("job.title"), HtsUiStyle::EFont::Display, 92, HtsUiStyle::Cream(), false) ];
+	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))[ UiJobText(S->T("job.subtitle"), HtsUiStyle::EFont::UiBold, 22, HtsUiStyle::Marigold(), false) ];
 	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 12.f))
 	[
 		UiJobText(S->TF("job.here", { S->PlaceName(Econ->GetCareer().Place), S->Num(Econ->GetCareer().Day, 0) }), HtsUiStyle::EFont::UiSemi, 28, HtsUiStyle::Cream())
@@ -233,9 +234,10 @@ void SHtsJobBoard::RebuildList()
 	{
 		const FString Id = HtsUiStyle::FromUtf8(J.Id);
 		const std::string IdUtf8 = J.Id;
-		FString Label = S->CargoName(J.CargoId) + TEXT("  >  ") + S->PlaceName(J.To);
-		if (J.bUrgent) Label = TEXT("! ") + Label;
-		TSharedRef<SHtsRow> Row = SNew(SHtsRow).Kind(EHtsRowKind::Action).Label(Label).Value(S->Rupees(J.Pay)).Detail(Id)
+		const FString Label = S->PlaceName(J.From) + TEXT("  >  ") + S->PlaceName(J.To);
+		const FString Sub = S->CargoName(J.CargoId) + TEXT("  ·  ") + S->Num(J.WeightT, 1) + TEXT(" t");
+		const FString Extra = S->Km(J.Km) + TEXT("  ·  ") + S->Duration(J.DeadlineMin);
+		TSharedRef<SHtsRow> Row = SNew(SHtsRow).Kind(EHtsRowKind::Card).Label(Label).Sub(Sub).Extra(Extra).bUrgent(J.bUrgent).Value(S->Rupees(J.Pay)).Detail(Id)
 			.OnFocused(SHtsRow::FOnDetail::CreateLambda([this](const FString& D) { ShowDetail(D); }))
 			.OnActivate(FSimpleDelegate::CreateLambda([W, IdUtf8]()
 			{
@@ -273,7 +275,22 @@ void SHtsJobBoard::ShowDetail(const FString& JobId)
 		if (HtsUiStyle::FromUtf8(J.Id) != JobId) continue;
 		FocusedId = JobId;
 		Econ->SelectJob(J.Id);   // the job on the card is the job the flow will take
-		DetailBox->SetContent(UiJobCard(S, Econ, J));
+		const TWeakObjectPtr<UHtsUiSubsystem> W = Host;
+		const std::string IdUtf8 = J.Id;
+		TSharedRef<SVerticalBox> Detail = SNew(SVerticalBox);
+		Detail->AddSlot().AutoHeight()[ UiJobCard(S, Econ, J) ];
+		Detail->AddSlot().AutoHeight().Padding(FMargin(0.f, 18.f, 0.f, 0.f))
+		[
+			SNew(SHtsButton).Label(S->T("job.accept_btn")).bPrimary(true).bCentered(true).FontSize(32)
+			.OnClicked(FSimpleDelegate::CreateLambda([W, IdUtf8]()
+			{
+				UHtsUiSubsystem* U = W.Get();
+				if (!U || !U->GetEconomy()) return;
+				U->GetEconomy()->SelectJob(IdUtf8);
+				U->Post(HtsUi::FlowEvent::JobAccepted);
+			}))
+		];
+		DetailBox->SetContent(Detail);
 		return;
 	}
 }

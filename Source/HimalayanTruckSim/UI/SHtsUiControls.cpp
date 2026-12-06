@@ -270,6 +270,64 @@ void SHtsRow::Construct(const FArguments& InArgs)
 	const auto ValueText = [this]() { return FText::FromString(Value.Get(FString())); };
 	const auto ArrowColour = [this]() { return FSlateColor((bFocused || bHovered) ? HtsUiStyle::Saffron() : UiCtlWithAlpha(HtsUiStyle::Muted(), 0.6f)); };
 
+	if (Kind == EHtsRowKind::Card)
+	{
+		// a contract card of the job board: dark when idle; the selected one is cream inside a red ornate frame
+		const auto Sel = [this]() { return bFocused || bHovered; };
+		const bool bUrg = InArgs._bUrgent;
+		ChildSlot
+		[
+			SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
+			.BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Hex(0x3A2F28)); })
+			.Padding(FMargin(3.f))
+			[
+				SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
+				.BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Cream() : UiCtlWithAlpha(HtsUiStyle::Panel(), 0.92f)); })
+				.Padding(FMargin(18.f, 10.f))
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(0.f, 0.f, 14.f, 0.f))
+					[
+						SNew(SBox).WidthOverride(8.f)
+						[
+							SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(bUrg ? HtsUiStyle::Red() : HtsUiStyle::Marigold()))
+						]
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 26)).AutoWrapText(true)
+							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Ink() : HtsUiStyle::Cream()); })
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(STextBlock).Text(FText::FromString(InArgs._Sub)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 22))
+							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36) : HtsUiStyle::Muted()); })
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).HAlign(HAlign_Right)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+						[
+							SNew(STextBlock).Text_Lambda(ValueText).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 30))
+							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Marigold()); })
+						]
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+						[
+							SNew(STextBlock).Text(FText::FromString(InArgs._Extra)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 21))
+							.ColorAndOpacity_Lambda([Sel, bUrg]() { return FSlateColor(bUrg ? HtsUiStyle::Red() : (Sel() ? HtsUiStyle::Hex(0x4A3F36) : HtsUiStyle::Muted())); })
+						]
+					]
+				]
+			]
+		];
+		return;
+	}
+
+
 	TSharedRef<SHorizontalBox> ValueWidget = SNew(SHorizontalBox);
 	switch (Kind)
 	{
@@ -376,7 +434,7 @@ FReply SHtsRow::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEve
 	if (UiCtlIsAccept(Key))
 	{
 		if (Kind == EHtsRowKind::Choice || Kind == EHtsRowKind::Toggle) { Step(+1); return FReply::Handled(); }
-		if (Kind == EHtsRowKind::Action || Kind == EHtsRowKind::Value) { OnActivateDelegate.ExecuteIfBound(); return FReply::Handled(); }
+		if (Kind == EHtsRowKind::Action || Kind == EHtsRowKind::Value || Kind == EHtsRowKind::Card) { OnActivateDelegate.ExecuteIfBound(); return FReply::Handled(); }
 	}
 	return FReply::Unhandled();
 }
@@ -401,7 +459,7 @@ FReply SHtsRow::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEve
 		return FReply::Handled();
 	}
 	if (Kind == EHtsRowKind::Toggle) { Step(+1); return FReply::Handled(); }
-	if (Kind == EHtsRowKind::Action || Kind == EHtsRowKind::Value) { OnActivateDelegate.ExecuteIfBound(); return FReply::Handled(); }
+	if (Kind == EHtsRowKind::Action || Kind == EHtsRowKind::Value || Kind == EHtsRowKind::Card) { OnActivateDelegate.ExecuteIfBound(); return FReply::Handled(); }
 	return FReply::Unhandled();
 }
 
