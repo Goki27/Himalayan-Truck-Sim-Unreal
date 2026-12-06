@@ -25,3 +25,10 @@ Tests first (red, then green), plain-C++ core, design values labelled with their
 
 ## What the ten Meshy models are (inspected in Blender 6 Dec 2026)
 Each file is one mesh of about 30,000 triangles (the bus shelter 29,113) with one material and three images (colour, normal, roughness or similar), and every model is scaled to the same 1.9 m on its longest side, so none has its real size yet: the tea stall (about 3 m), the shelter (about 3 m), the cow (about 1.8 m long) and the dog need their real size set by hand; a crate stack about 1 m, a sack stack about 1.2 m. 30 k triangles are fine as Nanite props, but a pre-fractured version needs a clean low-poly mesh per piece, so for the breakable props the plan is: keep the Meshy look as the texture source, re-model or retopologise the pieces in Blender.
+
+## Tools installed 6 Dec 2026 (producer: "install these tools")
+- **trimesh** (MIT, PyPI) in the system Python: first use measured the ten Meshy models: none is watertight (so a collision hull must be built, not taken from the mesh) and their volumes at the 1.9 m scale are 0.03 to 0.85 m3 (mass comes from real size and material density, not from this).
+- **Rigify + GameRig** (GPL-2.0, github.com/Arminando/GameRig, v2.1) enabled in Blender 5.2 (rigs for animals and people later).
+- **Blender MCP** was already connected.
+- **Blender for Unreal Engine** (xavier150, GPL-3.0): its 4.4.8 release and its main branch both fail to load in Blender 5.2 (extension-package check), so it is NOT installed; our own Blender export scripts (`Tools/blender`) stay the way into the engine until the add-on supports 5.2.
+- Not installed: the other repositories of the list were given with cut links; a Claude-skills repository would need a read-through of its code first.
