@@ -89,7 +89,7 @@ void SHtsSettings::Construct(const FArguments& InArgs)
 				[
 					SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0xE8A317, 0.8f))).Padding(1.5f)
 					[
-						SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x120D0A, 0.96f))).Padding(0.f)
+						SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x0B1216, 0.96f))).Padding(0.f)
 					]
 				]
 			]
@@ -417,7 +417,7 @@ TSharedRef<SWidget> SHtsSettings::BindingRow(const FString& Action, const FStrin
 		];
 		SlotButtons.Add(Action + TEXT("|") + FString(SlotNames[I]), Button);
 	}
-	return SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x1D1714, 0.80f))).Padding(FMargin(0.f, 4.f))[ Row ];
+	return SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x121C22, 0.80f))).Padding(FMargin(0.f, 4.f))[ Row ];
 }
 
 void SHtsSettings::RefreshBindingLabels()

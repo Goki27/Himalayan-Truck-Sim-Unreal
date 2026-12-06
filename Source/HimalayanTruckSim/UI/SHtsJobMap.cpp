@@ -222,7 +222,7 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 	};
 
 	// the base: dark ground, then the relief of the visible rectangle
-	Box(FVector2f::ZeroVector, Size, HtsUiStyle::Hex(0x120D0A), 0);
+	Box(FVector2f::ZeroVector, Size, HtsUiStyle::Hex(0x0B1216), 0);
 	if (const FHtsAtlasRegion* Region = FHtsAtlas::Get().LoadRelief(JobMapRegion); Region && Region->HasRelief() && bViewReady)
 	{
 		const HtsUi::Atlas::ReliefData& R = Region->Relief;
@@ -238,7 +238,7 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 	// the edges melt into the dark panel (a vignette: four soft strips)
 	{
 		const float Edge = FMath::Min(Size.X, Size.Y) * 0.22f;
-		const FLinearColor Dark = HtsUiStyle::Hex(0x120D0A, 0.92f), Clear = HtsUiStyle::Hex(0x120D0A, 0.f);
+		const FLinearColor Dark = HtsUiStyle::Hex(0x0B1216, 0.92f), Clear = HtsUiStyle::Hex(0x0B1216, 0.f);
 		const auto Strip = [&](const FVector2f& Pos, const FVector2f& Sz, bool bVertical, bool bFlip)
 		{
 			TArray<FSlateGradientStop> Stops;
@@ -296,12 +296,12 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 		if (P.Id == SelFrom) { EndFrom = &P; continue; }
 		if (P.Id == SelTo) { EndTo = &P; continue; }
 		const bool bHot = I == HoverPin || P.Id == FilterPlace;
-		Diamond(C, bHot ? 20.f : 14.f, HtsUiStyle::Hex(0x0A0706), 8);
+		Diamond(C, bHot ? 20.f : 14.f, HtsUiStyle::Hex(0x05090C), 8);
 		Diamond(C, bHot ? 15.f : 10.f, bHot ? HtsUiStyle::Marigold() : HtsUiStyle::Cream(), 9);
 		if (bHot)
 		{
 			const FVector2f Sz = Measure->Measure(P.Name, FontName);
-			Box(C + FVector2f(16.f, -Sz.Y * 0.5f - 4.f), Sz + FVector2f(16.f, 8.f), HtsUiStyle::Hex(0x120D0A, 0.88f), 10, HtsUiStyle::Rounded8());
+			Box(C + FVector2f(16.f, -Sz.Y * 0.5f - 4.f), Sz + FVector2f(16.f, 8.f), HtsUiStyle::Hex(0x0B1216, 0.88f), 10, HtsUiStyle::Rounded8());
 			Text(P.Name, C + FVector2f(24.f, -Sz.Y * 0.5f), FontName, HtsUiStyle::Cream(), 11);
 		}
 	}
@@ -312,9 +312,9 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 		const FVector2f OtherC = Other ? ToScreen(Other->At, Current, Size) : C;
 		const float Ring = 30.f + 14.f * Pulse;
 		Diamond(C, Ring, JobMapA(Colour, 0.20f * (1.f - Pulse)), 12);
-		Diamond(C, 26.f, HtsUiStyle::Hex(0x0A0706), 13);
+		Diamond(C, 26.f, HtsUiStyle::Hex(0x05090C), 13);
 		Diamond(C, 20.f, Colour, 14);
-		Diamond(C, 7.f, HtsUiStyle::Hex(0x0A0706), 15);
+		Diamond(C, 7.f, HtsUiStyle::Hex(0x05090C), 15);
 		// the name and the real altitude in a small card, on the side that has room
 		const FString Alt = P->AltM >= 0.0 ? FString::Printf(TEXT("%s m"), *Sys()->Num(P->AltM, 0)) : FString();
 		const FVector2f A = Measure->Measure(P->Name, FontName), B = Measure->Measure(Alt, FontSmall);

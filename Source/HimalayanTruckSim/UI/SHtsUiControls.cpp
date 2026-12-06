@@ -95,7 +95,7 @@ FLinearColor SHtsButton::Background() const
 		return bLit ? HtsUiStyle::Marigold() : HtsUiStyle::Saffron();
 	}
 	if (bPressed) return HtsUiStyle::Hex(0x3A2D24);
-	return bLit ? HtsUiStyle::Hex(0x8C2A1C, 0.94f) : UiCtlWithAlpha(HtsUiStyle::Hex(0x15100D), 0.62f);   // the lit button is the brick red of the concept art, the others a dark glass
+	return bLit ? HtsUiStyle::Hex(0x0E5A63, 0.94f) : UiCtlWithAlpha(HtsUiStyle::Hex(0x0F181D), 0.62f);   // the lit button is a deep glacier teal, the others a dark glass
 }
 
 FLinearColor SHtsButton::TextColour() const
@@ -211,7 +211,7 @@ int32 SHtsBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 	const FVector2f Size = UiCtlSize(AllottedGeometry);
 	const float H = FMath::Min(BarHeight, Size.Y);
 	const float Y = (Size.Y - H) * 0.5f;
-	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(Size.X, H), FSlateLayoutTransform(FVector2f(0.f, Y))), HtsUiStyle::Rounded8(), ESlateDrawEffect::None, HtsUiStyle::Hex(0x3A2F28));
+	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(Size.X, H), FSlateLayoutTransform(FVector2f(0.f, Y))), HtsUiStyle::Rounded8(), ESlateDrawEffect::None, HtsUiStyle::Hex(0x26363E));
 	const float F = FMath::Clamp(Fraction.Get(0.f), 0.f, 1.f);
 	if (F > 0.f)
 	{
@@ -240,7 +240,7 @@ int32 SHtsBand::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometr
 	const float H = BandHeight;
 	const FLinearColor Colours[4] = { HtsUiStyle::Marigold(), HtsUiStyle::Red(), HtsUiStyle::Teal(), HtsUiStyle::Cream() };
 	// a thin ink base so the pattern reads on any background
-	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(Size.X, H), FSlateLayoutTransform(FVector2f(0.f, 0.f))), HtsUiStyle::White(), ESlateDrawEffect::None, HtsUiStyle::Hex(0x0A0706, 0.85f));
+	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(Size.X, H), FSlateLayoutTransform(FVector2f(0.f, 0.f))), HtsUiStyle::White(), ESlateDrawEffect::None, HtsUiStyle::Hex(0x05090C, 0.85f));
 	const float Cell = H;
 	const int32 Count = FMath::Min(400, FMath::CeilToInt(Size.X / Cell));
 	for (int32 I = 0; I < Count; ++I)
@@ -253,7 +253,7 @@ int32 SHtsBand::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometr
 			FMath::DegreesToRadians(45.f), TOptional<FVector2f>(FVector2f(D * 0.5f, D * 0.5f)), FSlateDrawElement::RelativeToElement, C);
 		const float S = D * 0.38f;
 		FSlateDrawElement::MakeRotatedBox(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(FVector2f(S, S), FSlateLayoutTransform(FVector2f(X + (Cell - S) * 0.5f, (H - S) * 0.5f))), HtsUiStyle::White(), ESlateDrawEffect::None,
-			FMath::DegreesToRadians(45.f), TOptional<FVector2f>(FVector2f(S * 0.5f, S * 0.5f)), FSlateDrawElement::RelativeToElement, HtsUiStyle::Hex(0x0A0706));
+			FMath::DegreesToRadians(45.f), TOptional<FVector2f>(FVector2f(S * 0.5f, S * 0.5f)), FSlateDrawElement::RelativeToElement, HtsUiStyle::Hex(0x05090C));
 	}
 	return LayerId + 3;
 }
@@ -291,7 +291,7 @@ void SHtsRow::Construct(const FArguments& InArgs)
 		ChildSlot
 		[
 			SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
-			.BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Hex(0x3A2F28)); })
+			.BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x1FA3A8) : HtsUiStyle::Hex(0x26363E)); })
 			.Padding(FMargin(3.f))
 			[
 				SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
@@ -303,7 +303,7 @@ void SHtsRow::Construct(const FArguments& InArgs)
 					[
 						SNew(SBox).Visibility(InArgs._Photo ? EVisibility::Visible : EVisibility::Collapsed).WidthOverride(104.f).HeightOverride(70.f)
 						[
-							SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Hex(0x4A3F36)); }).Padding(FMargin(2.f))
+							SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x1FA3A8) : HtsUiStyle::Hex(0x32454E)); }).Padding(FMargin(2.f))
 							[
 								SNew(SImage).Image(InArgs._Photo)
 							]
@@ -327,13 +327,13 @@ void SHtsRow::Construct(const FArguments& InArgs)
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							SNew(STextBlock).Text(FText::FromString(InArgs._Sub)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 22))
-							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36) : HtsUiStyle::Muted()); })
+							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x32454E) : HtsUiStyle::Muted()); })
 						]
 					]
 					// as in the concept: thin dividers, then the pay over the distance, then the time left (Extra = "distance · time")
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(8.f, 2.f, 10.f, 2.f))
 					[
-						SNew(SBox).WidthOverride(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36, 0.35f) : HtsUiStyle::Hex(0xE8A317, 0.22f)); }) ]
+						SNew(SBox).WidthOverride(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x32454E, 0.35f) : HtsUiStyle::Hex(0xE8A317, 0.22f)); }) ]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).HAlign(HAlign_Left)
 					[
@@ -343,18 +343,18 @@ void SHtsRow::Construct(const FArguments& InArgs)
 							+ SVerticalBox::Slot().AutoHeight()
 							[
 								SNew(STextBlock).Text_Lambda(ValueText).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 25))
-								.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Marigold()); })
+								.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x0E5A63) : HtsUiStyle::Marigold()); })
 							]
 							+ SVerticalBox::Slot().AutoHeight()
 							[
 								SNew(STextBlock).Text(FText::FromString(Dist)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 21))
-								.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36) : HtsUiStyle::Muted()); })
+								.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x32454E) : HtsUiStyle::Muted()); })
 							]
 						]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(10.f, 2.f, 10.f, 2.f))
 					[
-						SNew(SBox).WidthOverride(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36, 0.35f) : HtsUiStyle::Hex(0xE8A317, 0.22f)); }) ]
+						SNew(SBox).WidthOverride(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x32454E, 0.35f) : HtsUiStyle::Hex(0xE8A317, 0.22f)); }) ]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).HAlign(HAlign_Left)
 					[
@@ -397,7 +397,7 @@ void SHtsRow::Construct(const FArguments& InArgs)
 		[
 			SNew(SBorder)
 			.BorderImage(HtsUiStyle::Rounded14())
-			.BorderBackgroundColor_Lambda([this]() { return FSlateColor(On.Get(false) ? HtsUiStyle::Leaf() : HtsUiStyle::Hex(0x4A3F36)); })
+			.BorderBackgroundColor_Lambda([this]() { return FSlateColor(On.Get(false) ? HtsUiStyle::Leaf() : HtsUiStyle::Hex(0x32454E)); })
 			.Padding(FMargin(22.f, 3.f))
 			[
 				SNew(STextBlock).Text_Lambda(ValueText).Font(ValueFont).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
@@ -626,7 +626,7 @@ void SHtsPill::Construct(const FArguments& InArgs)
 	ChildSlot
 	[
 		SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
-		.BorderBackgroundColor_Lambda([Lit]() { return FSlateColor(Lit() ? HtsUiStyle::Saffron() : HtsUiStyle::Hex(0x4A3F36)); })
+		.BorderBackgroundColor_Lambda([Lit]() { return FSlateColor(Lit() ? HtsUiStyle::Saffron() : HtsUiStyle::Hex(0x32454E)); })
 		.Padding(FMargin(2.f))
 		[
 			SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())

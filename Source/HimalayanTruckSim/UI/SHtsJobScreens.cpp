@@ -180,7 +180,7 @@ namespace
 			[
 				SNew(SBox).WidthOverride(bLast ? 0.f : 2.f).HeightOverride(52.f)
 				[
-					SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x4A3F36)))
+					SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x32454E)))
 				]
 			];
 	}
@@ -299,7 +299,7 @@ void SHtsJobBoard::Construct(const FArguments& InArgs)
 
 	// the right column: the map, and under it the chosen job
 	TSharedRef<SVerticalBox> Right = SNew(SVerticalBox);
-	Right->AddSlot().FillHeight(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::Rounded14()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x3A2F28))).Padding(FMargin(3.f))[ Map.ToSharedRef() ] ];
+	Right->AddSlot().FillHeight(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::Rounded14()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x26363E))).Padding(FMargin(3.f))[ Map.ToSharedRef() ] ];
 	Right->AddSlot().AutoHeight().Padding(FMargin(0.f, 14.f, 0.f, 0.f))[ SNew(SBorder).BorderImage(HtsUiStyle::Rounded14()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Panel())).Padding(FMargin(28.f, 20.f))[ DetailBox.ToSharedRef() ] ];
 
 	TSharedRef<SHorizontalBox> Body = SNew(SHorizontalBox);

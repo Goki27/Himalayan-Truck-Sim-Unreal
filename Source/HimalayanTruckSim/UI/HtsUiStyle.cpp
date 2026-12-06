@@ -61,9 +61,9 @@ namespace HtsUiStyle
 		return L;
 	}
 
-	FLinearColor Ink() { return Hex(0x120E0C); }
-	FLinearColor Panel() { return Hex(0x1D1714); }
-	FLinearColor PanelRaised() { return Hex(0x2E241E); }
+	FLinearColor Ink() { return Hex(0x0B1216); }
+	FLinearColor Panel() { return Hex(0x121C22); }
+	FLinearColor PanelRaised() { return Hex(0x1C2A31); }
 	FLinearColor Cream() { return Hex(0xF4EAD5); }
 	FLinearColor Muted() { return Hex(0xB9AA90); }
 	FLinearColor Saffron() { return Hex(0xF28C28); }
@@ -72,7 +72,7 @@ namespace HtsUiStyle
 	FLinearColor Teal() { return Hex(0x137F7A); }
 	FLinearColor Leaf() { return Hex(0x4CAF5E); }
 	FLinearColor Sky() { return Hex(0x4A9AD8); }
-	FLinearColor Veil(float Alpha) { return Hex(0x0A0706, Alpha); }
+	FLinearColor Veil(float Alpha) { return Hex(0x05090C, Alpha); }
 
 	bool EnsureFonts()
 	{

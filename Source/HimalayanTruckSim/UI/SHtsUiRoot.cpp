@@ -361,7 +361,7 @@ void SHtsNotifyStack::Rebuild()
 		if (N->Count > 1) Text += FString::Printf(TEXT("  x%d"), N->Count);
 		Column->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
 		[
-			SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x1D1714, 0.96f))).Padding(0.f)
+			SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Hex(0x121C22, 0.96f))).Padding(0.f)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(8.f, 8.f, 0.f, 8.f))
