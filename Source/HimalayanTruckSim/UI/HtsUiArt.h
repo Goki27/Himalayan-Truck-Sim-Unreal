@@ -10,7 +10,7 @@ namespace HtsUiArt
 {
 	/** A picture of Data/Ui/art (file name with extension) at the size it is meant to be drawn at; nullptr when the file is not there. The brush lives as long as the program. */
 	const FSlateBrush* Load(const FString& FileName, const FVector2f& Size);
-	const FSlateBrush* TitleLogo();                 // 1000 x 477, transparent background
+	const FSlateBrush* TitleLogo();                 // 568 x 308, transparent background
 	const FSlateBrush* MenuKeyArt();                // 2048 x 1152
 	/** The photo of a cargo (cargo_<id>.jpg, 132 x 88), or nullptr when there is none for it. */
 	const FSlateBrush* CargoPhoto(const FString& CargoId);

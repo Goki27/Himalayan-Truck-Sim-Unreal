@@ -1,5 +1,12 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 6 Dec 2026 (UI session): premium job board + main menu (producer: "generic, wants premium, job board like the concept image")
+
+- Job board rebuilt after HTS_UI_JobBoardMap_Concept_01/02: nav bar (Home / Job Board / My Truck / Garage / Driver / World Map, day, altitude, ISA temperature), Region / Cargo / Sort pills, contract cards with cargo photos and pay / distance / time columns, SHtsJobMap (real SRTM relief in a dark painted palette, pins, glowing real road route, end cards with real altitude), detail panel, ornaments cut from the concept (Data/Ui/art/orn_*.png: lotus, flourish, ridge, milestone). Main menu: concept logo (title_logo.png), key art, brick-red lit buttons with marigold outline.
+- Route data: Data/Ui/job_routes.json (1:19 map, from road_graph.json) and Data/Ui/job_routes_corridor.json (1:1 corridor, from Data/Map/AlmoraRanikhet/graph_v2.json; tools Debug_BuildJobRoutes / Debug_BuildCorridorRoutes in Tests/UiCore, `run_tests.bat --filter <name> --set build_..._routes=1`). Drawn km 11.36 / 44.61 / 33.25 vs measured 11.33 / 44.52 / 33.19. Data/Jobs/corridor.json: Ranikhet lat/lon moved 1.3 km onto its road yard (the pin must sit where the route ends).
+- Frames without the shared editor: private copy HtsDevUi (game module only) - claude_temp/scripts/ui_dev_run.sh (sync + build) and ui_dev_shot.sh (run + screenshot); the main project's ue_drive_args.json (weather script with quit) from another session was ending my runs. Frames: claude_temp/ui_art/frame_*.png next to SourceArt/Generated/UI/*.jpg.
+- Tests: UiCore 227/227. Open: serif display font as in the concept (needs an OFL font file, producer's OK to download), painted map art (real relief, not hand-painted), nav icons, 15 more cargo photos, pause/settings restyle, My Truck / Driver screens (nav items locked).
+
 ## 6 Dec 2026 (night): corridor jobs, producer asleep with "keep working till morning" (no push, publish, money, irreversible)
 
 - 83c12d35a: Data/Jobs/corridor.json (3 places, 1:1 clock and km), old careers move to the new depot (old job dropped), Continue from the other level carries on. Proven in -game (claude_temp/corridor_jobs/run2.log, run3.log, ScreenShot00017-20). Tests UiCore 205/206 (old DevSpots fail), WorldCore 235/235.

@@ -17,7 +17,7 @@ namespace HtsUiArt
 		return Cache.Add(FileName, MoveTemp(Brush)).Get();
 	}
 
-	const FSlateBrush* TitleLogo() { return Load(TEXT("title_logo.png"), FVector2f(1000.f, 477.f)); }
+	const FSlateBrush* TitleLogo() { return Load(TEXT("title_logo.png"), FVector2f(568.f, 308.f)); }
 	const FSlateBrush* MenuKeyArt() { return Load(TEXT("menu_keyart.jpg"), FVector2f(2048.f, 1152.f)); }
 	const FSlateBrush* CargoPhoto(const FString& CargoId) { return Load(FString::Printf(TEXT("cargo_%s.jpg"), *CargoId), FVector2f(132.f, 88.f)); }
 }

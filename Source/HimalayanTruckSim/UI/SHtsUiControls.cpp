@@ -50,6 +50,11 @@ void SHtsButton::Construct(const FArguments& InArgs)
 	[
 		SNew(SBorder)
 		.BorderImage(HtsUiStyle::Rounded8())
+		.BorderBackgroundColor_Lambda([this]() { return FSlateColor((bFocused || bHovered) && !bLockedState ? UiCtlWithAlpha(HtsUiStyle::Marigold(), 0.85f) : FLinearColor::Transparent); })
+		.Padding(FMargin(1.5f))
+		[
+		SNew(SBorder)
+		.BorderImage(HtsUiStyle::Rounded8())
 		.BorderBackgroundColor_Lambda([this]() { return FSlateColor(Background()); })
 		.Padding(FMargin(0.f))
 		[
@@ -76,6 +81,7 @@ void SHtsButton::Construct(const FArguments& InArgs)
 				.ColorAndOpacity_Lambda([this]() { return FSlateColor(bPrimaryLook && !bLockedState ? UiCtlWithAlpha(HtsUiStyle::Ink(), 0.78f) : HtsUiStyle::Muted()); })
 			]
 		]
+		]
 	];
 }
 
@@ -89,7 +95,7 @@ FLinearColor SHtsButton::Background() const
 		return bLit ? HtsUiStyle::Marigold() : HtsUiStyle::Saffron();
 	}
 	if (bPressed) return HtsUiStyle::Hex(0x3A2D24);
-	return bLit ? HtsUiStyle::PanelRaised() : UiCtlWithAlpha(HtsUiStyle::Panel(), 0.90f);
+	return bLit ? HtsUiStyle::Hex(0x8C2A1C, 0.94f) : UiCtlWithAlpha(HtsUiStyle::Hex(0x15100D), 0.62f);   // the lit button is the brick red of the concept art, the others a dark glass
 }
 
 FLinearColor SHtsButton::TextColour() const
@@ -277,7 +283,9 @@ void SHtsRow::Construct(const FArguments& InArgs)
 		const auto Sel = [this]() { return bFocused || bHovered; };
 		const bool bUrg = InArgs._bUrgent;
 		FString Dist = InArgs._Extra, Time;
-		if (!InArgs._Extra.Split(FString(TEXT("·")), &Dist, &Time)) { Dist = InArgs._Extra; Time.Reset(); }
+		int32 Dot = INDEX_NONE;
+		if (InArgs._Extra.FindChar(static_cast<TCHAR>(0x00B7), Dot)) { Dist = InArgs._Extra.Left(Dot); Time = InArgs._Extra.Mid(Dot + 1); }
+		else { Dist = InArgs._Extra; Time.Reset(); }
 		Dist.TrimStartAndEndInline();
 		Time.TrimStartAndEndInline();
 		ChildSlot
@@ -293,7 +301,7 @@ void SHtsRow::Construct(const FArguments& InArgs)
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 16.f, 0.f))
 					[
-						SNew(SBox).Visibility(InArgs._Photo ? EVisibility::Visible : EVisibility::Collapsed).WidthOverride(132.f).HeightOverride(88.f)
+						SNew(SBox).Visibility(InArgs._Photo ? EVisibility::Visible : EVisibility::Collapsed).WidthOverride(104.f).HeightOverride(70.f)
 						[
 							SNew(SBorder).BorderImage(HtsUiStyle::Rounded8()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Hex(0x4A3F36)); }).Padding(FMargin(2.f))
 							[
@@ -313,7 +321,7 @@ void SHtsRow::Construct(const FArguments& InArgs)
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 24)).AutoWrapText(true)
+							SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 22)).AutoWrapText(true)
 							.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Ink() : HtsUiStyle::Cream()); })
 						]
 						+ SVerticalBox::Slot().AutoHeight()
@@ -323,18 +331,18 @@ void SHtsRow::Construct(const FArguments& InArgs)
 						]
 					]
 					// as in the concept: thin dividers, then the pay over the distance, then the time left (Extra = "distance · time")
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(10.f, 2.f, 12.f, 2.f))
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(8.f, 2.f, 10.f, 2.f))
 					[
 						SNew(SBox).WidthOverride(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36, 0.35f) : HtsUiStyle::Hex(0xE8A317, 0.22f)); }) ]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).HAlign(HAlign_Left)
 					[
-						SNew(SBox).MinDesiredWidth(150.f)
+						SNew(SBox).MinDesiredWidth(112.f)
 						[
 							SNew(SVerticalBox)
 							+ SVerticalBox::Slot().AutoHeight()
 							[
-								SNew(STextBlock).Text_Lambda(ValueText).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 28))
+								SNew(STextBlock).Text_Lambda(ValueText).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 25))
 								.ColorAndOpacity_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Red() : HtsUiStyle::Marigold()); })
 							]
 							+ SVerticalBox::Slot().AutoHeight()
@@ -344,15 +352,15 @@ void SHtsRow::Construct(const FArguments& InArgs)
 							]
 						]
 					]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(12.f, 2.f, 12.f, 2.f))
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(FMargin(10.f, 2.f, 10.f, 2.f))
 					[
 						SNew(SBox).WidthOverride(1.f)[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor_Lambda([Sel]() { return FSlateColor(Sel() ? HtsUiStyle::Hex(0x4A3F36, 0.35f) : HtsUiStyle::Hex(0xE8A317, 0.22f)); }) ]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).HAlign(HAlign_Left)
 					[
-						SNew(SBox).MinDesiredWidth(104.f)
+						SNew(SBox).MinDesiredWidth(84.f)
 						[
-							SNew(STextBlock).Text(FText::FromString(Time)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 23))
+							SNew(STextBlock).Text(FText::FromString(Time)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 21))
 							.ColorAndOpacity_Lambda([Sel, bUrg]() { return FSlateColor(bUrg ? HtsUiStyle::Red() : (Sel() ? HtsUiStyle::Ink() : HtsUiStyle::Cream())); })
 						]
 					]
@@ -623,16 +631,16 @@ void SHtsPill::Construct(const FArguments& InArgs)
 		[
 			SNew(SBorder).BorderImage(HtsUiStyle::Rounded8())
 			.BorderBackgroundColor_Lambda([Lit]() { return FSlateColor(Lit() ? HtsUiStyle::PanelRaised() : UiCtlWithAlpha(HtsUiStyle::Panel(), 0.92f)); })
-			.Padding(FMargin(16.f, 9.f))
+			.Padding(FMargin(12.f, 8.f))
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 10.f, 0.f))
 				[
-					SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 21)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted()))
+					SNew(STextBlock).Text(FText::FromString(InArgs._Label)).Font(HtsUiStyle::Font(HtsUiStyle::EFont::Ui, 19)).ColorAndOpacity(FSlateColor(HtsUiStyle::Muted()))
 				]
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).Text_Lambda([Value]() { return FText::FromString(Value.Get(FString())); }).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold, 23)).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
+					SNew(STextBlock).Text_Lambda([Value]() { return FText::FromString(Value.Get(FString())); }).Font(HtsUiStyle::Font(HtsUiStyle::EFont::UiBold,  21)).OverflowPolicy(ETextOverflowPolicy::Ellipsis).ColorAndOpacity(FSlateColor(HtsUiStyle::Cream()))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(10.f, 0.f, 0.f, 0.f))
 				[

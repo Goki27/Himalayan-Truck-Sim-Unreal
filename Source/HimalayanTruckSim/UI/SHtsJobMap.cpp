@@ -127,7 +127,7 @@ void SHtsJobMap::FitTargets(FView& Out) const
 	const double Need = FMath::Max((LatMax - LatMin) * 1.0, LonSpanScaled / Aspect) * 1.55;   // a margin of about a fifth on every side (design value)
 	Out.Lat = Lat0;
 	Out.Lon = (LonMin + LonMax) * 0.5;
-	Out.SpanLat = FMath::Clamp(Need, 0.22, 4.0);   // not closer than about 25 km (the relief is 270 m a cell), not wider than the region
+	Out.SpanLat = FMath::Clamp(Need, 0.14, 4.0);   // not closer than about 15 km (the relief is 270 m a cell, about 6 px at that size), not wider than the region
 }
 
 FVector2f SHtsJobMap::ToScreen(const LatLon& P, const FView& V, const FVector2f& Size) const
@@ -305,10 +305,11 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 			Text(P.Name, C + FVector2f(24.f, -Sz.Y * 0.5f), FontName, HtsUiStyle::Cream(), 11);
 		}
 	}
-	const auto End = [&](const FPin* P, const FLinearColor& Colour)
+	const auto End = [&](const FPin* P, const FPin* Other, const FLinearColor& Colour)
 	{
 		if (!P) return;
 		const FVector2f C = ToScreen(P->At, Current, Size);
+		const FVector2f OtherC = Other ? ToScreen(Other->At, Current, Size) : C;
 		const float Ring = 30.f + 14.f * Pulse;
 		Diamond(C, Ring, JobMapA(Colour, 0.20f * (1.f - Pulse)), 12);
 		Diamond(C, 26.f, HtsUiStyle::Hex(0x0A0706), 13);
@@ -318,16 +319,17 @@ int32 SHtsJobMap::OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSla
 		const FString Alt = P->AltM >= 0.0 ? FString::Printf(TEXT("%s m"), *Sys()->Num(P->AltM, 0)) : FString();
 		const FVector2f A = Measure->Measure(P->Name, FontName), B = Measure->Measure(Alt, FontSmall);
 		const FVector2f Card(FMath::Max(A.X, B.X) + 26.f, A.Y + (Alt.IsEmpty() ? 0.f : B.Y) + 14.f);
-		const bool bLeft = C.X + 30.f + Card.X > Size.X - 10.f;
-		FVector2f Pos(bLeft ? C.X - 30.f - Card.X : C.X + 30.f, C.Y - Card.Y * 0.5f);
-		Pos.Y = FMath::Clamp(Pos.Y, 8.f, Size.Y - Card.Y - 8.f);
+		const bool bRoom = C.X - 30.f - Card.X > 10.f, bRoomRight = C.X + 30.f + Card.X < Size.X - 10.f;
+		const bool bLeft = (OtherC.X > C.X && bRoom) || !bRoomRight;   // the card sits on the side away from the other end, so it does not cover the road
+		FVector2f Pos(bLeft ? C.X - 30.f - Card.X : C.X + 30.f, C.Y - Card.Y * 0.5f + (OtherC.Y > C.Y ? -Card.Y * 0.3f : Card.Y * 0.3f));
+		Pos.Y = FMath::Clamp(Pos.Y, 8.f, Size.Y - Card.Y - 34.f);   // above the credit line
 		Box(Pos, Card, HtsUiStyle::Hex(0x1A1410, 0.92f), 16, HtsUiStyle::Rounded8());
 		Box(Pos, FVector2f(5.f, Card.Y), Colour, 17);
 		Text(P->Name, Pos + FVector2f(16.f, 5.f), FontName, HtsUiStyle::Cream(), 18);
 		Text(Alt, Pos + FVector2f(16.f, 5.f + A.Y), FontSmall, HtsUiStyle::Muted(), 18);
 	};
-	End(EndFrom, HtsUiStyle::Marigold());
-	End(EndTo, HtsUiStyle::Red());
+	End(EndFrom, EndTo, HtsUiStyle::Marigold());
+	End(EndTo, EndFrom, HtsUiStyle::Red());
 
 	// the compass at the top left and the scale bar and the credit at the bottom
 	{

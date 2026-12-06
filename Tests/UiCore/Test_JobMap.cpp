@@ -239,3 +239,32 @@ HTS_TEST(JobMap_CorridorRoutesHaveARealRoadPathOfTheMeasuredLength)
 	}
 	HTS_CHECK_EQ(Seen, 3);
 }
+
+// breaking it on purpose
+HTS_TEST(JobMap_BreakAttempts_OddInputsNeverCrashOrLie)
+{
+	// reveal: nothing, one point, a NaN or out of range fraction
+	HTS_CHECK(Reveal({}, 0.5).empty());
+	HTS_CHECK(Reveal({ { 1, 1 } }, 0.5).size() <= 1);
+	const std::vector<LatLon> Line = { { 0, 0 }, { 0, 1 }, { 0, 2 } };
+	HTS_CHECK(Reveal(Line, std::nan("")).size() <= 1);                    // not a number reveals nothing, never garbage
+	HTS_CHECK_EQ(Reveal(Line, 7.0).size(), Line.size());                  // more than all is all
+	HTS_CHECK(Reveal(Line, -3.0).size() <= 1);
+	// a line of identical points has no length: no division by zero
+	const std::vector<LatLon> Same = { { 5, 5 }, { 5, 5 }, { 5, 5 } };
+	const std::vector<LatLon> R = Reveal(Same, 0.5);
+	for (const LatLon& P : R) { HTS_CHECK(std::isfinite(P.Lat) && std::isfinite(P.Lon)); }
+	// pins: no points, NaN pointer position
+	HTS_CHECK_EQ(HitPin({}, 1, 1, 20), -1);
+	HTS_CHECK_EQ(HitPin({ { 0, 0 } }, std::nan(""), 0, 20), -1);
+	// a number no double can hold refuses the whole file (found by this test: it never half-loads), and the board then draws flagged straight lines
+	RoutePaths P; std::string Err;
+	HTS_CHECK(!P.Load("{\"routes\":[{\"a\":\"a\",\"b\":\"b\",\"p\":[[1e999,2],[3,4]]}]}", Err));
+	HTS_CHECK_EQ(P.Count(), static_cast<size_t>(0));
+	// a null in a point skips that entry only
+	HTS_REQUIRE(P.Load("{\"routes\":[{\"a\":\"a\",\"b\":\"b\",\"p\":[[1,2],[3,4]]},{\"a\":\"c\",\"b\":\"d\",\"p\":[[1,2],null]},{\"a\":\"e\",\"b\":\"f\",\"p\":[[1,2],[3,4]]}]}", Err));
+	std::vector<LatLon> L;
+	HTS_CHECK(P.Find("a", "b", L));
+	HTS_CHECK(!P.Find("c", "d", L));
+	HTS_CHECK(P.Find("e", "f", L));
+}

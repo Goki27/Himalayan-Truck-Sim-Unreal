@@ -107,7 +107,7 @@ void SHtsMainMenu::Construct(const FArguments& InArgs)
 	const HtsUi::Lang Other = bHindi ? HtsUi::Lang::En : HtsUi::Lang::Hi;
 	const FString SecondTitle = HtsUiStyle::FromUtf8(S->GetStrings().Get("brand.game", Other));
 
-	TSharedPtr<SHtsButton> ContinueButton = UiMenuButton(W, S->T("menu.continue"), HtsUi::FlowEvent::Continue, Context.bHasSave, false, !Context.bHasSave, Context.bHasSave ? S->ProfileHint() : S->T("menu.no_save"));
+	TSharedPtr<SHtsButton> ContinueButton = UiMenuButton(W, S->T("menu.continue"), HtsUi::FlowEvent::Continue, false, false, !Context.bHasSave, Context.bHasSave ? S->ProfileHint() : S->T("menu.no_save"));
 	TSharedPtr<SHtsButton> NewButton = UiMenuButton(W, S->T("menu.new_career"), HtsUi::FlowEvent::NewCareer);
 
 	TSharedRef<SVerticalBox> Column = SNew(SVerticalBox);
@@ -116,7 +116,7 @@ void SHtsMainMenu::Construct(const FArguments& InArgs)
 	{
 		Column->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(FMargin(0.f, 0.f, 0.f, 10.f))
 		[
-			SNew(SBox).WidthOverride(560.f).HeightOverride(560.f * 477.f / 1000.f)[ SNew(SImage).Image(Logo) ]
+			SNew(SBox).WidthOverride(500.f).HeightOverride(500.f * 308.f / 568.f)[ SNew(SImage).Image(Logo) ]
 		];
 	}
 	else

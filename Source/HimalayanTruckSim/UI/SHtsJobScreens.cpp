@@ -173,7 +173,7 @@ namespace
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[ UiJobText(Label, HtsUiStyle::EFont::Ui, 21, HtsUiStyle::Muted(), false) ]
+				+ SVerticalBox::Slot().AutoHeight()[ UiJobText(Label, HtsUiStyle::EFont::Ui, 20, HtsUiStyle::Muted(), true) ]
 				+ SVerticalBox::Slot().AutoHeight()[ UiJobText(Value, HtsUiStyle::EFont::UiBold, 26, Colour, true) ]
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(10.f, 0.f, bLast ? 0.f : 10.f, 0.f))
@@ -238,9 +238,9 @@ void SHtsJobBoard::Construct(const FArguments& InArgs)
 	Left->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(FMargin(0.f, 6.f, 14.f, 0.f))[ UiJobArt(TEXT("orn_lotus.jpg"), 150.f, 140.f, 0.62f) ]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(FMargin(0.f, 6.f, 14.f, 0.f))[ UiJobArt(TEXT("orn_lotus.png"), 150.f, 140.f, 0.62f) ]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ UiJobText(S->T("job.title"), HtsUiStyle::EFont::Display, 84, HtsUiStyle::Cream(), false) ]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(18.f, 0.f, 0.f, 0.f))[ UiJobArt(TEXT("orn_flourish.jpg"), 250.f, 70.f, 0.5f) ]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(18.f, 0.f, 0.f, 0.f))[ UiJobArt(TEXT("orn_flourish.png"), 250.f, 70.f, 0.5f) ]
 	];
 	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 14.f))[ UiJobText(S->T("job.subtitle"), HtsUiStyle::EFont::UiBold, 21, HtsUiStyle::Marigold(), false) ];
 	Left->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
@@ -303,8 +303,8 @@ void SHtsJobBoard::Construct(const FArguments& InArgs)
 	Right->AddSlot().AutoHeight().Padding(FMargin(0.f, 14.f, 0.f, 0.f))[ SNew(SBorder).BorderImage(HtsUiStyle::Rounded14()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Panel())).Padding(FMargin(28.f, 20.f))[ DetailBox.ToSharedRef() ] ];
 
 	TSharedRef<SHorizontalBox> Body = SNew(SHorizontalBox);
-	Body->AddSlot().FillWidth(0.9f).Padding(FMargin(0.f, 0.f, 28.f, 0.f))[ Left ];
-	Body->AddSlot().FillWidth(1.1f)[ Right ];
+	Body->AddSlot().FillWidth(1.f).Padding(FMargin(0.f, 0.f, 24.f, 0.f))[ Left ];
+	Body->AddSlot().FillWidth(0.95f)[ Right ];
 
 	TSharedRef<SVerticalBox> Page = SNew(SVerticalBox);
 	Page->AddSlot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))[ Nav ];
@@ -314,9 +314,9 @@ void SHtsJobBoard::Construct(const FArguments& InArgs)
 	[
 		SNew(SOverlay)
 		+ SOverlay::Slot()[ SNew(SBorder).BorderImage(HtsUiStyle::White()).BorderBackgroundColor(FSlateColor(HtsUiStyle::Veil(0.95f))).Padding(0.f) ]
-		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom)[ UiJobArt(TEXT("orn_mountains.jpg"), 940.f, 161.f, 0.62f) ]   // the painted ridge under the list, as in the concept
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom)[ UiJobArt(TEXT("orn_mountains.png"), 940.f, 161.f, 0.5f) ]   // the painted ridge under the list, as in the concept
 		+ SOverlay::Slot().Padding(FMargin(56.f, 28.f, 56.f, 30.f))[ Page ]
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 8.f, 0.f))[ UiJobArt(TEXT("orn_milestone.jpg"), 186.f, 406.f, 0.58f) ]   // the milestone with the lotus
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 8.f, 0.f))[ UiJobArt(TEXT("orn_milestone.png"), 186.f, 406.f, 0.58f) ]   // the milestone with the lotus
 	];
 	RebuildList();
 }
@@ -445,16 +445,19 @@ void SHtsJobBoard::ShowDetail(const FString& JobId)
 			Detail->AddSlot().AutoHeight()[ UiJobText(S->T("job.cannot"), HtsUiStyle::EFont::UiBold, 24, HtsUiStyle::Red()) ];
 			for (const std::string& Key : Why) Detail->AddSlot().AutoHeight()[ UiJobText(UiJobReason(S, Econ, J, Key), HtsUiStyle::EFont::Ui, 22, HtsUiStyle::Cream()) ];
 		}
-		Detail->AddSlot().AutoHeight().Padding(FMargin(0.f, 6.f, 0.f, 0.f))
+		Detail->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 6.f, 0.f, 0.f))
 		[
-			SNew(SHtsButton).Label(S->T("job.accept_btn")).bPrimary(true).bCentered(true).FontSize(32)
-			.OnClicked(FSimpleDelegate::CreateLambda([W, IdUtf8]()
-			{
-				UHtsUiSubsystem* U = W.Get();
-				if (!U || !U->GetEconomy()) return;
-				U->GetEconomy()->SelectJob(IdUtf8);
-				U->Post(HtsUi::FlowEvent::JobAccepted);
-			}))
+			SNew(SBox).WidthOverride(380.f)
+			[
+				SNew(SHtsButton).Label(S->T("job.accept_btn")).bPrimary(true).bCentered(true).FontSize(32)
+				.OnClicked(FSimpleDelegate::CreateLambda([W, IdUtf8]()
+				{
+					UHtsUiSubsystem* U = W.Get();
+					if (!U || !U->GetEconomy()) return;
+					U->GetEconomy()->SelectJob(IdUtf8);
+					U->Post(HtsUi::FlowEvent::JobAccepted);
+				}))
+			]
 		];
 		DetailBox->SetContent(Detail);
 		return;
