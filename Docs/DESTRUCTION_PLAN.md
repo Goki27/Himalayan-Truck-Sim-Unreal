@@ -32,3 +32,11 @@ Each file is one mesh of about 30,000 triangles (the bus shelter 29,113) with on
 - **Blender MCP** was already connected.
 - **Blender for Unreal Engine** (xavier150, GPL-3.0): its 4.4.8 release and its main branch both fail to load in Blender 5.2 (extension-package check), so it is NOT installed; our own Blender export scripts (`Tools/blender`) stay the way into the engine until the add-on supports 5.2.
 - Not installed: the other repositories of the list were given with cut links; a Claude-skills repository would need a read-through of its code first.
+
+## Blender tools installed 6 Dec 2026 (producer's list)
+- Installed + enabled in Blender 5.2 (load test passed): BakeLab2 (GPL-3), animation retargeting (Mwni), DreamUV, Rigify, GameRig; trimesh via pip. Code vetted: no network/exec calls.
+- 28 `blender-*` Claude skills from EL4CTEO/blender-skills (MIT) copied to the user skills folder after grep for network/exec (clean).
+- Not installed: Blender For Unreal Engine (fails on Blender 5.2: not an extension package), Blender-for-Unity exporter (not needed), arjun988/blender-skills (a docs site, no skills), mrven Asset Creation Toolset (130 MB download still running; vet before install).
+
+## Real rule (producer 6 Dec 2026, repeated): break only what breaks in real life
+Loose props (crates, stalls, fences, shelters) break by energy; fixed things do not: `fixed: 1` in `props.json` (concrete barrier, roadside tree, boulder) means no debris at any speed, the truck loses its whole closing speed (+ small rebound) and that energy is for the truck's crash damage. Test `Destruct_AFixedObstacleNeverBreaksAndStopsTheTruck`; WorldCore 272/272. Shrine: breaks only at heavy-truck energy.

@@ -105,8 +105,9 @@ HTS_TEST(Destruct_TheProjectFileLoadsAndEveryPropIsSane)
 		HTS_CHECK(P.BreakEnergyJ > P.ToppleEnergyJ * 0.0);                              // a break energy exists
 		HTS_CHECK(P.ToppleEnergyJ <= P.BreakEnergyJ);                                    // a prop topples before it breaks (or never topples: 0)
 		HTS_CHECK(P.Restitution >= 0.0 && P.Restitution < 1.0);
-		// a loaded truck at 30 km/h breaks every prop of the list: nothing on the roadside is indestructible, nothing breaks from a walking-pace touch
-		if (P.Id != "shrine" && Resolve(P, Truck(30.0 / 3.6)).Out != Outcome::Break) HtsTest::Report(__FILE__, __LINE__, P.Id + " survives 30 km/h: ratio " + std::to_string(Resolve(P, Truck(30.0 / 3.6)).Ratio));
+		// a loaded truck at 30 km/h breaks every loose prop of the list (a fixed one never breaks, at any speed); nothing breaks from a walking-pace touch
+		if (P.bFixed) HTS_CHECK(Resolve(P, Truck(40.0)).Out == Outcome::None);
+		else if (P.Id != "shrine" && Resolve(P, Truck(30.0 / 3.6)).Out != Outcome::Break) HtsTest::Report(__FILE__, __LINE__, P.Id + " survives 30 km/h: ratio " + std::to_string(Resolve(P, Truck(30.0 / 3.6)).Ratio));
 		HTS_CHECK(Resolve(P, Truck(0.3)).Out == Outcome::None);
 	}
 }
@@ -118,4 +119,14 @@ HTS_TEST(Destruct_BadFilesAreRefusedWithAReason)
 	Problems.clear(); HTS_CHECK(!LoadProps(R"J({"props":[{"id":"a","mass_kg":-1,"pieces":3,"break_j":10}]})J", Props, Problems));
 	Problems.clear(); HTS_CHECK(!LoadProps(R"J({"props":[{"id":"a","mass_kg":5,"pieces":3,"break_j":10},{"id":"a","mass_kg":5,"pieces":3,"break_j":10}]})J", Props, Problems));
 	HTS_CHECK(!Problems.empty());
+}
+
+HTS_TEST(Destruct_AFixedObstacleNeverBreaksAndStopsTheTruck)
+{
+	PropDef Wall; Wall.Id = "concrete_barrier"; Wall.MassKg = 2500.0; Wall.Pieces = 1; Wall.BreakEnergyJ = 1e9; Wall.Restitution = 0.05; Wall.bFixed = true;
+	const Result R = Resolve(Wall, Truck(25.0));   // 8 t truck at 90 km/h: far more energy than any stall, still no debris
+	HTS_CHECK(R.Out == Outcome::None);
+	HTS_CHECK_EQ(R.PiecesReleased, 0);
+	HTS_CHECK(R.ImpactorSlowedMs >= 25.0);          // the truck loses its whole closing speed, the wall does not move
+	HTS_CHECK(R.EnergyJ > 0.0);                      // that energy goes into the truck's crash damage, not into the prop
 }

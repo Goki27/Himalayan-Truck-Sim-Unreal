@@ -27,6 +27,7 @@ namespace HtsDestruct
 		R.EnergyJ = 0.5 * Mu * V * V * (1.0 - E * E);
 		R.Ratio = R.EnergyJ / Brk;
 		R.ImpactorSlowedMs = Mp * V * (1.0 + E) / (Mi + Mp);
+		if (P.bFixed) { R.ImpactorSlowedMs = V * (1.0 + E); return R; }   // anchored: no debris, the truck stops (and rebounds a little)
 		const int N = std::max(1, P.Pieces);
 		if (R.Ratio >= 1.0) { R.Out = Outcome::Break; R.PiecesReleased = N; }
 		else if (R.Ratio >= 0.5) { R.Out = Outcome::Partial; R.PiecesReleased = std::clamp(static_cast<int>(std::lround(N * (R.Ratio - 0.5) / 0.5)), N > 1 ? 1 : 0, N > 1 ? N - 1 : 0); }
@@ -48,7 +49,7 @@ namespace HtsDestruct
 			PropDef P;
 			P.Id = J.StringOr("id"); P.Material = J.StringOr("material"); P.Basis = J.StringOr("basis");
 			P.MassKg = J.NumberOr("mass_kg", 0.0); P.Pieces = static_cast<int>(J.NumberOr("pieces", 0.0));
-			P.BreakEnergyJ = J.NumberOr("break_j", 0.0); P.ToppleEnergyJ = J.NumberOr("topple_j", 0.0); P.Restitution = J.NumberOr("restitution", 0.1);
+			P.bFixed = J.NumberOr("fixed", 0.0) > 0.5; P.BreakEnergyJ = J.NumberOr("break_j", 0.0); P.ToppleEnergyJ = J.NumberOr("topple_j", 0.0); P.Restitution = J.NumberOr("restitution", 0.1);
 			const std::string Where = "props.json entry " + std::to_string(I) + " (" + P.Id + "): ";
 			if (P.Id.empty()) { Problems.push_back(Where + "no id"); return false; }
 			if (!Ids.insert(P.Id).second) { Problems.push_back(Where + "the id is used twice"); return false; }

@@ -22,6 +22,7 @@ namespace HtsDestruct
 		double BreakEnergyJ = 1.0;     // E at which every connection gives way
 		double ToppleEnergyJ = 0.0;    // E at which a standing prop falls over (0 = it cannot topple)
 		double Restitution = 0.1;      // 0..1
+		bool bFixed = false;           // immovable (concrete barrier, tree, boulder): never breaks or topples, the impactor takes the whole hit
 	};
 
 	struct Hit

@@ -10,6 +10,9 @@
     {"id": "milestone", "material": "stone", "mass_kg": 150, "pieces": 3, "break_j": 3000, "topple_j": 900, "restitution": 0.1, "basis": "design value: a painted stone post, breaks into 3"},
     {"id": "sign_pole", "material": "steel", "mass_kg": 60, "pieces": 2, "break_j": 1800, "topple_j": 300, "restitution": 0.15, "basis": "design value: thin steel pole bending at the base; pieces = pole + sign"},
     {"id": "wooden_fence", "material": "wood", "mass_kg": 40, "pieces": 6, "break_j": 500, "topple_j": 100, "restitution": 0.2, "basis": "design value: a field fence panel of rough posts and rails"},
-    {"id": "rock_pile", "material": "loose_rock", "mass_kg": 500, "pieces": 10, "break_j": 4000, "topple_j": 0, "restitution": 0.05, "basis": "design value: a landslide debris pile, scatters when driven into"}
+    {"id": "rock_pile", "material": "loose_rock", "mass_kg": 500, "pieces": 10, "break_j": 4000, "topple_j": 0, "restitution": 0.05, "basis": "design value: a landslide debris pile, scatters when driven into"},
+    {"id": "concrete_barrier", "material": "concrete", "mass_kg": 2500, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: a cast-in-place crash barrier or parapet, anchored; a truck cannot break it, it only crumples the truck"},
+    {"id": "roadside_tree", "material": "wood_living", "mass_kg": 3000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: a mature deodar or oak with roots; a truck stops dead against it"},
+    {"id": "boulder", "material": "rock", "mass_kg": 20000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.02, "fixed": 1, "basis": "design value: a bedrock outcrop or large boulder, immovable"}
   ]
 }
