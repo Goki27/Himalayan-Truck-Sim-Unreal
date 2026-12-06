@@ -5,6 +5,7 @@
 - 83c12d35a: Data/Jobs/corridor.json (3 places, 1:1 clock and km), old careers move to the new depot (old job dropped), Continue from the other level carries on. Proven in -game (claude_temp/corridor_jobs/run2.log, run3.log, ScreenShot00017-20). Tests UiCore 205/206 (old DevSpots fail), WorldCore 235/235.
 - Dev: hts.Ui.Later <s> <command> drives unattended -ExecCmds runs.
 - Later the same night: delivery proven (run5.log: pay, day 2, unload), job cargo now on the truck (dde3a83b7), ARRIVAL by road route (13944037d).
+- 4cba409ef: a blocked meeting (nobody can pass, no passing place within reach) now tells the player "NO ROOM TO PASS: BACK UP TO A WIDER PLACE"; reproduced headless on 3 m streets (Test_PlayerStandoff, traffic suite 579/579). Log line "Hts.Traffic.Meetings" every 5 s while a meeting exists: read it after the next playtest jam. The AI queue still does not give way on such streets (next: AI escalation, fewer vehicles on narrow stretches). Producer playtest 6 Dec: wheels in the air, cars not pushable, left side hard to see from the cab; ETS2 study sheet Docs/ETS2_BEHAVIOUR_STUDY.md (producer fills it).
 - Open: chase camera can sit inside a traffic vehicle (shells ignore ECC_Visibility); blue water-like plane with floating boxes seen from the Almora start; abandon-job not run in game.
 
 ## 6 Dec 2026: menu Almora is the 1:1 corridor
