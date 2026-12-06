@@ -19,6 +19,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "World/Core/HtsEnvCollection.h"
+#include "World/Core/HtsWorldScale.h"
 #include "World/HtsWorldStateSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHtsSky, Log, All);
@@ -390,7 +391,7 @@ void AHtsSkyWeatherActor::ApplyLook(const HtsEnv::Look& L, const FVector& Cam, b
 	if (bForce || Moved(L.HazeExtinctionPerM, Applied.HazeExtinctionPerM, 1e-5))
 	{
 		const double Clear = HtsEnv::ExtinctionFromVisibility(30000.0);
-		SkyAtmosphere->SetAerialPespectiveViewDistanceScale(static_cast<float>(FMath::Clamp(AerialPerspectiveScale * L.HazeExtinctionPerM / Clear, 0.5, 40.0)));
+		SkyAtmosphere->SetAerialPespectiveViewDistanceScale(static_cast<float>(FMath::Clamp(HtsEnv::AerialPerspectiveFactor(EffectiveAltitudeScale(), AerialPerspectiveScale) * L.HazeExtinctionPerM / Clear, 0.5, 40.0)));
 	}
 
 	// clouds: the layer at the real cloud base / the vertical squeeze (the road drives into it), thickness grows with the cloud's weight
