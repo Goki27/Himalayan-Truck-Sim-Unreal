@@ -487,7 +487,7 @@
     "hud.meeting.wait_bus": {"en": "WAIT: ONCOMING BUS", "hi": "रुकें: सामने से बस आ रही है"},
     "hud.meeting.wait_bike": {"en": "WAIT: ONCOMING BIKE", "hi": "रुकें: सामने से बाइक आ रही है"},
     "hud.meeting.wait_vehicle": {"en": "WAIT: ONCOMING VEHICLE", "hi": "रुकें: सामने से गाड़ी आ रही है"},
-    "hud.handbrake_on":{"en": "HANDBRAKE ON - press {0}", "hi": "हैंडब्रेक लगा है - {0} दबाएँ"},
+    "hud.handbrake_on": {"en": "HANDBRAKE ON - press {0}", "hi": "हैंडब्रेक लगा है - {0} दबाएँ"},
     "hud.engine_hold": {"en": "ENGINE OFF - HOLD {0} to start", "hi": "इंजन बंद - चालू करने के लिए {0} दबाए रखें"},
     "hud.engine_clutch": {"en": "ENGINE OFF - press the clutch ({1}) and HOLD {0}", "hi": "इंजन बंद - क्लच ({1}) दबाएँ और {0} दबाए रखें"},
     "hud.engine_nocatch": {"en": "The engine did not catch - let go of {0} and hold it again", "hi": "इंजन चालू नहीं हुआ - {0} छोड़ें और फिर दबाए रखें"},
