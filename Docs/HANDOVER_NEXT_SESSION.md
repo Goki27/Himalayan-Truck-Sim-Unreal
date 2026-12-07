@@ -1,5 +1,10 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 7 Dec 2026 (rules cleaned up)
+
+- The rules are now four files in `Docs/Rules/`, loaded by the workspace `CLAUDE.md`. Old rule and status documents are in `Docs/_archive/` (2737b1f85). Not yet seen loading in a new chat.
+- Commit only with `claude_temp/toll/commit.py` (handles deletions and LFS, refuses a race; test `claude_temp/rules/test_commit.py`).
+
 ## 7 Dec 2026 (night order: put everything in the game, test that vehicles pass it)
 
 - Generated sound beds IN THE GAME (0afe83c3c): `Vehicle/Core/HtsAudSfx.*` (gain rule from speed / surface / wet / slip / brake / exhaust brake / cab / altitude / night / village + looping voice), `HtsSfxVoiceComponent` beside the rain voice, hooked in `HtsVehicleAudio::UpdateSfx`, cvar `hts.audio.sfx` (0 mutes). 52 WAVs in `Data/AudioSfx` (only `_01` of each is played; horns and ui are not in the beds). VehicleCore Sfx tests 11/11 (incl. the real files). All thresholds are design values; NOT heard by ear (every run is `-nosound`): the producer must listen, and the existing tyre / wind synth may now double with the beds (use the cvar to compare).
