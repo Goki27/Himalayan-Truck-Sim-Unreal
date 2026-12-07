@@ -1,5 +1,12 @@
 #include "World/HtsFixtureSubsystem.h"
+#include "Components/BoxComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "UObject/UObjectIterator.h"
 #include "Components/TextRenderComponent.h"
+#include "Engine/GameInstance.h"
+#include "Jobs/HtsEconomySubsystem.h"
+#include "LandscapeProxy.h"
+#include "ProceduralMeshComponent.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -62,6 +69,55 @@ void UHtsFixtureSubsystem::Tick(float DeltaTime)
 		if (!G.IsEmpty() && Done.Contains(G)) { Pending.RemoveAtSwap(I); continue; }
 		if (SpawnSite(S) && !G.IsEmpty()) Done.Add(G);
 		Pending.RemoveAtSwap(I);
+	}
+	ClearForecourts(L);
+	WritePrices();
+}
+
+// the same price the pump screen charges, so it follows the career as it loads and the days as they pass
+void UHtsFixtureSubsystem::WritePrices()
+{
+	const UGameInstance* Gi = GetWorld()->GetGameInstance();
+	const UHtsEconomySubsystem* Eco = Gi ? Gi->GetSubsystem<UHtsEconomySubsystem>() : nullptr;
+	if (!Eco) return;
+	for (const FPriceSlot& Slot : Prices)
+	{
+		UTextRenderComponent* T = Slot.Text.Get();
+		const double Diesel = T ? Eco->DieselPriceNear(Slot.At.X, Slot.At.Y) : 0.0;   // the pump place is on the road 22 m from the station's origin
+		if (Diesel <= 0.0) continue;
+		const FString Now = FString::Printf(TEXT("%.2f"), Diesel * Slot.Factor);
+		if (T->Text.ToString() != Now) T->SetText(FText::FromString(Now));
+	}
+}
+
+void UHtsFixtureSubsystem::ClearForecourts(const FVector& PlayerM)
+{
+	TArray<const HtsFixtures::Site*> Near;
+	for (const HtsFixtures::Site& S : Forecourts) if (FVector::DistSquared2D(PlayerM, FVector(S.X, S.Y, 0.0)) < 600.0 * 600.0) Near.Add(&S);
+	if (Near.IsEmpty()) return;
+	// shortcut: walks every instanced component twice a second while a station is within 600 m, move the furniture rule into the level bake when it is next rebuilt
+	for (TObjectIterator<UInstancedStaticMeshComponent> It; It; ++It)
+	{
+		UInstancedStaticMeshComponent* C = *It;
+		if (C->GetWorld() != GetWorld() || !C->IsRegistered() || !C->GetStaticMesh() || (C->GetOwner() && C->GetOwner()->IsA<ALandscapeProxy>())) continue;
+		const FVector Size = C->GetStaticMesh()->GetBounds().BoxExtent * 2.0;
+		if (FMath::Max(Size.X, Size.Y) > 700.0) continue;                      // furniture only, never a stretch of road
+		for (const HtsFixtures::Site* S : Near)
+		{
+			const HtsFixtures::Area A = HtsFixtures::Cleared(*S, 0.0);
+			const FBox Box(FVector(A.X0, A.Y0, S->Z - 6.0) * 100.0, FVector(A.X1, A.Y1, S->Z + 6.0) * 100.0);
+			TArray<int32> Out;
+			for (int32 I : C->GetInstancesOverlappingBox(Box))
+			{
+				FTransform At;
+				if (C->GetInstanceTransform(I, At, true) && HtsFixtures::OnForecourt(*S, At.GetLocation().X / 100.0, At.GetLocation().Y / 100.0)) Out.Add(I);
+			}
+			if (Out.Num())
+			{
+				C->RemoveInstances(Out);
+				UE_LOG(LogHtsFixtures, Log, TEXT("%s: %d x %s taken off the forecourt"), UTF8_TO_TCHAR(S->Id.c_str()), Out.Num(), *C->GetStaticMesh()->GetName());
+			}
+		}
 	}
 }
 
@@ -175,7 +231,77 @@ bool UHtsFixtureSubsystem::SpawnSite(const HtsFixtures::Site& In)
 			C->SetupAttachment(Root);
 			C->SetWorldTransform(FTransform(FRotator(0.0, P.Yaw, 0.0), FVector(P.X, P.Y, P.Z) * 100.0));
 			C->RegisterComponent();
+			if (P.Mesh != "FS_PriceBoard") continue;
+			// the board's two price slots are blank for the game (make_fuel_station_kit piece_price_board: 0.5 m to the viewer's right = -x here, 4.95 m petrol and 4.15 m diesel, faces 0.18 m off the middle)
+			const FTransform Board(FRotator(0.0, P.Yaw, 0.0), FVector(P.X, P.Y, P.Z) * 100.0);
+			// petrol is not sold to a truck: 6 % over diesel (design value)
+			for (const TPair<double, double>& Slot : { TPair<double, double>(1.06, 495.0), TPair<double, double>(1.0, 415.0) })
+			{
+				UTextRenderComponent* T = NewObject<UTextRenderComponent>(A);
+				T->SetupAttachment(Root);
+				T->SetText(FText::GetEmpty());
+				T->SetWorldSize(22.f);
+				T->SetHorizontalAlignment(EHTA_Center);
+				T->SetVerticalAlignment(EVRTA_TextCenter);
+				T->SetTextRenderColor(FColor(255, 214, 120));
+				T->SetWorldTransform(FTransform(Board.GetRotation() * FQuat(FRotator(0.0, -90.0, 0.0)), Board.TransformPosition(FVector(-50.0, -20.0, Slot.Value))));
+				T->RegisterComponent();
+				Prices.Add({ T, FVector2D(S.X, S.Y), Slot.Key });
+			}
 		}
+		for (const HtsFixtures::Placed& P : HtsFixtures::Platform(S))
+		{
+			UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/HimalayanTruckSim/Roads/Accessories/%s.%s"), UTF8_TO_TCHAR(P.Mesh.c_str()), UTF8_TO_TCHAR(P.Mesh.c_str())));
+			if (!M) break;
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(A);
+			C->SetStaticMesh(M);
+			C->SetMobility(EComponentMobility::Static);
+			C->SetupAttachment(Root);
+			C->SetWorldTransform(FTransform(FRotator(0.0, P.Yaw, 0.0), FVector(P.X, P.Y, P.Z) * 100.0, FVector(P.Sx, P.Sy, P.Sz)));
+			C->RegisterComponent();
+			++N;
+		}
+		// the pad is solid: the kit's slab has no collision of its own, and the ground under it can be 2 m down
+		if (S.PadX > 0.0 && S.PadX <= 100.0 && S.PadY > 0.0 && S.PadY <= 100.0)
+		{
+			UBoxComponent* Box = NewObject<UBoxComponent>(A, TEXT("PadSolid"));
+			Box->SetBoxExtent(FVector(S.PadX * 50.0, S.PadY * 50.0, 10.0));
+			Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			Box->SetMobility(EComponentMobility::Static);
+			Box->SetupAttachment(Root);
+			Box->SetWorldTransform(FTransform(Rot, FVector(S.X, S.Y, S.Z - 0.1) * 100.0));
+			Box->RegisterComponent();
+		}
+		const HtsFixtures::Ramp Ramp = HtsFixtures::Driveway(S);
+		if (!Ramp.Index.empty())
+		{
+			TArray<FVector> Pos; TArray<FVector2D> Uv; TArray<int32> Index;
+			for (size_t I = 0; I < Ramp.Uv.size() / 2; ++I)
+			{
+				Pos.Add(FVector(Ramp.Pos[I * 3], Ramp.Pos[I * 3 + 1], Ramp.Pos[I * 3 + 2]) * 100.0 - A->GetActorLocation());
+				Uv.Add(FVector2D(Ramp.Uv[I * 2], Ramp.Uv[I * 2 + 1]));
+			}
+			for (int V : Ramp.Index) Index.Add(V);
+			TArray<FVector> Normals; Normals.Init(FVector::ZeroVector, Pos.Num());
+			for (int32 I = 0; I + 2 < Index.Num(); I += 3)
+			{
+				const FVector Face = FVector::CrossProduct(Pos[Index[I + 2]] - Pos[Index[I]], Pos[Index[I + 1]] - Pos[Index[I]]);
+				for (int32 K = 0; K < 3; ++K) Normals[Index[I + K]] += Face;
+			}
+			for (FVector& Nm : Normals) Nm = Nm.GetSafeNormal();
+			UProceduralMeshComponent* Drive = NewObject<UProceduralMeshComponent>(A, TEXT("Driveway"));
+			Drive->SetupAttachment(Root);
+			Drive->SetUsingAbsoluteRotation(true);   // the vertices are already in world directions
+			Drive->SetWorldTransform(FTransform(A->GetActorLocation()));
+			Drive->RegisterComponent();
+			Drive->CreateMeshSection(0, Pos, Index, Normals, Uv, TArray<FColor>(), TArray<FProcMeshTangent>(), true);
+			Drive->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			if (UMaterialInterface* Concrete = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HimalayanTruckSim/FuelStation/FuelKit_Concrete.FuelKit_Concrete"))) Drive->SetMaterial(0, Concrete);
+		}
+		// no grass or shrubs through the concrete
+		const HtsFixtures::Area Bare = HtsFixtures::Cleared(S, 1.0);
+		ALandscapeProxy::AddExclusionBox(A, FBox(FVector(Bare.X0, Bare.Y0, S.Z - 40.0) * 100.0, FVector(Bare.X1, Bare.Y1, S.Z + 20.0) * 100.0));
+		Forecourts.Add(S);
 		++Stations;
 		UE_LOG(LogHtsFixtures, Log, TEXT("fuel station %s (%s) at %.0f, %.0f: %d pieces"), UTF8_TO_TCHAR(S.Id.c_str()), UTF8_TO_TCHAR(S.Variant.c_str()), S.X, S.Y, N);
 	}

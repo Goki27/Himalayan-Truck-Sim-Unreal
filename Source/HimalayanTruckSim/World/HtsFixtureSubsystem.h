@@ -29,6 +29,13 @@ private:
 	TArray<FTransform> RateBoards;          // still blank
 	void SpawnPlaza(UWorld& InWorld, const FString& File);
 	bool SpawnSite(const HtsFixtures::Site& S);
+	/** Takes the roadside posts, signs and stones the level has on a station's forecourt away; runs while the player is near, as cells stream in. */
+	void ClearForecourts(const FVector& PlayerM);
+	TArray<HtsFixtures::Site> Forecourts;
+	/** The price boards' slots: filled and kept up to date from the economy. */
+	struct FPriceSlot { TWeakObjectPtr<class UTextRenderComponent> Text; FVector2D At; double Factor; };
+	TArray<FPriceSlot> Prices;
+	void WritePrices();
 	/** Sites wait here until the player is near and the ground under them is loaded: props then stand on the ground, not in a cut bank (a trace decides). */
 	TArray<HtsFixtures::Site> Pending;
 	HtsFixtures::Kit Kit;

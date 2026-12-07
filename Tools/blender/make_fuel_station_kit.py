@@ -519,8 +519,8 @@ def piece_price_board():
             m.box((0, s * 0.171, z), (1.62, 0.014, 0.76), 'Sign', ('cell', cell))
             m.box((0, s * 0.166, z), (1.7, 0.012, 0.8), 'Trim', ('trim', 11), 0.004, 1)                      # a black surround for each panel
             if cell in (1, 2):
-                m.box((0.5, s * 0.178, z), (0.5, 0.01, 0.53), 'Display', ('uv',))                              # the price slots
-                for sx in (-1, 1): m.box((0.5 + sx * 0.28, s * 0.172, z), (0.015, 0.014, 0.58), 'Trim', ('trim', 4), 0.0)
+                m.box((-0.5 * s, s * 0.178, z), (0.5, 0.01, 0.53), 'Display', ('uv',))                         # the price slots, on the viewer's right of each face
+                for sx in (-1, 1): m.box((-0.5 * s + sx * 0.28, s * 0.172, z), (0.015, 0.014, 0.58), 'Trim', ('trim', 4), 0.0)
     for s in (-1, 1):                                                                                      # bolts round every sign panel, a frame rib between the panels, drain holes under the cabinet
         ax = 'y' if s > 0 else '-y'
         for cz in (5.75, 4.95, 4.15, 3.35):
@@ -800,12 +800,12 @@ def build_variant(name, bays, span, canopy, hwy=False, hill=False):
     yb = rear + (4.0 if hwy else 3.2)
     add('FS_KioskSmall' if hill else 'FS_Kiosk', -W / 2 + (3.5 if hill else 5.0), yb + 1.0)
     if not hill: add('FS_Toilet', W / 2 - 5.0, yb + 0.8)
-    add('FS_AirWater', -W / 2 + 4.0, front - 6.0, 0.0)
+    add('FS_AirWater', -W / 2 + 1.0, front - 8.0, 0.0)
     add('FS_FireStand', L / 2 + 2.0, -span / 2 - 0.6)
     add('FS_VentPipe', W / 2 - 1.0, rear + 1.0); add('FS_VentPipe', W / 2 - 2.0, rear + 1.0)
-    add('FS_PriceBoard', W / 2 - 1.5, front - 0.8)
+    add('FS_PriceBoard', W / 2 - 1.0, front - 0.8)
     for sx in (-1, 1):
-        add('FS_LampPost', sx * (W / 2 - 1.5), front - 1.5, 180.0 if sx > 0 else 0.0); add('FS_LampPost', sx * (W / 2 - 1.5), rear + 2.0, 0.0)
+        add('FS_LampPost', sx * (W / 2 - 0.3), front - (4.0 if sx > 0 else 0.3), 180.0 if sx > 0 else 0.0); add('FS_LampPost', sx * (W / 2 - 1.5), rear + 2.0, 0.0)
     gap = 9.0
     x = -W / 2 + gap
     while x + 6.0 <= W / 2 - gap + 1e-6:

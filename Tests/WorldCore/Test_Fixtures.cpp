@@ -68,6 +68,31 @@ HTS_TEST(Fixtures_TheProjectsKitAndCorridorSitesAgree)
 	HTS_CHECK(Fuel >= 3);
 }
 
+HTS_TEST(Fixtures_AStationOverADropStandsOnAStonePlatform)
+{
+	std::vector<Site> Sites; std::string Why;
+	HTS_REQUIRE(LoadSites(R"({"sites":[{"kind":"fuel","id":"F1","variant":"v","x":100,"y":200,"z":50,"yaw":30,"fill_m":1.2,"pad_m":[24,24]}]})", Sites, Why));
+	const std::vector<Placed> W = Platform(Sites[0]);
+	HTS_REQUIRE(W.size() == 32);                                              // 3 m wall pieces, eight to each side
+	const double Rad = 30.0 * 3.14159265358979323846 / 180.0;
+	for (const Placed& P : W)
+	{
+		HTS_CHECK(P.Mesh == "SM_HTS_Rd_BreastWall_L3_H1p5");
+		const double Dx = P.X - 100.0, Dy = P.Y - 200.0, Lx = Dx * std::cos(Rad) + Dy * std::sin(Rad), Ly = -Dx * std::sin(Rad) + Dy * std::cos(Rad);
+		HTS_CHECK(std::fabs(std::max(std::fabs(Lx), std::fabs(Ly)) - 12.0) < 1e-6);          // on the pad's edge
+		HTS_CHECK(std::fabs(P.Z + P.Sz * 1.5 - (50.0 - 0.02)) < 1e-6 && P.Z < 50.0 - 1.2);       // top under the slab, foot below the ground
+		const double Yaw = P.Yaw * 3.14159265358979323846 / 180.0, Ox = -std::sin(Yaw), Oy = std::cos(Yaw);
+		HTS_CHECK(Ox * Dx + Oy * Dy > 0.0);                                       // the piece's +y looks outwards: its body is under the pad
+	}
+	Site S = Sites[0];
+	S.FillM = 0.05; HTS_CHECK(Platform(S).empty());                              // level ground: no wall
+	S.FillM = std::nan(""); HTS_CHECK(Platform(S).empty());
+	S.FillM = 1.0; S.PadX = 1e9; HTS_CHECK(Platform(S).empty());
+	S.PadX = 0.0; HTS_CHECK(Platform(S).empty());
+	HTS_REQUIRE(LoadSites(R"({"sites":[{"kind":"fuel","id":"F1","variant":"v","x":1,"y":1,"z":1,"yaw":0,"fill_m":-3,"pad_m":"x"}]})", Sites, Why));
+	HTS_CHECK(Platform(Sites[0]).empty());
+}
+
 HTS_TEST(Fixtures_InstanceRowsOfAPlazaAreReadAndBadOnesRefused)
 {
 	std::vector<Placed> Out; std::string Why;
@@ -92,4 +117,62 @@ HTS_TEST(Fixtures_EveryPieceOfTheCorridorPlazaIsAMeshOfTheProject)
 	HTS_REQUIRE(LoadInstances(Slurp("D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Map/AlmoraRanikhet/toll_instances.json"), Out, Why));
 	HTS_CHECK(Out.size() >= 60);
 	for (const Placed& P : Out) HTS_CHECK(std::ifstream("D:/HimalayanTruckSim_UE/HimalayanTruckSim/Content/HimalayanTruckSim/Roads/Toll/" + P.Mesh + ".uasset").good());
+}
+
+HTS_TEST(Fixtures_AStationHasADrivewayFromTheRoadAndClearGround)
+{
+	std::vector<Site> Sites; std::string Why;
+	// road along x at y = -20 (the pad's front, y = -12, faces it); rows are road end x y z, pad end x y z
+	HTS_REQUIRE(LoadSites(R"({"sites":[{"kind":"fuel","id":"F1","variant":"v","x":0,"y":0,"z":50,"yaw":0,"fill_m":0.5,"pad_m":[24,24],
+		"drive":[[-12,-20,49.8,-12,-12,50],[0,-20,50,0,-12,50],[12,-20,50.2,12,-12,50]]}]})", Sites, Why));
+	const Ramp R = Driveway(Sites[0]);
+	HTS_REQUIRE(!R.Index.empty() && R.Index.size() % 3 == 0 && R.Pos.size() * 2 == R.Uv.size() * 3);
+	int Up = 0;
+	for (size_t I = 0; I < R.Index.size(); I += 3)
+	{
+		const double* A = &R.Pos[R.Index[I] * 3]; const double* B = &R.Pos[R.Index[I + 1] * 3]; const double* C = &R.Pos[R.Index[I + 2] * 3];
+		// Unreal's front face: (c - a) x (b - a)
+		const double Ux = C[0] - A[0], Uy = C[1] - A[1], Uz = C[2] - A[2], Vx = B[0] - A[0], Vy = B[1] - A[1], Vz = B[2] - A[2];
+		const double Nx = Uy * Vz - Uz * Vy, Ny = Uz * Vx - Ux * Vz, Nz = Ux * Vy - Uy * Vx;
+		HTS_CHECK(Nz > 0);                                                            // nothing faces the ground
+		if (Nz > 0.99 * std::sqrt(Nx * Nx + Ny * Ny + Nz * Nz)) ++Up;
+		else HTS_CHECK(Nx * (A[0] + B[0] + C[0]) > 0);                               // the side banks look away from the middle
+	}
+	HTS_CHECK(Up == 4);                                                           // two quads of top surface
+	// the sides are banks, 2 out for 1 down (1.1 m deep here), so a wheel that cuts the corner rides up instead of hitting a wall
+	double Wide = 0, Low = 1e9;
+	for (size_t I = 0; I < R.Pos.size(); I += 3) { Wide = std::max(Wide, std::fabs(R.Pos[I])); Low = std::min(Low, R.Pos[I + 2]); }
+	HTS_CHECK(std::fabs(Wide - 14.2) < 1e-6 && Low < 48.8);
+	const Area A = Cleared(Sites[0], 1.0);
+	HTS_CHECK(A.X0 <= -13 && A.X1 >= 13 && A.Y0 <= -21 && A.Y1 >= 13);           // pad and driveway, with the margin
+	Site S = Sites[0];
+	S.Yaw = 45; S.Drive.clear();
+	HTS_CHECK(Cleared(S, 0.0).X1 > 16.9 && Driveway(S).Index.empty());            // a turned pad needs its corners
+	S = Sites[0]; S.Drive.resize(1); HTS_CHECK(Driveway(S).Index.empty());
+	S = Sites[0]; S.Drive[1][2] = std::nan(""); HTS_CHECK(Driveway(S).Index.empty());
+	S = Sites[0]; S.Drive[1][0] = 5000; HTS_CHECK(Driveway(S).Index.empty());      // a row longer than 40 m is not a driveway
+	HTS_REQUIRE(LoadSites(R"({"sites":[{"kind":"fuel","id":"F1","variant":"v","x":0,"y":0,"z":1,"yaw":0,"drive":[[1,2],"x"]}]})", Sites, Why));
+	HTS_CHECK(Sites[0].Drive.empty());
+}
+
+HTS_TEST(Fixtures_NoPostStandsOnTheForecourt)
+{
+	std::vector<Site> Sites; std::string Why;
+	HTS_REQUIRE(LoadSites(R"({"sites":[{"kind":"fuel","id":"F1","variant":"v","x":0,"y":0,"z":50,"yaw":0,"pad_m":[24,24],"drive":[[-12,-20,49.8,-12,-12,50],[12,-20,50.2,12,-12,50]]}]})", Sites, Why));
+	const Site& S = Sites[0];
+	HTS_CHECK(OnForecourt(S, 0, 0) && OnForecourt(S, 11.5, 11.5) && OnForecourt(S, 3, -15) && OnForecourt(S, -11.9, -19.9));
+	HTS_CHECK(!OnForecourt(S, 0, -20.5) && !OnForecourt(S, 13, -15) && !OnForecourt(S, 0, 13) && !OnForecourt(S, std::nan(""), 0));
+	Site T = S; T.Yaw = 45; T.Drive.clear();
+	HTS_CHECK(OnForecourt(T, 0, 16) && !OnForecourt(T, 11, 11));                  // the turned pad, not its box
+}
+
+HTS_TEST(Fixtures_TheCorridorStationsHaveDrivewaysAndNoRealBrand)
+{
+	std::vector<Site> Sites; std::string Why;
+	const std::string Text = Slurp("D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Map/AlmoraRanikhet/fixtures.json");
+	HTS_REQUIRE(LoadSites(Text, Sites, Why));
+	for (const Site& S : Sites) if (S.Kind == "fuel") HTS_CHECK_MSG(!Driveway(S).Index.empty(), S.Id.c_str());
+	const std::string Jobs = Slurp("D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Jobs/corridor.json");
+	for (const char* Brand : { "Indian Oil", "Hindustan Petroleum", "Bharat Petroleum", "IndianOil" })
+		HTS_CHECK_MSG(Text.find(Brand) == std::string::npos && Jobs.find(Brand) == std::string::npos, Brand);
 }

@@ -378,6 +378,14 @@ namespace
 				UE_LOG(LogHtsWorldGen, Log, TEXT("import ok %s -> %s/%s (%d objects) %s"), *Todo[I].Source, *Todo[I].Dest, *Todo[I].Name, Objects.Num(), *Info);
 				Report.Add(FString::Printf(TEXT("%s\t%s/%s\tok\t%s"), *Todo[I].Source, *Todo[I].Dest, *Todo[I].Name, *Info));
 			}
+			// the materials and textures a kit FBX brings with it are not in the task's objects and are not saved by the import: without this the meshes come up grey in the next session
+			for (int32 I = Start; I < End; ++I)
+			{
+				if (Todo[I].Kind != TEXT("fbxkit")) continue;
+				const FString KitFolder = Todo[I].Dest + TEXT("/");
+				for (TObjectIterator<UPackage> P; P; ++P)
+					if (P->IsDirty() && P->GetName().StartsWith(KitFolder)) ToSave.AddUnique(*P);
+			}
 			if (ToSave.Num() > 0)
 			{
 				UEditorLoadingAndSavingUtils::SavePackages(ToSave, false);       // the looping flag was set after the import saved the asset

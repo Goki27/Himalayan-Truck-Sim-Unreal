@@ -14,12 +14,14 @@
   {"id": "kalika", "name": "Kalika", "map": "AlmoraRanikhet", "x": -6868.25, "y": -2796.06, "yaw": 142.5, "way": 384646707, "src": "tour.sh kalika"},
   {"id": "ghinghari_khal", "name": "Ghinghari Khal", "map": "AlmoraRanikhet", "x": -8112.14, "y": -2687.51, "yaw": 170.7, "way": 384646707, "src": "tour.sh ghinghari_khal"},
   {"id": "ranikhet_5km", "name": "5 km before Ranikhet (km stone)", "map": "AlmoraRanikhet", "x": -9152.16, "y": -2208.19, "yaw": 116.8, "way": 384646707, "src": "tour.sh ranikhet_5km_eye"},
+  {"id": "petrol_pump", "name": "Petrol pump (Ranikhet Road)", "map": "AlmoraRanikhet", "x": -11748.58, "y": -308.71, "yaw": -159.7, "way": 311179216, "src": "yard ranikhet_pump_a of Data/Jobs/corridor.json, station on the left"},
   {"id": "ranikhet_entry", "name": "Ranikhet entry (route end)", "map": "AlmoraRanikhet", "x": -12393.89, "y": -1075.58, "yaw": -171.7, "way": 384646707, "src": "tour.sh ranikhet_entry"},
   {"id": "kakrighat_gantry", "name": "Kakrighat gantry (NH 109)", "map": "AlmoraRanikhet", "x": -1537.48, "y": 10437.67, "yaw": 108.2, "way": 61909883, "src": "tour.sh kakrighat_gantry_eye"},
   {"id": "truss_704741674", "name": "Steel truss 704741674", "map": "AlmoraRanikhet", "x": 5673.24, "y": -15664.49, "yaw": -111.6, "way": 633868531, "src": "tour.sh truss_704741674; 30 m before the truss"},
   {"id": "bridge_304308412", "name": "Bridge 304308412 (approach)", "map": "AlmoraRanikhet", "x": 5419.78, "y": -15436.46, "yaw": 81.1, "way": 658399523, "src": "bridges/drive ue_drive_args_304308412"},
   {"id": "tandi_truss", "name": "Tandi truss 238411780 (approach)", "map": "AlmoraRanikhet", "x": -6310.02, "y": 15875.60, "yaw": 159.1, "way": 61909883, "src": "bridges/drive ue_drive_args_238411780"},
   {"id": "traffic_case1", "name": "Traffic case 1: parked truck, road 208 s 8", "map": "AlmoraRanikhet", "x": -7288.62, "y": 15082.38, "yaw": 238.7, "way": 311307389, "src": "traffic P0 2026-11-16: road 208 s 8, truck centre d +1.54 (producer 1 Nov)"},
-  {"id": "traffic_case2", "name": "Traffic case 2: uphill start, road 208 s 120", "map": "AlmoraRanikhet", "x": -7210.88, "y": 15161.20, "yaw": 204.4, "way": 311307389, "src": "traffic P0 2026-11-16: Debug_NetRoadAt road 208 s 120 (producer 1 Nov route)"}
+  {"id": "traffic_case2", "name": "Traffic case 2: uphill start, road 208 s 120", "map": "AlmoraRanikhet", "x": -7210.88, "y": 15161.20, "yaw": 204.4, "way": 311307389, "src": "traffic P0 2026-11-16: Debug_NetRoadAt road 208 s 120 (producer 1 Nov route)"},
+  {"id": "traffic_case3", "name": "Traffic case 3: off the drop, road 208 s 8", "map": "AlmoraRanikhet", "x": -7282.17, "y": 15078.47, "yaw": 238.7, "way": 311307389, "src": "traffic P0 2026-11-16: road 208 s 8, 6 m left of the centre (drop side), off every road; Backspace must put the truck back on road 208"}
  ]
 }

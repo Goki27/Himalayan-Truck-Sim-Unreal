@@ -1233,6 +1233,18 @@ namespace
 		if (const UHtsUiSubsystem* S = UiSubDebug(W)) UE_LOG(LogHtsUi, Display, TEXT("State: %s"), *S->DescribeState());
 	}));
 
+	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdKey(TEXT("hts.Ui.Key"), TEXT("hts.Ui.Key <Enter|Down|Up|Escape>: presses that key in the interface, as the player would (for unattended proof runs)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*)
+	{
+		if (Args.Num() < 1 || !FSlateApplication::IsInitialized()) return;
+		const FKey Key(*Args[0]);
+		if (!Key.IsValid()) return;
+		const FKeyEvent E(Key, FModifierKeysState(), 0, false, 0, 0);
+		const bool bHandled = FSlateApplication::Get().ProcessKeyDownEvent(E);
+		FSlateApplication::Get().ProcessKeyUpEvent(E);
+		UE_LOG(LogHtsUi, Display, TEXT("Key %s: %s"), *Args[0], bHandled ? TEXT("handled") : TEXT("not handled"));
+	}));
+
 	// for unattended proof runs: -ExecCmds can only run everything in one frame
 	FAutoConsoleCommandWithWorldAndArgs GHtsUiCmdLater(TEXT("hts.Ui.Later"), TEXT("hts.Ui.Later <seconds> <command...>: runs a console command after that time."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*)

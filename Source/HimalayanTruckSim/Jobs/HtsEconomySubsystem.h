@@ -95,6 +95,8 @@ public:
 	double PumpPrice() const;
 	/** Buys diesel (a negative amount fills the tank): a company job's fuel is paid by the company, anything else by the player. */
 	HtsJobs::RefuelResult BuyFuel(double Litres);
+	/** Rupees per litre at the pump within 100 m of these game metres (what its price board shows and BuyFuel charges); 0 where there is none. */
+	double DieselPriceNear(double X, double Y) const;
 	bool CompanyPaysFuel() const { return HasAcceptedJob() && Career.Active.Spec.Kind == HtsJobs::JobKind::Company; }
 	/** A toll plaza takes its fee from the career's balance, written to the ledger with the plaza as the reason (kind toll) and saved: false (nothing changes) without a career, for an amount that is not finite or not positive, or when the balance is lower - a toll never takes the career into debt. */
 	bool PayToll(double Rs, const std::string& Memo, bool bSave = true);

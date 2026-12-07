@@ -53,3 +53,13 @@ HtsWorldGenEditor.HtsLevelTools ImportFuelStations {"Region": "uttarakhand"}    
 - Lanes: the roads are not built with separate deceleration / acceleration lanes (MoRTH asks 70 m / 100 m): the front apron of the pad stands in for them; the siting distances (300 m / 1000 m from junctions) are not enforced because the real stations stand where OSM puts them.
 - Where the economy / UI session uses the price multiplier, the base prices are theirs.
 - Village houses are not yet told to keep off the pads (the building placer reads landmarks only through its own file): check `HtsBuildingPlacer` when the first level run shows a house on a pad.
+
+## 1:1 corridor (Almora to Ranikhet): stations at runtime (7 Dec 2026)
+The corridor level has no baked station actors; `UHtsFixtureSubsystem` spawns them from `Data/Map/AlmoraRanikhet/fixtures.json` when the truck is within 600 m (four stations, variant town_2).
+- Placement: pad at road height, ground never above pad + 0.10 m, a drop under it is filled by a stone platform (`fill_m`, `HtsFixtures::Platform`).
+- Driveway: `drive` rows (road edge to pad front) become a concrete ramp with 1-in-2 side banks and collision; the road end is half as wide again as the pad. The pad has its own collision box (the slab mesh has none). Splay, banks and the 6 cm drop at the road edge are design values.
+- Grass is kept off with a landscape exclusion box; the level's roadside posts, signs and stones on the forecourt are removed while the player is near (`ClearForecourts`).
+- Price board: diesel is `UHtsEconomySubsystem::DieselPriceNear` (the number the pump screen charges); petrol is shown 6 % higher (design value).
+- Refuelling: stop within 30 m of the pump's place during a job (company jobs: the company pays), or open the pump from the hub when the career stands there (the player pays, as far as the money goes). Dev jump: F10, "Petrol pump (Ranikhet Road)".
+- Proven in game, muted (7 Dec): all four stations, price board, refuel to 300 L, Rs 500 buying 4.9 L, a truck driving in past the dispensers and out with no hit.
+- Open: no automatic test drives the other three forecourts; a traffic car and the autopilot truck can stand facing each other on the single-lane road (traffic meeting behaviour, not the station); the mid-job purchase is kept only when the career is next saved; night lighting of the forecourt not judged.

@@ -400,6 +400,18 @@ double UHtsEconomySubsystem::PumpPrice() const
 	return HtsJobs::StationPrice(Jobs.Eco(), GetPreset(), Id, Y ? Y->AltM : 0.0, Career.Day);
 }
 
+double UHtsEconomySubsystem::DieselPriceNear(double X, double Y) const
+{
+	if (!bReady) return 0.0;
+	for (const HtsJobs::Place& P : Jobs.Places())
+	{
+		const HtsJobs::Yard* Yd = P.bFuel ? Jobs.FindYard(P.Id) : nullptr;
+		if (Yd && FMath::Square(X - Yd->X) + FMath::Square(Y - Yd->Y) < FMath::Square(100.0))
+			return HtsJobs::StationPrice(Jobs.Eco(), GetPreset(), P.Id, Yd->AltM, bCareer ? Career.Day : 1);
+	}
+	return 0.0;
+}
+
 HtsJobs::RefuelResult UHtsEconomySubsystem::BuyFuel(double Litres)
 {
 	HtsJobs::RefuelResult R;
