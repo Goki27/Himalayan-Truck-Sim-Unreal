@@ -76,11 +76,12 @@ namespace TollTest
 		double FrontS = -60.0, Length = 12.0, Speed = 0.0, Cmd = 0.0, Width = 2.6, VOff = 0.0;
 		VehicleClass Cls = VehicleClass::Truck3;
 		double Accel = 2.0, Brake = 4.0;
+		bool bFree = false;
 
 		Vehicle Sample(const Plaza& P) const
 		{
 			Vehicle V;
-			V.Id = Id; V.HalfWidth = Width / 2; V.Cls = Cls; V.SpeedMps = Speed;
+			V.Id = Id; V.HalfWidth = Width / 2; V.Cls = Cls; V.SpeedMps = Speed; V.bFree = bFree;
 			LaneToWorld(P, Lane, FrontS, VOff, V.Fx, V.Fy);
 			LaneToWorld(P, Lane, FrontS - Length, VOff, V.Rx, V.Ry);
 			return V;

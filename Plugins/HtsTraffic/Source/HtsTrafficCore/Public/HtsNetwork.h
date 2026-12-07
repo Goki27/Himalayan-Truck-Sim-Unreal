@@ -115,6 +115,8 @@ namespace Hts
 		double SpeedLimitMs(int RoadId, double S) const;
 
 		const Road& RoadOf(int RoadId) const { return *Roads[static_cast<size_t>(RoadId)]; }
+		/** Hangs a lane zone (a toll plaza) on the road that passes within 6 m of At; its S is set from the road. Returns the road, or -1 when none is that near. */
+		HTSTRAFFICCORE_API int AddLaneZone(Vec2 At, LaneZone Zone);
 		/** Passing places of a graph road, built when first asked for (null for a connector road or a bad id). */
 		const PassingPlaces* PlacesOf(int RoadId) const;
 

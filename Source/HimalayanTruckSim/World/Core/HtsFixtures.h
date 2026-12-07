@@ -23,10 +23,12 @@ namespace HtsFixtures
 		double Frontm = 0;
 	};
 
-	struct Placed { std::string Mesh; double X = 0, Y = 0, Z = 0, Yaw = 0; };
+	struct Placed { std::string Mesh; double X = 0, Y = 0, Z = 0, Yaw = 0, Sx = 1, Sy = 1, Sz = 1; };
 
 	bool LoadKit(const std::string& Text, Kit& Out, std::string& Problem);
 	bool LoadSites(const std::string& Text, std::vector<Site>& Out, std::string& Problem);
+	/** An instance file of a placement stage: {mesh: rows of x y z yaw sx sy sz} in game metres (the toll plaza). */	
+	bool LoadInstances(const std::string& Text, std::vector<Placed>& Out, std::string& Problem);
 	/** The pieces of a station in the world. */
 	std::vector<Placed> Layout(const Site& S, const std::vector<KitPiece>& Pieces);
 }

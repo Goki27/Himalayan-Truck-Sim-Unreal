@@ -67,3 +67,24 @@ HTS_TEST(Fixtures_TheProjectsKitAndCorridorSitesAgree)
 	}
 	HTS_CHECK(Fuel >= 3);
 }
+
+HTS_TEST(Fixtures_InstanceRowsOfAPlazaAreReadAndBadOnesRefused)
+{
+	std::vector<Placed> Out; std::string Why;
+	HTS_REQUIRE(LoadInstances(R"({"SM_A":[[1,2,3,90,4,-2.4,1],[5,6,7,0,1,1,1]],"SM_B":[[0,0,0,0,1,1,1]]})", Out, Why));
+	HTS_REQUIRE(Out.size() == 3);
+	HTS_CHECK(Out[0].Mesh == "SM_A" && Out[0].Y == 2 && Out[0].Yaw == 90 && Out[0].Sx == 4 && Out[0].Sy == -2.4 && Out[2].Mesh == "SM_B");
+	HTS_CHECK(!LoadInstances("[", Out, Why) && !Why.empty());
+	HTS_CHECK(!LoadInstances(R"({"SM_A":[[1,2,3,90,4,1]]})", Out, Why));          // six numbers
+	HTS_CHECK(!LoadInstances(R"({"SM_A":[[1,2,3,"x",1,1,1]]})", Out, Why));
+	HTS_CHECK(!LoadInstances(R"({"SM_A":5})", Out, Why));
+	HTS_CHECK(Out.size() == 3);                                                    // a bad file leaves the list as it was
+}
+
+HTS_TEST(Fixtures_EveryPieceOfTheCorridorPlazaIsAMeshOfTheProject)
+{
+	std::vector<Placed> Out; std::string Why;
+	HTS_REQUIRE(LoadInstances(Slurp("D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Map/AlmoraRanikhet/toll_instances.json"), Out, Why));
+	HTS_CHECK(Out.size() >= 60);
+	for (const Placed& P : Out) HTS_CHECK(std::ifstream("D:/HimalayanTruckSim_UE/HimalayanTruckSim/Content/HimalayanTruckSim/Roads/Toll/" + P.Mesh + ".uasset").good());
+}

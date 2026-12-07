@@ -95,6 +95,12 @@ namespace HtsToll
 				if (Vw.Hi() >= L.ArmS - 1.0 && Vw.Lo() <= L.ArmS + Pol.ClearAfterArm) bUnderArm = true;
 			}
 
+			if (Leader && Leader->V->bFree && (S.Ph == Phase::Idle || S.Ph == Phase::Waiting))
+			{
+				if (Leader->SF >= Pol.FreeOpenFromS) { S.Ph = Phase::Open; S.Payer = Leader->V->Id; S.PaidS = Leader->SF; S.Still = 0.0; S.bPrompted = false; }
+				Leader = nullptr;
+				if (S.Ph != Phase::Open) S.Ph = Phase::Idle;
+			}
 			switch (S.Ph)
 			{
 			case Phase::Idle:

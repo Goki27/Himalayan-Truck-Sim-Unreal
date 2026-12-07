@@ -221,6 +221,8 @@ public:
 	void SetPlayerActorOverride(AActor* Actor) { PlayerActorOverride = Actor; }
 	/** The traffic's vehicles within RadiusM of a point, as the boxes of the player-vs-traffic contact check (UpdateBodies): the tier-A shells and the wrecks, centre, facing, half length
 	 *  and half width in metres, velocity in m/s on the plane. The player's route autopilot brakes for what of them is in its path (HtsVeh::AutopilotObstacle). Game thread. */
+	/** A toll plaza at a point of the map (game metres): traffic slows to SpeedMps and keeps OffsetD from the centre line round it. False while there is no road network or no road there. */
+	bool AddTollZone(const FVector2D& GameM, double OffsetD, double SpeedMps);
 	void GetVehicleBoxesNear(const FVector& CentreCm, double RadiusM, TArray<Hts::ContactBox>& Out) const;
 	/** Tier-A vehicles whose shell blocks the player right now (UHtsTrafficShellComponent), and the wrecks physics has. */
 	int32 SolidBodyCount() const { return SolidNow; }

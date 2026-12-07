@@ -185,6 +185,26 @@ namespace Hts
 		return Kmh > 0.0 ? Kmh / 3.6 : 0.0;
 	}
 
+	int Network::AddLaneZone(Vec2 At, LaneZone Zone)
+	{
+		int Best = -1;
+		double BestD = 6.0 * 6.0, BestS = 0.0;
+		for (int R = 0; R < NumRoads; ++R)
+		{
+			const Road& Rd = *Roads[static_cast<size_t>(R)];
+			for (int I = 0; I < Rd.Count(); ++I)
+			{
+				const Vec3& P = Rd.PointAtIndex(I);
+				const double D = (P.X - At.X) * (P.X - At.X) + (P.Y - At.Y) * (P.Y - At.Y);
+				if (D < BestD) { BestD = D; Best = R; BestS = Rd.Spacing() * I; }      // a NaN point or At never passes
+			}
+		}
+		if (Best < 0) return -1;
+		Zone.S = BestS;
+		Roads[static_cast<size_t>(Best)]->Zones.push_back(Zone);
+		return Best;
+	}
+
 	bool Network::Build(const RoadGraph& InGraph, const NetworkOptions& Options, FaultList& Faults)
 	{
 		GraphPtr = &InGraph;

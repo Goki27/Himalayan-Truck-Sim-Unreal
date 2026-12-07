@@ -83,4 +83,7 @@ private:
 	TMap<int32, FActive> Active;
 	bool bReady = false;
 	bool bProofRun = false;                // the drive arguments made a test career: nothing is saved
+	TSet<int32> Zoned;                     // plazas traffic knows about
+	float ZoneClock = 0.f;
+	int32 ZoneTries = 0;
 };

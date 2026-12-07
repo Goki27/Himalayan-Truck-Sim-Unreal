@@ -22,6 +22,7 @@ public:
 	int32 SpawnedProps() const { return Props; }
 
 private:
+	void SpawnPlaza(UWorld& InWorld, const FString& File);
 	bool SpawnSite(const HtsFixtures::Site& S);
 	/** Sites wait here until the player is near and the ground under them is loaded: props then stand on the ground, not in a cut bank (a trace decides). */
 	TArray<HtsFixtures::Site> Pending;

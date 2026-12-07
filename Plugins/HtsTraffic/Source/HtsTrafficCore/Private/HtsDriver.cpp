@@ -307,6 +307,13 @@ namespace Hts
 		if (!bOvertaking) V0 = Min(V0, std::sqrt(2.0 * B * Max(4.0, Sight * Share)));
 		if (bOvertaking) V0 = Max(V0, Type->MaxSpeedKmh / 3.6 * SpeedFactor * 1.05);
 		V0 = Max(V0, Min(1.5, Env.SpeedLimit)); // a driver always wants to move on, but never faster than a limit the world set below that (the guard's creep, 0.6 m/s, 2026-10-26: this floor had overruled it)
+		// a toll plaza ahead or under the wheels: down to its speed, braking comfortably to reach it where the booth lane begins
+		for (const LaneZone& Z : R.Zones)
+		{
+			const double Ahead = (Z.S - S) * Dir;
+			if (Ahead < -(Z.FullHalf + 4.0)) continue;
+			V0 = Min(V0, std::sqrt(Z.SpeedMps * Z.SpeedMps + 2.0 * B * 0.6 * Max(0.0, Ahead - Z.FullHalf - 6.0)));
+		}
 
 		// blind bend horn: once per bend, by personality
 		if (bThink && Sight < 35.0 && R.AbsCurvature(S + Dir * 15.0) > 1.0 / 25.0)
@@ -808,6 +815,14 @@ namespace Hts
 		// ---- 7. sideways: steer towards the wanted line like a driver does - the sideways speed builds up and bleeds off under a
 		// comfortable sideways acceleration (a steering arc), never a constant-rate slide; faster for bikes
 		// A vehicle moves sideways only by driving: at a standstill it barely creeps, except while inching into a niche to let someone by
+		// at a toll plaza the booth lane decides where he drives (the island is solid); the rule below still keeps him off the others
+		for (const LaneZone& Z : R.Zones)
+		{
+			const double Far = std::fabs(Z.S - S);
+			if (Far >= Z.BlendHalf) continue;
+			const double T = Clamp01((Z.BlendHalf - Far) / Max(1.0, Z.BlendHalf - Z.FullHalf));
+			DTarget = Lerp(DTarget, -Dir * Z.OffsetD, T * T * (3.0 - 2.0 * T));
+		}
 		const bool bPullingIn = std::fabs(DTarget) > std::fabs(D) + 0.05; // towards the edge
 		const double Creep = (State == DriverState::YieldToSpot || State == DriverState::YieldWait) && bPullingIn ? 0.15 : 0.03;
 		const double LatRate0 = (Type->bTwoWheeler ? 2.2 : Type->bHeavy ? 0.9 : 1.4) * Clamp01(std::fabs(V) / 2.5 + Creep);   // top sideways speed
@@ -1319,6 +1334,11 @@ namespace Hts
 		const double Safety = Habit == Quirk::BendPasser ? Min(Pers.OvertakeSafety, 0.25) : Pers.OvertakeSafety;
 		if (!bOwnSecondLane && R.Sight(S, Dir) < Required * Safety) return;
 		if (Dir > 0 ? S + MyTravel > R.EndS - Env.OvertakeEndMargin : S - MyTravel < Env.OvertakeEndMargin) return;
+		for (const LaneZone& Z : R.Zones) // never round somebody at the booths
+		{
+			const double Ahead = (Z.S - S) * Dir;
+			if (Ahead > -Z.BlendHalf && Ahead < Max(MyTravel, 160.0) + Z.BlendHalf) return; // 160 m: design value, he has slowed for the booths before such a pass could end
+		}
 		const bool bStandingLead = !Lead.bIsAgent() && std::fabs(VL) < 0.5;
 		for (double X = 0.0; X < MyTravel; X += 6.0) // never on a hairpin
 			if ((R.FlagsAt(S + Dir * X) & RoadFlag::Hairpin) != 0) return;

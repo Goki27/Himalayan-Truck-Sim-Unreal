@@ -442,3 +442,36 @@ HTS_TEST(toll_the_arm_stops_closing_when_a_vehicle_is_under_it)
 		HTS_CHECK_MSG(C.ArmDeg(3) >= Before - 1e-9, "the arm came down onto a vehicle: " + std::to_string(C.ArmDeg(3)));
 	}
 }
+
+// 7 Dec 2026: traffic pays nothing. A free vehicle lifts the arm as it comes up, rolls through without standing, and the driver's HUD hears nothing about it.
+HTS_TEST(toll_a_free_vehicle_rolls_through_without_paying_or_prompting)
+{
+	const Plaza P = MakePlaza();
+	Controller C(P, DefaultFees());
+	Purse W; W.Money = 1000;
+	std::vector<Event> Ev;
+	Truck T; T.Lane = 3; T.FrontS = -60.0; T.bFree = true; T.Cmd = 3.0;
+	Go(C, T, &W, 40.0, Ev);                                                    // 3 m/s all the way: it is never held by the arm
+	HTS_CHECK_MSG(T.FrontS > P.Lanes[3].ArmS + 30.0, std::to_string(T.FrontS));
+	HTS_CHECK(W.Payments == 0 && W.Money == 1000.0);
+	HTS_CHECK(Count(Ev, Event::Kind::Prompt) == 0 && Count(Ev, Event::Kind::Paid) == 0 && Count(Ev, Event::Kind::FreePass) == 0 && Count(Ev, Event::Kind::Left) == 0);
+	HTS_CHECK(Count(Ev, Event::Kind::ArmOpening) == 1 && Count(Ev, Event::Kind::ArmClosing) == 1);
+	HTS_CHECK(C.PhaseOf(3) == Controller::Phase::Idle && C.ArmDeg(3) == 0.0);
+}
+
+HTS_TEST(toll_the_player_behind_a_free_vehicle_still_has_to_pay)
+{
+	const Plaza P = MakePlaza();
+	Controller C(P, DefaultFees());
+	Purse W; W.Money = 1000;
+	std::vector<Event> Ev;
+	Truck A; A.Id = 7; A.Lane = 3; A.FrontS = -12.0; A.Length = 4.0; A.bFree = true; A.Cmd = 3.0;
+	Truck B; B.Id = 8; B.Lane = 3; B.FrontS = -30.0; B.Length = 8.0; B.Cmd = 3.0;
+	std::vector<Truck> V{ A, B };
+	for (double Time = 0; Time < 30.0; Time += Dt) Run(C, V, &W, Dt, Ev);
+	HTS_CHECK_MSG(V[0].FrontS > 20.0, "free vehicle through");
+	// the arm dropped behind the free vehicle: the player ran against it, stood a second and paid for himself, once
+	HTS_CHECK(W.Payments == 1 && Count(Ev, Event::Kind::Paid) == 1 && Count(Ev, Event::Kind::Prompt) == 1);
+	HTS_CHECK(Count(Ev, Event::Kind::ArmOpening) == 2);
+	HTS_CHECK_MSG(V[1].FrontS > 20.0, std::to_string(V[1].FrontS));
+}

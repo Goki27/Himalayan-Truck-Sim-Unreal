@@ -22,6 +22,7 @@ namespace HtsToll
 		double HalfWidth = 1.3;
 		double SpeedMps = 0;            // along its heading, negative while reversing
 		VehicleClass Cls = VehicleClass::Truck3;
+		bool bFree = false;             // traffic: pays nothing, the arm lifts as it comes up and the driver is told nothing
 	};
 
 	/** The money. The game's wallet is the career ledger; with no career HasAccount() is false and the plaza lets the vehicle through without a charge (free drive). */
@@ -44,6 +45,7 @@ namespace HtsToll
 		double StopSeconds = 1.0;       // ... for this long
 		double EtcMaxSpeed = 8.3;       // m/s (30 km/h): the fastest a tag is read
 		double EtcReadFromS = -25.0, EtcReadToS = -8.0;
+		double FreeOpenFromS = -20.0;  // the arm starts up when a free vehicle is this close
 		double OpenDeg = 85.0;
 		double OpenSeconds = 1.5, CloseSeconds = 2.0;
 		double ClearAfterArm = 1.2;     // the rear of the vehicle is this far past the arm before the arm may come down

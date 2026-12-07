@@ -148,3 +148,19 @@ HTS_TEST(plaza_refusals_name_the_reason_and_leave_the_others)
 	Skipped.clear();
 	HTS_CHECK(ParsePlazas(Mix, R, Out, Skipped, E) && Out.empty() && Skipped.size() == 3);
 }
+
+// 7 Dec 2026: the plaza of the Almora - Ranikhet corridor (Data/Map/AlmoraRanikhet/toll_manifest.json)
+HTS_TEST(plaza_the_corridor_has_one_stop_and_pay_plaza_with_a_name_and_a_fee)
+{
+	HtsWorld::Json M, R; std::string E;
+	HTS_REQUIRE(HtsWorld::ParseJson(HtsUiTest::MustReadProjectFile("Data/Map/AlmoraRanikhet/toll_manifest.json"), M, E));
+	HTS_REQUIRE(HtsWorld::ParseJson(RatesText(), R, E));
+	std::vector<Plaza> Ps; std::vector<std::string> Skipped;
+	HTS_REQUIRE(ParsePlazas(M, R, Ps, Skipped, E));
+	HTS_REQUIRE(Ps.size() == 1 && Skipped.empty());
+	const Plaza& P = Ps[0];
+	HTS_CHECK(P.Name == "Deodar Ridge Toll Plaza" && !P.NameHi.empty() && P.CarRs == 70.0);
+	HTS_REQUIRE(P.Lanes.size() == 2);
+	HTS_CHECK(P.Lanes[0].Type == LaneType::All && P.Lanes[1].Type == LaneType::All && P.Lanes[0].Dir != P.Lanes[1].Dir);
+	HTS_CHECK(std::fabs(std::fabs(P.Lanes[0].CentreV) - 2.95) < 0.01);       // traffic's booth lane offset (HtsTollSubsystem)
+}

@@ -42,6 +42,7 @@ namespace Hts
 		Vec2 Velocity;
 		/** The box's middle height and half height (metres); a half height of 0 or a height that is not finite: on the same level as anything. */
 		double Z = 0.0, HalfHeight = 0.0;
+		int Id = 0;               // which vehicle (stable while it lives); 0 = not given
 	};
 	/** Whether two turned boxes overlap (separating axes); false for a box with a value that is not finite. */
 	HTSTRAFFICCORE_API bool BoxesOverlap(const ContactBox& A, const ContactBox& B);

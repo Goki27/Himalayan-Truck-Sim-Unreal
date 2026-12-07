@@ -1,5 +1,7 @@
 #include "Toll/HtsTollSubsystem.h"
 
+#include "HAL/FileManager.h"
+#include "HtsTrafficSubsystem.h"
 #include "Dom/JsonObject.h"
 #include "Audio/HtsWorldCues.h"
 #include "Engine/World.h"
@@ -8,6 +10,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "UObject/Package.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Toll/HtsTollBarrierActor.h"
@@ -66,7 +69,10 @@ void UHtsTollSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Super::OnWorldBeginPlay(InWorld);
 	const FString Root = FPaths::ProjectDir();
 	FString Error;
-	if (!LoadData(Root / TEXT("Data/Regions/uttarakhand/infra_manifest.json"), Root / TEXT("Data/Toll/plazas.json"), Root / TEXT("Data/Toll/fees.json"), Error))
+	// a map with its own data folder takes its own plazas only: the region manifest is the old 1:19 frame, whose numbers fall on other places of a 1:1 map
+	const FString MapDir = Root / TEXT("Data/Map") / FPaths::GetBaseFilename(InWorld.GetOutermost()->GetName());
+	const FString Manifest = IFileManager::Get().DirectoryExists(*MapDir) ? MapDir / TEXT("toll_manifest.json") : Root / TEXT("Data/Regions/uttarakhand/infra_manifest.json");
+	if (!LoadData(Manifest, Root / TEXT("Data/Toll/plazas.json"), Root / TEXT("Data/Toll/fees.json"), Error))
 		UE_LOG(LogHtsToll, Warning, TEXT("No toll plazas in this world: %s"), *Error);
 #if !UE_BUILD_SHIPPING
 	// a recorded run without a front end has no career, so the plaza would let it through free: {"toll_balance": 400} in Data/Generated/ue_drive_args.json starts a test career whose balance is that many rupees (proof pictures of a payment and of not enough money)
@@ -209,6 +215,15 @@ void UHtsTollSubsystem::Tick(float DeltaTime)
 	UWorld* World = GetWorld();
 	const AHtsTruckPawn* Truck = World ? Cast<AHtsTruckPawn>(UGameplayStatics::GetPlayerPawn(World, 0)) : nullptr;
 	if (!Truck) return;
+	UHtsTrafficSubsystem* Traffic = World->GetSubsystem<UHtsTrafficSubsystem>();
+	// tell traffic where the booth lanes are, once it has its road network (tried for the first half minute)
+	ZoneClock += DeltaTime;
+	if (Traffic && Zoned.Num() < Plazas.Num() && ZoneClock >= 2.f && ZoneTries < 15)
+	{
+		ZoneClock = 0.f; ++ZoneTries;
+		for (int32 I = 0; I < Plazas.Num(); ++I)
+			if (!Zoned.Contains(I) && Plazas[I].Lanes.size() == 2 && Traffic->AddTollZone(FVector2D(Plazas[I].X, Plazas[I].Y), FMath::Abs(Plazas[I].Lanes[0].CentreV), 3.0)) Zoned.Add(I);
+	}
 	const FVector P = Truck->GetActorLocation() * 0.01;
 	for (int32 I = 0; I < Plazas.Num(); ++I)
 	{
@@ -230,6 +245,23 @@ void UHtsTollSubsystem::Tick(float DeltaTime)
 		TArray<HtsToll::Event> Ev;
 		FActive& A = Active[I];
 		std::vector<HtsToll::Vehicle> Std(Vs.GetData(), Vs.GetData() + Vs.Num());
+		// the traffic at this plaza: it pays nothing, the arms lift for it
+		if (Traffic)
+		{
+			TArray<Hts::ContactBox> Boxes;
+			Traffic->GetVehicleBoxesNear(FVector(Plazas[I].X, Plazas[I].Y, Plazas[I].Z) * 100.0, 60.0, Boxes);
+			for (const Hts::ContactBox& B : Boxes)
+			{
+				HtsToll::Vehicle V;
+				V.Id = -2 - FMath::Abs(B.Id % 1000000000);
+				V.Fx = B.Centre.X + B.Forward.X * B.HalfLen; V.Fy = B.Centre.Y + B.Forward.Y * B.HalfLen;
+				V.Rx = B.Centre.X - B.Forward.X * B.HalfLen; V.Ry = B.Centre.Y - B.Forward.Y * B.HalfLen;
+				V.HalfWidth = B.HalfWidth;
+				V.SpeedMps = B.Velocity.X * B.Forward.X + B.Velocity.Y * B.Forward.Y;
+				V.bFree = true;
+				Std.push_back(V);
+			}
+		}
 		std::vector<HtsToll::Event> Out;
 		A.Controller->Update(DeltaTime, Std, &Wallet, Clock, Out);
 		for (const HtsToll::Event& E : Out) Ev.Add(E);

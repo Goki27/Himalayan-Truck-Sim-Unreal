@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "UObject/Package.h"
 #include "World/Core/HtsFixtures.h"
 #include "World/HtsBreakableProp.h"
 
@@ -30,6 +31,7 @@ void UHtsFixtureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Super::OnWorldBeginPlay(InWorld);
 	if (CVarHtsFixtures.GetValueOnGameThread() <= 0) return;
 	const FString Map = FPaths::GetBaseFilename(InWorld.GetOutermost()->GetName());
+	SpawnPlaza(InWorld, FPaths::ProjectDir() / TEXT("Data/Map") / Map / TEXT("toll_instances.json"));
 	const FString File = FPaths::ProjectDir() / TEXT("Data/Map") / Map / TEXT("fixtures.json");
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *File)) return;   // most maps have none
@@ -60,6 +62,37 @@ void UHtsFixtureSubsystem::Tick(float DeltaTime)
 		if (SpawnSite(S) && !G.IsEmpty()) Done.Add(G);
 		Pending.RemoveAtSwap(I);
 	}
+}
+
+// The toll plaza of the map (the infra stage's instance rows). It stands on the road itself, so it is there from the start. The boom arms are the toll subsystem's.
+// One component per piece, not instanced: some pieces are mirrored (negative scale).
+void UHtsFixtureSubsystem::SpawnPlaza(UWorld& InWorld, const FString& File)
+{
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *File)) return;
+	std::vector<HtsFixtures::Placed> Rows; std::string Why;
+	if (!HtsFixtures::LoadInstances(ToStd(Text), Rows, Why)) { UE_LOG(LogHtsFixtures, Warning, TEXT("%s: %s"), *File, UTF8_TO_TCHAR(Why.c_str())); return; }
+	AActor* A = InWorld.SpawnActor<AActor>();
+	if (!A) return;
+	USceneComponent* Root = NewObject<USceneComponent>(A, TEXT("Root"));
+	A->SetRootComponent(Root);
+	Root->SetMobility(EComponentMobility::Static);
+	Root->RegisterComponent();
+	int32 N = 0, Missing = 0;
+	for (const HtsFixtures::Placed& P : Rows)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/HimalayanTruckSim/Roads/Toll/%s.%s"), UTF8_TO_TCHAR(P.Mesh.c_str()), UTF8_TO_TCHAR(P.Mesh.c_str()));
+		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *Path);
+		if (!M) { ++Missing; continue; }
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(A);
+		C->SetStaticMesh(M);
+		C->SetMobility(EComponentMobility::Static);
+		C->SetupAttachment(Root);
+		C->SetWorldTransform(FTransform(FRotator(0.0, P.Yaw, 0.0), FVector(P.X, P.Y, P.Z) * 100.0, FVector(P.Sx, P.Sy, P.Sz)));
+		C->RegisterComponent();
+		++N;
+	}
+	UE_LOG(LogHtsFixtures, Log, TEXT("toll plaza: %d pieces (%d meshes missing)"), N, Missing);
 }
 
 bool UHtsFixtureSubsystem::SpawnSite(const HtsFixtures::Site& In)

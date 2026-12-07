@@ -33,6 +33,29 @@ namespace HtsFixtures
 		return true;
 	}
 
+	bool LoadInstances(const std::string& Text, std::vector<Placed>& Out, std::string& Problem)
+	{
+		HtsWorld::Json Root; std::string Error;
+		if (!HtsWorld::ParseJson(Text, Root, Error) || !Root.IsObject()) { Problem = "instances: " + (Error.empty() ? std::string("not an object") : Error); return false; }
+		std::vector<Placed> Fresh;
+		for (size_t I = 0; I < Root.Items.size(); ++I)
+		{
+			const HtsWorld::Json& Rows = Root.Items[I];
+			if (!Rows.IsArray()) { Problem = "instances: " + Root.Keys[I] + " is not a list"; return false; }
+			for (size_t R = 0; R < Rows.Size(); ++R)
+			{
+				const HtsWorld::Json& Row = Rows.At(R);
+				double V[7];
+				bool bOk = Row.IsArray() && Row.Size() == 7;
+				for (size_t K = 0; bOk && K < 7; ++K) { V[K] = Row.NumberAt(K, NAN); bOk = std::isfinite(V[K]); }
+				if (!bOk) { Problem = "instances: " + Root.Keys[I] + " row " + std::to_string(R) + " is not seven numbers"; return false; }
+				Fresh.push_back(Placed{ Root.Keys[I], V[0], V[1], V[2], V[3], V[4], V[5], V[6] });
+			}
+		}
+		Out = std::move(Fresh);
+		return true;
+	}
+
 	bool LoadSites(const std::string& Text, std::vector<Site>& Out, std::string& Problem)
 	{
 		HtsWorld::Json Root; std::string Error;

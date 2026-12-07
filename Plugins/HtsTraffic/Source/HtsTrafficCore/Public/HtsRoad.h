@@ -46,6 +46,16 @@ namespace Hts
 		bool bDeriveHairpins = false;
 	};
 
+	/** A stretch where the road splits into booth lanes round an island (a toll plaza): drivers slow to SpeedMps, keep OffsetD from the centre line on their own side and do not overtake. */
+	struct LaneZone
+	{
+		double S = 0.0;          // the middle of the zone
+		double FullHalf = 12.0;  // fully in the booth lane this far each side of S
+		double BlendHalf = 40.0; // the move out and back begins and ends this far from S
+		double OffsetD = 2.95;
+		double SpeedMps = 3.0;
+	};
+
 	class Road
 	{
 	public:
@@ -59,6 +69,8 @@ namespace Hts
 		double Spacing() const { return Step; }
 		int Count() const { return static_cast<int>(Pts.size()); }
 		double Length() const { return Step * static_cast<double>(Count() - 1); }
+		/** Toll plazas on this road; the world adds them. */
+		std::vector<LaneZone> Zones;
 		/** Where the road is closed (a barricade); traffic going that way stops before it. Defaults to the length. */
 		double EndS = 0.0;
 		/** Lanes in each direction over the road's WHOLE length (the road graph's own field is one count per road, not per
