@@ -26,6 +26,7 @@
 - Player-visible truck names are fictional; no real brand or logo in anything shipped or public. Never remove an author's watermark.
 - Never edit a third-party pack in place. Credits in `CREDITS.md` (OSM, DEM, packs, AI use).
 - Order of looking for an asset: project, the producer's folders, ask, then model it.
+- New models (producer, 7 Dec): the producer has Leonardo (image and 3D). Give a prompt row in `HimalayanTruckSim 5.9/AssetDrop/LEONARDO_SHEET.md`, then check what arrives; model it yourself only if they say so.
 
 ## Shipping (policy: `SECURITY_POLICY.md`)
 - Every test and debug feature is inside `#if !UE_BUILD_SHIPPING` or an editor-only module.

@@ -31,6 +31,10 @@ The hills are smooth and bare. The satellite map (ESA WorldCover 2021, measured 
 - **You look at it before anything more.**
 - **Done 7 Dec, waiting for your look:** 25,063 trees. At the hairpin 9.6 -> 17.7 ms a frame (about 56 fps: inside 45, below 60). No trunk within 4.6 m of a road, no branch in the truck space. Trees are **not solid yet**. Against the photo the pines look like fir: too dense and dark, no tall bare trunks.
 
+**A3b. Real chir pine** (your order, 7 Dec)
+- You make it in Leonardo: rows 104 to 107 in `LEONARDO_SHEET.md`. I check it in the game next to the photo.
+- The plan from here is approved only after the tree is right.
+
 **A4. Trees on the whole corridor** - only after you like A3
 - If it is too slow, thin the far trees. Time unknown until A3 is measured.
 
