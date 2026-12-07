@@ -138,3 +138,25 @@ HTS_TEST(Destruct_EveryPieceOfALoosePropCarriesItsShareOfTheMass)
 	HTS_CHECK(std::fabs(PieceMassKg(Crates, 0) - 60.0) < 1e-9 && std::fabs(PieceMassKg(Crates, -3) - 60.0) < 1e-9);
 	Crates.MassKg = 0.01; HTS_CHECK(PieceMassKg(Crates, 12) >= 0.5);   // never a massless body for the physics
 }
+
+HTS_TEST(Destruct_TheNewRoadsideModelsAreDecidedBuildingsStandAndTheHayStackBreaks)
+{
+	std::vector<PropDef> Props; std::vector<std::string> Problems;
+	HTS_REQUIRE(LoadProps(HtsWorldTest::MustReadProjectFile("Data/Destruct/props.json"), Props, Problems));
+	const auto Find = [&Props](const std::string& Id) -> const PropDef* { for (const PropDef& P : Props) if (P.Id == Id) return &P; return nullptr; };
+	for (const char* Id : { "house_flat_roof", "bazaar_shops", "puncture_shop", "backhoe" })
+	{
+		const PropDef* P = Find(Id);
+		HTS_REQUIRE(P != nullptr);
+		HTS_CHECK(P->bFixed);
+		HTS_CHECK(Resolve(*P, Truck(25.0)).Out == Outcome::None);
+	}
+	const PropDef* Hay = Find("haystack");
+	HTS_REQUIRE(Hay != nullptr);
+	HTS_CHECK(!Hay->bFixed);
+	HTS_CHECK_EQ(Hay->Pieces, 12);
+	HTS_CHECK(Resolve(*Hay, Truck(0.2)).Out == Outcome::None);
+	HTS_CHECK(Resolve(*Hay, Truck(8.0)).Out == Outcome::Break);
+	const std::string Pieces = HtsWorldTest::MustReadProjectFile("Data/Destruct/pieces/haystack.json");
+	for (int I = 1; I <= 12; ++I) HTS_CHECK(Pieces.find("haystack_p" + std::string(I < 10 ? "0" : "") + std::to_string(I)) != std::string::npos);
+}

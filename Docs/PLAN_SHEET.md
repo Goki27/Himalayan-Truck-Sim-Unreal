@@ -1,4 +1,4 @@
-# Plan A APPROVED (7 Dec, evening), in work. B ponytail and C skills still wait for your view
+# 7 Dec night: A3b and D1-D3 built, waiting for your look. B and C still wait for your view
 
 Tell me what to change, add or drop, by number. Building starts only after you approve. Times are my guesses.
 
@@ -35,6 +35,7 @@ The hills are smooth and bare. The satellite map (ESA WorldCover 2021, measured 
 - You make it in Leonardo: rows 104 to 107 in `LEONARDO_SHEET.md`. I check it in the game next to the photo.
 - The plan from here is approved only after the tree is right.
 - **Arrived 7 Dec:** shape and trunk are right; the leaves are jagged flat pieces up close (48,000 triangles). **My proposal, not approved:** keep your trunk and branches, put your needle pictures (106) in place of the leaves and your bark (107) on the trunk, cut to about 13,000 triangles with far versions, then you look at it in the game.
+- **Built 7 Dec night (your night order):** your trunk and bark, your needle pictures; 8,460 triangles near, 268 far. Hairpin now 12.5 ms a frame (old pine 17.7). Still unlike the photo: more broadleaf trees than the real slope has.
 
 **A4. Trees on the whole corridor** - only after you like A3
 - If it is too slow, thin the far trees. Time unknown until A3 is measured.
@@ -44,13 +45,15 @@ The hills are smooth and bare. The satellite map (ESA WorldCover 2021, measured 
 
 **Not in this plan:** terraced fields, rock texture, rivers.
 
-## D. Make the new things real (not approved, your view)
+## D. Make the new things real (D1-D3 built 7 Dec night, waiting for your look)
 
-**D1. Trees solid** - today the truck drives through them. Trunks near roads block the truck and never break.
+**D1. Trees solid - done.** The 1,101 trees within 12 m of a road block the truck and never break. Further out they are still not solid.
 
-**D2. House, shop row, puncture shop, backhoe** - real size, solid, never break.
+**D2. House, shop row, puncture shop, backhoe - done.** Real size (my estimates), the truck stops against each. Not placed on the map yet.
 
-**D3. Hay stack** - the only new one that breaks (entry and pre-cut pieces).
+**D3. Hay stack - done.** Breaks into 12 pieces when hit.
+
+**Missing on D2 and D3:** wet look in rain, lights at night, frame cost not measured.
 
 **D4. Monkey, mule, goat** - stand off the road and are never broken apart. Moving out of the way would be a new feature.
 

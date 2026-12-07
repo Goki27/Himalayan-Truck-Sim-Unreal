@@ -1,13 +1,20 @@
 """Places the corridor's trees (plan A3) into the 1:1 corridor map from the instance files of -run=HtsWorldGen -Task=CorridorTrees, one actor per 500 m cell with one instanced
-component per tree mesh (outliner folder Forest/...). Running it again replaces the forest; with no instance files it removes it. The trees have no collision yet.
+component per tree mesh (outliner folder Forest/...).
+Running it again replaces the forest; with no instance files it removes it. Trees within NEAR_M of a road edge use the solid-trunk copies (Trees/Solid, outliner folder
+Forest/near_...) and block the truck; the rest have no collision. Run ue_corridor_tree_meshes.py first.
 Headless: UnrealEditor-Cmd <project> -run=pythonscript -script=<this file> -nullrhi
 Settings: Data/Generated/ue_corridor_trees_args.json {"verify_only": false}."""
-import glob, json, os, re, unreal
+import glob, json, os, re, sys, unreal
 
 ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
 MAP = '/Game/HimalayanTruckSim/Maps/Corridor/AlmoraRanikhet'
 MESHES = '/Game/HimalayanTruckSim/Vegetation/Trees'
 FILES = ROOT + '/Data/Generated/almora_ranikhet/forest/forest_*_*.json'
+sys.path.insert(0, ROOT + '/Tools/kumaon')
+import corridor_tree_split
+NEAR_M = 12.0                                    # design value: how far off the tarmac the truck can still reach a trunk
+GRAPH = ROOT + '/Data/Map/AlmoraRanikhet/graph_v2.json'
+TMP = ROOT + '/Data/Generated/almora_ranikhet/forest/split.tmp'
 p = ROOT + '/Data/Generated/ue_corridor_trees_args.json'
 args = json.load(open(p)) if os.path.exists(p) else {}
 
@@ -44,23 +51,36 @@ if not args.get('verify_only'):
     unreal.log('HTS_TREES removed %d old forest actors' % len(stale))
     if not unreal.EditorLoadingAndSavingUtils.load_map(MAP):
         raise RuntimeError('the corridor map does not open again')
-    total = 0
+    roads = corridor_tree_split.Roads(json.load(open(GRAPH, encoding='utf-8')))
+    total = solid = 0
     for f in sorted(glob.glob(FILES)):
         i, j = re.findall(r'forest_(\d+)_(\d+)\.json', f)[0]
-        k = unreal.HtsMapBuildLibrary.spawn_instanced_per_cell(f, MESHES, 'Forest/b_%02d_%02d' % (int(i), int(j)), 500.0, 2200.0, 2800.0)
-        if k < 0:
-            raise RuntimeError('failed: ' + f)
-        total += k
+        near, far = corridor_tree_split.split(json.load(open(f)), roads, NEAR_M)
+        for rows, meshes, tag in ((near, MESHES + '/Solid', 'near_'), (far, MESHES, '')):
+            if not rows:
+                continue
+            json.dump(rows, open(TMP, 'w'))
+            k = unreal.HtsMapBuildLibrary.spawn_instanced_per_cell(TMP, meshes, 'Forest/%sb_%02d_%02d' % (tag, int(i), int(j)), 500.0, 2200.0, 2800.0)
+            if k != sum(len(v) for v in rows.values()):
+                raise RuntimeError('only %d placed from %s' % (k, f))
+            total += k
+            solid += k if tag else 0
+    if os.path.exists(TMP):
+        os.remove(TMP)
     actors = [a for a in eas.get_all_level_actors() if str(a.get_folder_path()).startswith('Forest')]
     for a in actors:
+        near = str(a.get_folder_path()).startswith('Forest/near_')
         for c in a.get_components_by_class(unreal.InstancedStaticMeshComponent):
-            c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            if near:
+                c.set_collision_profile_name('BlockAll')
+            c.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS if near else unreal.CollisionEnabled.NO_COLLISION)
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
-    unreal.log('HTS_TREES placed %d trees in %d actors' % (total, len(actors)))
+    unreal.log('HTS_TREES placed %d trees (%d solid) in %d actors' % (total, solid, len(actors)))
 else:
     actors = forest_actors()
-    unreal.log('HTS_TREES saved map holds %d trees in %d actors' % (count(actors), len(actors)))
-    for name in ('CO_Pine_01', 'BL_08', 'CO_Deodar_01'):
+    solid = [a for a in actors if str(a.get_folder_path()).startswith('Forest/near_')]
+    unreal.log('HTS_TREES saved map holds %d trees (%d solid) in %d actors' % (count(actors), count(solid), len(actors)))
+    for name in ('CHIR_01', 'Solid/CHIR_01', 'Solid/BL_08'):
         m = unreal.load_asset('%s/%s' % (MESHES, name))
         b = m.get_bounding_box()
         g = m.get_editor_property('body_setup').get_editor_property('agg_geom')

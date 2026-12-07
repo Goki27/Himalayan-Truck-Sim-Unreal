@@ -13,6 +13,11 @@
     {"id": "rock_pile", "material": "loose_rock", "mass_kg": 500, "pieces": 10, "break_j": 4000, "topple_j": 0, "restitution": 0.05, "basis": "design value: a landslide debris pile, scatters when driven into"},
     {"id": "concrete_barrier", "material": "concrete", "mass_kg": 2500, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: a cast-in-place crash barrier or parapet, anchored; a truck cannot break it, it only crumples the truck"},
     {"id": "roadside_tree", "material": "wood_living", "mass_kg": 3000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: a mature deodar or oak with roots; a truck stops dead against it"},
-    {"id": "boulder", "material": "rock", "mass_kg": 20000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.02, "fixed": 1, "basis": "design value: a bedrock outcrop or large boulder, immovable"}
+    {"id": "boulder", "material": "rock", "mass_kg": 20000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.02, "fixed": 1, "basis": "design value: a bedrock outcrop or large boulder, immovable"},
+    {"id": "haystack", "material": "dry_grass", "mass_kg": 250, "pieces": 12, "break_j": 2500, "topple_j": 700, "restitution": 0.02, "basis": "design value: a 3 m stack of cut grass round a pole, about 70 kg per cubic metre loose; it bursts and never bounces"},
+    {"id": "house_flat_roof", "material": "masonry_rcc", "mass_kg": 90000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: a two storey brick and concrete house; a truck stops against it"},
+    {"id": "bazaar_shops", "material": "masonry_rcc", "mass_kg": 120000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: a row of masonry shops; a truck stops against it"},
+    {"id": "puncture_shop", "material": "masonry_tin", "mass_kg": 6000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value (producer plan D2): the small tyre shop never breaks; risk: a real tin shed would give way to a heavy truck"},
+    {"id": "backhoe", "material": "steel_machine", "mass_kg": 7500, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.1, "fixed": 1, "basis": "design value: a parked backhoe loader of about 7.5 t with its brakes on; treated as immovable"}
   ]
 }

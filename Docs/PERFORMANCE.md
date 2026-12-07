@@ -187,3 +187,10 @@ Per mode: binary path, size, mtime, sha256; target, configuration, build time; s
 - Lock: `bash scratch/editor_lock.sh status`; acquire as `render`, release yourself; never touch the editor while the producer plays.
 - Baseline: `bash claude_temp/perf/run_baseline.sh baseline` (all six runs; or name runs, e.g. `hairpin_noon`). Generator: the `base_*.json` files in `claude_temp/perf`. Summarise: `bash claude_temp/perf/csv_summary.sh Saved/Profiling/CSV/*.csv`.
 - Console: `stat unit`, `stat gpu`, `ProfileGPU`, `DumpTicks`, `stat rhi`, `memreport -full`, `stat texturegroup` (documented UE commands only).
+
+## Corridor trees, 7 Dec 2026 (Kosi hairpin, 1080p windowed -game, same camera `hills_view`, 10 s CSV)
+| Scene | Frame avg / p95 ms |
+|---|---|
+| No trees | 9.6 |
+| 25,063 trees, old pine copies | 17.7 / 19.3 |
+| 25,063 trees, new CHIR pine, 1,101 solid trunks | 12.5 / 13.9 |

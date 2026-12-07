@@ -1,5 +1,14 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 7 Dec 2026, 23:00: night order done (A3b, D1, D2, D3) - WAITING for the producer's look
+- Order (22:05): "start whatever was working earlier and now took decision on ur own i m sleeping". NOT done on purpose: A4, A5, B, C, push.
+- A3b: new chir pines `CHIR_01..05` on the 2 km square (8,460 / 690 / 268 triangles). Kosi hairpin 12.5 ms a frame (old pine 17.7). Picture `claude_temp/hills/A3b_vs_real.png`.
+- D1: 1,101 trees within 12 m of a road are solid (`Trees/Solid`, folders `Forest/near_*`). Two drives stopped 4.8 m from a trunk's centre.
+- D2 / D3: `house_flat_roof`, `bazaar_shops`, `puncture_shop`, `backhoe` stop the truck; `haystack` breaks into 12. NOT placed on the map. Pictures `claude_temp/hills/D2_props.png`, `shots/d3_lineup/`.
+- Rebuild order: `Tools/blender/make_chir_pine.py`, `Tools/kumaon/ue_corridor_tree_meshes.py`, then `ue_corridor_trees.py` (always last: the meshes step deletes the copies the map uses). Props: `Tools/blender/make_world_props.py`, `fracture/ue_world_props.py`.
+- Missing on all of them: rain wetness, night windows, frame cost of the props; the hay's cut faces look flat and dark. `hts.Break.Spawn` is the only way to see the props.
+- A headless run answers no line traces (not even on a cube): test collision by driving.
+
 ## 7 Dec 2026 (night): hills A1-A3 built, WAITING for the producer's look at A3
 - A1 grass height, A2 forest ground (run on the map, MI backup `claude_temp/hills/backup/`), A3 25,063 trees on a 2 km square at the Kosi hairpin. Do NOT start A4 (whole corridor) or A5 until the producer likes A3.
 - Re-plant: `-Task=CorridorTrees` (needs `-Fixtures=`), then `Tools/kumaon/ue_corridor_trees.py`, headless. Audits: `claude_temp/hills/tree_audit.py`, `crown_audit.py`; picture `claude_temp/hills/shot.sh`.
