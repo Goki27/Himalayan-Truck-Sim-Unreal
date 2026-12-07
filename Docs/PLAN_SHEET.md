@@ -34,6 +34,7 @@ The hills are smooth and bare. The satellite map (ESA WorldCover 2021, measured 
 **A3b. Real chir pine** (your order, 7 Dec)
 - You make it in Leonardo: rows 104 to 107 in `LEONARDO_SHEET.md`. I check it in the game next to the photo.
 - The plan from here is approved only after the tree is right.
+- **Arrived 7 Dec:** shape and trunk are right; the leaves are jagged flat pieces up close (48,000 triangles). **My proposal, not approved:** keep your trunk and branches, put your needle pictures (106) in place of the leaves and your bark (107) on the trunk, cut to about 13,000 triangles with far versions, then you look at it in the game.
 
 **A4. Trees on the whole corridor** - only after you like A3
 - If it is too slow, thin the far trees. Time unknown until A3 is measured.
