@@ -215,6 +215,13 @@ void SHtsJobBoard::Construct(const FArguments& InArgs)
 	const HtsJobs::CareerState& Career = Econ->GetCareer();
 	const HtsJobs::Yard* Here = Econ->Data().FindYard(Career.Place);
 	TSharedRef<SHorizontalBox> Nav = SNew(SHorizontalBox);
+#if !UE_BUILD_SHIPPING
+	// the DEV button of developer builds sits in the top-left corner: the tabs start to the right of it
+	if (const IConsoleVariable* Dev = IConsoleManager::Get().FindConsoleVariable(TEXT("hts.Dev.Menu")); Dev && Dev->GetInt() != 0)
+	{
+		Nav->AddSlot().AutoWidth()[ SNew(SBox).WidthOverride(72.f) ];
+	}
+#endif
 	const auto Item = [&](const char* Key, bool bActive, bool bLocked, HtsUi::FlowEvent E)
 	{
 		Nav->AddSlot().AutoWidth().Padding(FMargin(0.f, 0.f, 6.f, 0.f))[ SNew(SHtsNavItem).Label(S->T(Key)).bActive(bActive).bLocked(bLocked).OnClicked(UiJobPost(W, E)) ];
