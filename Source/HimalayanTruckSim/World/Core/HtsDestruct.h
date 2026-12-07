@@ -43,6 +43,9 @@ namespace HtsDestruct
 
 	Result Resolve(const PropDef& P, const Hit& H);
 
+	/** The mass of one piece of a prop that came apart into N (at least 0.5 kg, for the physics). */
+	double PieceMassKg(const PropDef& P, int N);
+
 	/** Reads Data/Destruct/props.json. False when the file is not usable (the reasons in Problems). */
 	bool LoadProps(const std::string& Text, std::vector<PropDef>& Out, std::vector<std::string>& Problems);
 }

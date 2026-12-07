@@ -13,6 +13,12 @@ namespace HtsDestruct
 		constexpr double DestructMaxSpeedMs = 100.0;   // a clamp for a broken speed value (360 km/h)
 	}
 
+	double PieceMassKg(const PropDef& P, int N)
+	{
+		const double Share = P.MassKg / (N > 0 ? N : 1);
+		return Share > 0.5 ? Share : 0.5;
+	}
+
 	Result Resolve(const PropDef& P, const Hit& H)
 	{
 		Result R;

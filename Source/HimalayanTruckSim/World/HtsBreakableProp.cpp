@@ -139,16 +139,17 @@ bool AHtsBreakableProp::ApplyHit(double ImpactorMassKg, double ClosingSpeedMs, c
 			P->SetupAttachment(nullptr);
 			P->RegisterComponent();
 			P->SetWorldLocationAndRotation(GetActorTransform().TransformPosition(PieceOffsets[I]), GetActorQuat());
-			const bool bLoose = I < Release;
-			if (!bLoose) { P->SetCollisionProfileName(TEXT("BlockAll")); continue; }   // a piece that held stays where it was (static)
+			// every piece is a body with its share of the mass: the ones that were not thrown off have lost their support too and fall, and a truck pushes through them
 			P->SetCollisionProfileName(TEXT("PhysicsActor"));
 			P->SetSimulatePhysics(true);
-			const FVector Cone = (Dir + FVector(Rng.FRandRange(-0.4f, 0.4f), Rng.FRandRange(-0.4f, 0.4f), Rng.FRandRange(0.1f, 0.5f))).GetSafeNormal();
-			P->SetPhysicsLinearVelocity(Cone * R.PieceSpeedMs * 100.0 * Rng.FRandRange(0.5f, 1.0f));
-			P->SetPhysicsAngularVelocityInDegrees(FVector(Rng.FRandRange(-360.f, 360.f), Rng.FRandRange(-360.f, 360.f), Rng.FRandRange(-360.f, 360.f)));
+			P->SetMassOverrideInKg(NAME_None, static_cast<float>(HtsDestruct::PieceMassKg(*Def, N)), true);
 			const int32 Id = GNextPieceId++;
 			GPieces.Add(Id, P);
 			for (int Gone : GDebris.Add(Id, Now, DistM)) Retire(Gone);
+			if (I >= Release) continue;
+			const FVector Cone = (Dir + FVector(Rng.FRandRange(-0.4f, 0.4f), Rng.FRandRange(-0.4f, 0.4f), Rng.FRandRange(0.1f, 0.5f))).GetSafeNormal();
+			P->SetPhysicsLinearVelocity(Cone * R.PieceSpeedMs * 100.0 * Rng.FRandRange(0.5f, 1.0f));
+			P->SetPhysicsAngularVelocityInDegrees(FVector(Rng.FRandRange(-360.f, 360.f), Rng.FRandRange(-360.f, 360.f), Rng.FRandRange(-360.f, 360.f)));
 		}
 		Intact->SetVisibility(false); Intact->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		bBroken = true;

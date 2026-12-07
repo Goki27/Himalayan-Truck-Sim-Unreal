@@ -130,3 +130,11 @@ HTS_TEST(Destruct_AFixedObstacleNeverBreaksAndStopsTheTruck)
 	HTS_CHECK(R.ImpactorSlowedMs >= 25.0);          // the truck loses its whole closing speed, the wall does not move
 	HTS_CHECK(R.EnergyJ > 0.0);                      // that energy goes into the truck's crash damage, not into the prop
 }
+
+HTS_TEST(Destruct_EveryPieceOfALoosePropCarriesItsShareOfTheMass)
+{
+	PropDef Crates; Crates.MassKg = 60.0;
+	HTS_CHECK(std::fabs(PieceMassKg(Crates, 12) - 5.0) < 1e-9);       // so a truck pushes the held crates aside instead of standing against them
+	HTS_CHECK(std::fabs(PieceMassKg(Crates, 0) - 60.0) < 1e-9 && std::fabs(PieceMassKg(Crates, -3) - 60.0) < 1e-9);
+	Crates.MassKg = 0.01; HTS_CHECK(PieceMassKg(Crates, 12) >= 0.5);   // never a massless body for the physics
+}
