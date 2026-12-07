@@ -1,5 +1,11 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 7 Dec 2026 (night): hills A1-A3 built, WAITING for the producer's look at A3
+- A1 grass height, A2 forest ground (run on the map, MI backup `claude_temp/hills/backup/`), A3 25,063 trees on a 2 km square at the Kosi hairpin. Do NOT start A4 (whole corridor) or A5 until the producer likes A3.
+- Re-plant: `-Task=CorridorTrees` (needs `-Fixtures=`), then `Tools/kumaon/ue_corridor_trees.py`, headless. Audits: `claude_temp/hills/tree_audit.py`, `crown_audit.py`; picture `claude_temp/hills/shot.sh`.
+- Open: trees have no collision; pine models read as fir next to the real photo; A4 frame time and memory unknown. Corridor map content (trees, MI, textures) is NOT in git.
+- `editor_lock.sh acquire <who> <n>`: n is the wait in SECONDS (not minutes).
+
 ## 7 Dec 2026 (evening): NEW ORDER, plan and approval before building
 - Producer's order: research, plan in points, their view, brainstorm, build only after approval. Repeated work becomes a skill. Their message ended in an empty "3.": ask.
 - Plan `Docs/PLAN_SHEET.md`: A (hills) APPROVED, build A1-A3 then stop for the producer's look at A3. B (ponytail) and C (skills) NOT approved.

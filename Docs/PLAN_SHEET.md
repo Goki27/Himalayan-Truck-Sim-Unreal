@@ -25,10 +25,11 @@ The hills are smooth and bare. The satellite map (ESA WorldCover 2021, measured 
 
 **A3. Real trees on one 2 km stretch**
 - Tree models we have: 5 pine, 4 deodar, 3 hemlock, 5 spruce, 12 broadleaf.
-- Pick the mix from a forest source first (my guess: mostly pine).
+- Pick the mix from a forest source first (my guess: mostly pine). Source read: chir pine 900-1,500 m, banj oak forest 1,000-2,500 m ([Frontiers 2023](https://www.frontiersin.org/journals/forests-and-global-change/articles/10.3389/ffgc.2023.1193792/full)). The exact pine : oak share in the game is a design value.
 - Same method as the old map (instanced trees).
 - Test: no tree in any lane, pictures, frame time against the speed target. About half a day.
 - **You look at it before anything more.**
+- **Done 7 Dec, waiting for your look:** 25,063 trees. At the hairpin 9.6 -> 17.7 ms a frame (about 56 fps: inside 45, below 60). No trunk within 4.6 m of a road, no branch in the truck space. Trees are **not solid yet**. Against the photo the pines look like fir: too dense and dark, no tall bare trunks.
 
 **A4. Trees on the whole corridor** - only after you like A3
 - If it is too slow, thin the far trees. Time unknown until A3 is measured.

@@ -99,6 +99,10 @@ namespace HtsCorridorLevel
 	 *  HtsCorridorMaterial::Params(), both saved. Nothing else on the instance changes (its calibrated tints stay). */
 	bool SetTreeCover(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& MaterialPath, FString& OutInfo, FString& OutError);
 
+	/** Plan A3: the trees inside Box (game metres) as forest_<i>_<j>.json files in OutDir (older forest_*.json there are removed), for Tools/kumaon/ue_corridor_trees.py to place.
+	 *  Needs the build's .r16 and ground_use files beside it. */
+	bool BuildTrees(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& FixturesJson, const FBox2d& Box, const FString& OutDir, FString& OutInfo, FString& OutError);
+
 	/** Opens the saved map again (no other map is touched), loads its streaming proxies and the player start, and checks: one landscape, every component, the collision heights at
 	 *  25 other vertices against the .r16 (one height step), the player start where the plan puts it. With RoadsDir: one road actor per cell, and line traces onto road surface
 	 *  points from the cells hit the road's collision at the mesh height (2 cm). The proof that the SAVED map holds the 1:1 terrain and roads. */

@@ -509,6 +509,29 @@ namespace
 	}
 	FHtsCommandRegistrar GCorridorForest(TEXT("CorridorForest"), &CorridorForestMain);
 
+	/** -Task=CorridorTrees -Terrain= -Map= -LandCover= -Fixtures=<fixtures.json> -Box=minx,miny,maxx,maxy (game metres) -Out=<folder> : the trees of a stretch as instance files (HtsCorridorLevel::BuildTrees). */
+	int32 CorridorTreesMain(const FString& Params)
+	{
+		FString Terrain, Map, Tif, Fixtures, BoxText, OutDir;
+		TArray<FString> V;
+		const bool bArgs = FParse::Value(*Params, TEXT("Terrain="), Terrain) && FParse::Value(*Params, TEXT("Map="), Map) && FParse::Value(*Params, TEXT("LandCover="), Tif)
+			&& FParse::Value(*Params, TEXT("Fixtures="), Fixtures) && FParse::Value(*Params, TEXT("Box="), BoxText, false) && FParse::Value(*Params, TEXT("Out="), OutDir);
+		BoxText.ParseIntoArray(V, TEXT(","), true);
+		if (!bArgs || V.Num() != 4 || !V[0].IsNumeric() || !V[1].IsNumeric() || !V[2].IsNumeric() || !V[3].IsNumeric())
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorTrees -Terrain=<terrain.json> -Map=<map> -LandCover=<tif> -Fixtures=<fixtures.json> -Box=minx,miny,maxx,maxy -Out=<folder>"));
+			return 1;
+		}
+		const FBox2d Box(FVector2d(FCString::Atod(*V[0]), FCString::Atod(*V[1])), FVector2d(FCString::Atod(*V[2]), FCString::Atod(*V[3])));
+		HtsCorridorLevel::FPlan P; FString Err, Info;
+		Terrain = FPaths::ConvertRelativePathToFull(Terrain);
+		if (!HtsCorridorLevel::ReadPlan(Terrain, Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor trees: %s"), *Err); return 3; }
+		if (!HtsCorridorLevel::BuildTrees(P, Terrain, FPaths::ConvertRelativePathToFull(Tif), FPaths::ConvertRelativePathToFull(Fixtures), Box, FPaths::ConvertRelativePathToFull(OutDir), Info, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor trees: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor trees: %s"), *Info);
+		return 0;
+	}
+	FHtsCommandRegistrar GCorridorTrees(TEXT("CorridorTrees"), &CorridorTreesMain);
+
 	/** -Task=CorridorGroundShine [-Max=0..1] : only the ground's specular cap, so the calibrated tints of the corridor instance are not recomputed (CorridorMaterial would). */
 	int32 CorridorGroundShineMain(const FString& Params)
 	{

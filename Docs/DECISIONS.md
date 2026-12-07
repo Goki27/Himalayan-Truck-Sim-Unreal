@@ -8,6 +8,8 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 **Trailer hills show the October (greener) season** (producer) - options: October / dry season - it is also the game's default date.
 
+**D-TREE1 Corridor trees keep 4.5 m from the carriageway edge, 6 m from roadside props and the fuel pad plus 4 m** (hills plan A3) - options: 3 m as first built / per-species clearance - measured on the placed meshes, at 3 m the low pine branches of 3 trees hung into the truck space (furthest trunk 4.4 m) and one trunk stood 2 m from a bus shelter. The prop and pad figures are design values. The trees have no collision yet.
+
 ## 2026-11-16
 
 **D-RECOVER1 Backspace puts a truck that is off the road on the nearest road; a truck on a road stands up where it is** (traffic session, the producer 1 Nov 2026, case 3: "Backspace respawn should put the truck on the road"; implemented and headless-tested 16 Nov 2026)

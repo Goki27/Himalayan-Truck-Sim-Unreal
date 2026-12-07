@@ -14,6 +14,7 @@
 #include "HtsCellImport.h"
 #include "HtsCorridorMaterial.h"
 #include "HtsTreeCover.h"
+#include "HtsCorridorTrees.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "FileHelpers.h"
@@ -475,6 +476,49 @@ bool HtsCorridorLevel::ReadGrid(const FString& TerrainJson, HtsGeodesy::FTransve
 	return true;
 }
 
+/** The tree share of the square from the land-cover tile (WorldCover class 10 = tree cover), Size x Size, row 0 = north. */
+static bool LevTreeCover(const HtsCorridorLevel::FPlan& P, const FString& TerrainJson, const FString& Tif, int32 Size, TArray<uint8>& Cover, HtsTreeCover::FClassMap& Map, FString& OutError)
+{
+	HtsGeodesy::FTransverseMercator Grid;
+	if (!HtsCorridorLevel::ReadGrid(TerrainJson, Grid, OutError)) return false;
+	const double SideM = (P.Verts - 1) * P.QuadM;
+	double LatMin, LatMax, LonMin, LonMax;
+	HtsTreeCover::SquareBox(Grid, P.X0, P.Y0, SideM, LatMin, LatMax, LonMin, LonMax);
+	// 0.001 deg of margin (about 100 m): the box is taken from points along the edges
+	if (!HtsTreeCover::ReadGeoTiffWindow(Tif, LatMin - 0.001, LatMax + 0.001, LonMin - 0.001, LonMax + 0.001, Map, OutError)) return false;
+	return HtsTreeCover::BuildCover(Map, Grid, P.X0, P.Y0, SideM, Size, 2, 10, Cover, OutError);
+}
+
+bool HtsCorridorLevel::BuildTrees(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& FixturesJson, const FBox2d& Box, const FString& OutDir, FString& OutInfo, FString& OutError)
+{
+	if (OutDir.IsEmpty()) { OutError = TEXT("trees: no output folder"); return false; }
+	HtsCorridorRoads::FGroundUse Ground;
+	if (!HtsCorridorRoads::LoadGroundUse(FPaths::GetPath(P.R16) / TEXT("ground_use.json"), Ground, OutError)) { OutError = TEXT("trees: ") + OutError; return false; }
+	FString Fixtures; TArray<FVector> KeepOut;
+	if (!FFileHelper::LoadFileToString(Fixtures, *FixturesJson)) { OutError = TEXT("trees: the fixtures file does not read: ") + FixturesJson; return false; }
+	if (!HtsCorridorTrees::KeepOutFromSites(Fixtures, KeepOut, OutError)) return false;
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *P.R16) || Bytes.Num() != int64(P.Verts) * P.Verts * 2) { OutError = TEXT("trees: the .r16 does not read"); return false; }
+	TArray<uint16> Heights; Heights.SetNumUninitialized(P.Verts * P.Verts);
+	FMemory::Memcpy(Heights.GetData(), Bytes.GetData(), Bytes.Num());
+	TArray<uint8> Cover; HtsTreeCover::FClassMap Map;
+	if (!LevTreeCover(P, TerrainJson, LandCoverTif, 4096, Cover, Map, OutError)) return false;
+	HtsCorridor::FTerrain T; T.Verts = P.Verts; T.QuadM = P.QuadM; T.X0 = P.X0; T.Y0 = P.Y0; T.ActorZM = P.ActorZM; T.ZScale = P.ZScale;
+	FHtsEnvInstances Trees;
+	if (!HtsCorridorTrees::Place(T, Heights, Cover, 4096, Ground, Box, KeepOut, Trees, OutError)) return false;
+	IFileManager::Get().MakeDirectory(*OutDir, true);
+	TArray<FString> Old;
+	IFileManager::Get().FindFiles(Old, *(OutDir / TEXT("forest_*.json")), true, false);
+	for (const FString& F : Old) IFileManager::Get().Delete(*(OutDir / F));
+	for (const TPair<FIntPoint, FHtsInstanceFile>& B : Trees.Blocks)
+		if (!FHtsEnvGen::SaveBlock(B.Value, OutDir / FString::Printf(TEXT("forest_%d_%d.json"), B.Key.X, B.Key.Y), OutError)) return false;
+	int64 Conifer = 0;
+	for (const TPair<FString, int64>& M : Trees.PerMesh) if (M.Key.StartsWith(TEXT("CO_"))) Conifer += M.Value;
+	const double AreaHa = (Box.Max.X - Box.Min.X) * (Box.Max.Y - Box.Min.Y) / 10000.0;
+	OutInfo = FString::Printf(TEXT("%lld trees (%lld conifer) in %.0f ha, %d meshes, %d files in %s"), Trees.Total, Conifer, AreaHa, Trees.PerMesh.Num(), Trees.Blocks.Num(), *OutDir);
+	return true;
+}
+
 bool HtsCorridorLevel::SetTreeCover(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& MaterialPath, FString& OutInfo, FString& OutError)
 {
 	UMaterialInstanceConstant* MI = Cast<UMaterialInstanceConstant>(LoadObject<UMaterialInterface>(nullptr, *MaterialPath));
@@ -486,17 +530,10 @@ bool HtsCorridorLevel::SetTreeCover(const FPlan& P, const FString& TerrainJson, 
 		OutError = FString::Printf(TEXT("tree cover: %s must be the corridor's material instance (-Task=CorridorMaterial)"), *MaterialPath);
 		return false;
 	}
-	HtsGeodesy::FTransverseMercator Grid;
-	if (!ReadGrid(TerrainJson, Grid, OutError)) return false;
 	const double SideM = (P.Verts - 1) * P.QuadM;
-	double LatMin, LatMax, LonMin, LonMax;
-	HtsTreeCover::SquareBox(Grid, P.X0, P.Y0, SideM, LatMin, LatMax, LonMin, LonMax);
-	HtsTreeCover::FClassMap Map;
-	// 0.001 deg of margin (about 100 m): the box is taken from points along the edges
-	if (!HtsTreeCover::ReadGeoTiffWindow(LandCoverTif, LatMin - 0.001, LatMax + 0.001, LonMin - 0.001, LonMax + 0.001, Map, OutError)) return false;
 	constexpr int32 Size = 4096;                  // 7.9 m on the 32.5 km square: the data is 10 m
-	TArray<uint8> Cover;
-	if (!HtsTreeCover::BuildCover(Map, Grid, P.X0, P.Y0, SideM, Size, 2, 10, Cover, OutError)) return false;       // WorldCover class 10 = tree cover
+	TArray<uint8> Cover; HtsTreeCover::FClassMap Map;
+	if (!LevTreeCover(P, TerrainJson, LandCoverTif, Size, Cover, Map, OutError)) return false;
 	TArray64<uint8> Bgra; Bgra.SetNumZeroed(int64(Size) * Size * 4);
 	double Sum = 0.0;
 	for (int64 i = 0; i < Cover.Num(); ++i) { Bgra[i * 4 + 2] = Cover[i]; Bgra[i * 4 + 3] = 255; Sum += Cover[i]; }          // R = tree cover (the material takes max(R, G))
