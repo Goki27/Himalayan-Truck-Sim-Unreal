@@ -1,4 +1,4 @@
-"""The pieces of the train station kit (Blender, headless; imported by make_station_kit.py): numbers and one function per mesh. Rule 12 of Docs/ENGINEERING_RULES.md: real modelled detail (masonry,
+"""The pieces of the train station kit (Blender, headless; imported by make_station_kit.py): numbers and one function per mesh. Rule 12 of Docs/Rules/ENGINEERING_RULES.md: real modelled detail (masonry,
 tactile paving with domes, steel sections, tile courses, framed windows with shutters, rails with fishplates and clips, ballast stones); the detail pass of hts_infra.Part.build() adds bevels, cut long edges and dirt.
 Conventions: the TRACK runs along +X, the track centre line is y = 0, z = 0 is the ground (top of the ballast); rail head z = RAIL_HEAD, platform top z = PLAT_TOP; a SIDE platform stands on +Y (coping face at y = COPING),
 an ISLAND platform piece is centred on its own axis; buildings: front facade at y = 0 facing -y, floor at platform level; grid 3 m cell, 6 m bay along x."""

@@ -1,4 +1,4 @@
-"""The pieces of the toll plaza kit (Blender, headless; imported by make_toll_kit.py): numbers and one function per mesh. Rule 12 of Docs/ENGINEERING_RULES.md: real modelled detail
+"""The pieces of the toll plaza kit (Blender, headless; imported by make_toll_kit.py): numbers and one function per mesh. Rule 12 of Docs/Rules/ENGINEERING_RULES.md: real modelled detail
 (sections, panel joints, frames, bolts, hinges, ribbed sheets) on every piece that is seen; the detail pass of hts_infra.Part.build() adds bevels, cut long edges and dirt on top.
 Conventions: travel +X, left of a driver +Y, Z up, origin on the ground (road level z = 0); the layout numbers are in make_toll_kit.LAYOUT (the C++ placer reads them)."""
 import math

@@ -397,7 +397,7 @@ bool FHtsTrafficNoSpawnNearPlayerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// ==================================================================================================================== break attempts (producer, 2026-10-24, Docs/ENGINEERING_RULES.md rule 4: "you are the tester of your own feature")
+// ==================================================================================================================== break attempts (producer, 2026-10-24, Docs/Rules/ENGINEERING_RULES.md rule 4: "you are the tester of your own feature")
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHtsTrafficBadGraphTest, "Hts.Traffic.BadGraphNeverCrashes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 

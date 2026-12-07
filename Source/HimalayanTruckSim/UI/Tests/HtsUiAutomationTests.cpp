@@ -1,7 +1,7 @@
 // Automation tests of the front end that need the engine (the plain-C++ core is tested by Tests/UiCore without it):
 //   Hts.Ui.Data      the data files load, both languages are complete, the font faces of Hindi and English are found, Hindi text has a width.
 //   Hts.Ui.Screens   every screen is built and drawn offscreen (FWidgetRenderer) at 1280x720, 1920x1080, 2560x1080 and 3840x2160, in English and Hindi, at text scale 1.0 and 1.6; the pictures go to claude_temp/out/ui_shots.
-// Run in the editor (a real renderer is needed for the pictures): AutomationTestToolset > RunTests "Hts.Ui", or the Session Frontend. The editor lock rule of Docs/ENGINEERING_RULES.md applies.
+// Run in the editor (a real renderer is needed for the pictures): AutomationTestToolset > RunTests "Hts.Ui", or the Session Frontend. The editor lock rule of Docs/Rules/ENGINEERING_RULES.md applies.
 #include "CoreMinimal.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
