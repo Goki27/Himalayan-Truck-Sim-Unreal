@@ -1,0 +1,63 @@
+# Waiting for your view: 3 plans (A hills, B ponytail, C skills). Nothing is built yet
+
+Tell me what to change, add or drop, by number. Building starts only after you approve. Times are my guesses.
+
+## A. Hills for the trailer (5)
+
+### Why
+The hills are smooth and bare. The satellite map (ESA WorldCover 2021, measured over our square) says 68 % is trees, 27 % grass, 4 % crops.
+
+**Settings (set once):**
+- Season: **October, greener** (your choice, 7 Dec)
+- Forest in patches where the map says, not solid green
+- Speed to keep at 1080p: 60 fps highway, 45 fps hairpin (`PERFORMANCE.md`)
+- Trees stay off the road and verge, and do not break
+- First place: the hairpin above Kosi (trailer spot)
+
+**A1. Roadside grass** - it looks far too tall
+- Measure the game's grass, compare with a real roadside photo, set the height.
+- Test: before / after picture. About 1 hour.
+
+**A2. Forest ground layer** - forest floor near, dark green canopy colour far
+- Code is ready and passes its tests; it has never run on the real map.
+- Changes one material file (backup first) and adds one texture, about 22 MB.
+- Test: before / after next to a real photo, frame time. About 1 to 2 hours.
+
+**A3. Real trees on one 2 km stretch**
+- Tree models we have: 5 pine, 4 deodar, 3 hemlock, 5 spruce, 12 broadleaf.
+- Pick the mix from a forest source first (my guess: mostly pine).
+- Same method as the old map (instanced trees).
+- Test: no tree in any lane, pictures, frame time against the speed target. About half a day.
+- **You look at it before anything more.**
+
+**A4. Trees on the whole corridor** - only after you like A3
+- If it is too slow, thin the far trees. Time unknown until A3 is measured.
+
+**A5. Trailer shot 1** - dawn from the Almora road
+- Camera path (the tool already works), picture next to a real photo. About half a day.
+
+**Not in this plan:** terraced fields, rock texture, rivers.
+
+## B. Ponytail from GitHub (3)
+
+### What you should know
+- Version 5.3.3, MIT licence. Runs its own scripts at chat start, every message and every helper, and keeps a cost log.
+- Author's test: 45 % fewer written tokens against **no rules**. You already have ponytail rules, so expect much less.
+- This chat: about 342 million tokens, 335 million of them re-reading history, 1.1 million writing.
+
+**B1. Read its remaining scripts** - to see nothing sends data out
+
+**B2. Install it** - how to add it in the desktop app is not checked yet; you may need to click it yourself
+
+**B3. Remove my copy of the rules** - so they load only once
+
+## C. Skills for repeated work (3)
+
+**C1. Build and test** - build the game and run the self test
+
+**C2. Muted picture** - take the editor lock, run the game silently, save the picture
+
+**C3. Safe commit** - commit only my own files
+
+## Your point 3
+Your rules message ended with an empty "3.". Send it when you like.
