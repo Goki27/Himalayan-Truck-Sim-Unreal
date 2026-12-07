@@ -989,6 +989,51 @@ HTS_TEST(Driver_ATruckRejoiningFromAPassingPlaceGivesWayToTheBikeOnTheRoad)
 	}
 }
 
+HTS_TEST(Driver_TwoStoppedNoseToNoseWithRoomToSteerClearGetPastEachOther)
+{
+	// Corridor stress run (one spawn per 160 steps, seed 8, 7 Dec 2026): two motorbikes told to pass each other stood nose to nose for 130 s at the mouth of
+	// road 291. Each was a few centimetres short of clear, so each followed the other, and a vehicle moves sideways only by driving
+	struct Case { const char* Type; double Hw, Gap, Side; }; // Side = sideways room between the bodies (negative: they overlap)
+	for (const Case& C : { Case{ "Motorbike", 1.5, 1.3, 0.05 }, Case{ "Motorbike", 1.5, 1.3, 0.0 }, Case{ "Motorbike", 1.5, 2.0, -0.1 }, Case{ "Hatchback", 2.5, 2.0, 0.1 }, Case{ "SUV", 2.75, 2.0, 0.1 } })
+	{
+		DriveSim W(MakeRoad(400.0, C.Hw));
+		const VehicleType* T = W.TypeNamed(C.Type);
+		const double Sep = T->Width + C.Side;
+		Driver& A = W.Add(C.Type, "Normal", 200.0, +1, 0.0, -Sep * 0.5);
+		Driver& B = W.Add(C.Type, "Normal", 200.0 + T->Length + C.Gap, -1, 0.0, Sep * 0.5);
+		double PastAt = -1.0;
+		for (int I = 0; I < RoundToInt(30.0 / 0.05) && PastAt < 0.0 && W.Drivers.size() == 2; ++I)
+		{
+			W.Step(0.05);
+			if (A.S - B.S > T->Length) PastAt = W.Time;
+		}
+		const std::string Name = std::string(C.Type) + " gap " + Show(C.Gap) + " side " + Show(C.Side);
+		HTS_CHECK_MSG(W.Collisions == 0, Name + ": no contact");
+		HTS_CHECK_MSG(PastAt > 0.0 && PastAt < 20.0, Name + ": past each other at " + Show(PastAt) + " s");
+	}
+}
+
+HTS_TEST(Driver_StoppedNoseToNoseWithoutRoomToSteerClearNeverTouches)
+{
+	// the same creep must not turn into a nudge: every gap, overlap and type, both ways round, never a contact
+	for (const char* Type : { "Motorbike", "Scooter", "Hatchback", "SUV", "Medium truck" })
+		for (const double Spare : { 0.3, 0.5, 0.7, 0.9, 1.2 }) // road width beyond the two bodies
+			for (const double Gap : { 0.2, 0.6, 1.0, 1.3, 2.0, 3.0 })
+				for (const double Side : { -0.5, -0.2, -0.05, 0.05, 0.12, 0.25 })
+				{
+					double Width = 0.0;
+					for (const VehicleType& V : DefaultVehicleTypes())
+						if (V.Name == Type) Width = V.Width;
+					DriveSim W(MakeRoad(400.0, Width + Spare * 0.5));
+					const VehicleType* T = W.TypeNamed(Type);
+					const double Sep = T->Width + Side;
+					W.Add(Type, "Rash", 200.0, +1, 0.0, -Sep * 0.5);
+					W.Add(Type, "Normal", 200.0 + T->Length + Gap, -1, 0.0, Sep * 0.5);
+					W.Run(60.0);
+					HTS_CHECK_MSG(W.Collisions == 0, std::string(Type) + " spare " + Show(Spare) + " gap " + Show(Gap) + " side " + Show(Side) + ": contact for " + std::to_string(W.Collisions) + " steps");
+				}
+}
+
 HTS_TEST(Driver_WetRoadSlowsThingsAndDryIsUnchanged)
 {
 	// ETS2-gap study 2026-12-06: AI drives slower on a wet road. Design value 12 % at a soaked film (FHWA rain studies publish 2-14 %: verify before release).

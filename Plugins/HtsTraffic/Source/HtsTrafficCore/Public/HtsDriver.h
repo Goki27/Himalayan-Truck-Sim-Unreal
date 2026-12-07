@@ -233,6 +233,7 @@ namespace Hts
 		bool HairpinAhead(const Road& R, double Range, double& OutStart, double& OutLength) const;
 		bool NarrowsAhead(const Road& R, const DriverEnv& Env, double Range, double& OutStart, double& OutLen) const;
 		static double MinUsable(const Road& R, double From, double To, double Shoulder);
+		double PassMargin(double PlanClearance) const;
 		void FindAhead(const DriverEnv& Env, double AtD, double PlanClearance, double& OutGap, double& OutVL, Body& OutLead, bool& bOutHas) const;
 		double BoxGap(const Road& R, const Body& O) const;
 		bool NearestOncoming(const DriverEnv& Env, double Range, Body& OutOnc, double& OutGap) const;

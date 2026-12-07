@@ -20,6 +20,7 @@ namespace Hts
 
 	namespace
 	{
+		constexpr double PassHeading = 0.2126; // tan 12 deg: the most a driver easing out for an oncoming vehicle turns off the lane
 		double Cross3(const Vec2& O, const Vec2& A, const Vec2& B) { return (A.X - O.X) * (B.Y - O.Y) - (A.Y - O.Y) * (B.X - O.X); }
 
 		double SegDist(const Vec2& P, const Vec2& A, const Vec2& B)
@@ -763,6 +764,19 @@ namespace Hts
 		}
 		else
 		{
+			// told to pass an oncoming driver who has stopped (or creeps) nose to nose with me, a little short of clear: the following law would hold us both, and a vehicle
+			// moves sideways only by driving, so neither would ever get clear (7 Dec 2026: two motorbikes, 130 s, until the director's deadlock breaker). He creeps on while he
+			// steers out, as long as the rest of the sideways move fits into the gap that is left; asked again every step, so he stops short if it does not work out.
+			// Design values: 0.8 m/s creep, 0.5 m kept in hand to set off, 0.3 m once rolling
+			bool bSteeringClear = false;
+			if (Pl.Role == BrainRole::Pass && bHasLead && !bLeadIsVirtual && Lead.bIsAgent() && Lead.State != DriverState::Crashed && Lead.Dir != Dir && std::fabs(VL) < 1.0 && V < 1.0)
+			{
+				const double Out = -static_cast<double>(Dir); // my own side of the road
+				const double Beside = Lead.HalfWidth + HalfWidth() + PassMargin(Pl.Clearance);
+				const double Short = Beside - (D - Lead.D) * Out;
+				bSteeringClear = (DTarget - Lead.D) * Out >= Beside && Short / PassHeading + (V > 0.1 ? 0.3 : 0.5) < Gap;
+				if (bSteeringClear) VCap = Min(VCap, 0.8);
+			}
 			const double VMax = Min(V0, VCap);
 			double Free = 1.0 - std::pow(Max(V, 0.0) / Max(VMax, 0.1), 4.0);
 			if (VMax < 0.2) Free = -Max(V, 0.0) * 2.0; // must stop here
@@ -773,7 +787,7 @@ namespace Hts
 			// a stationary wreck does, or the car brakes to a dead stop on approach and then can never finish the sideways move at all -- a permanent stall behind any player who stops anywhere
 			// (D46, 2026-10-24: found via Driver_GoesAroundAStoppedPlayerTruckOnAWideRoad, a direct player-vs-wreck analogue of ABodyStandingInHisLaneIsPassedOnTheOtherHalfOfAWideRoad).
 			const bool bPassingObstacle = bObstacleCap && bOvertaking && bHasLead && !Lead.bIsAgent() && std::fabs(VL) < 0.5 && Gap > 1.5;
-			if (bHasLead && !bPassingObstacle)
+			if (bHasLead && !bPassingObstacle && !bSteeringClear)
 			{
 				const double S0 = StandstillUse;
 				const double SStar = S0 + Max(0.0, V * HeadwayUse + V * (V - VL) / (2.0 * std::sqrt(A * B)));
@@ -829,7 +843,7 @@ namespace Hts
 		// easing to the own edge for an oncoming vehicle (a meeting's pass line) is done by driving: never more than a heading of 12 degrees off the lane at
 		// the speed it drives, nothing at a standstill (a passer standing in a queue slid 0.65 m sideways at the creep rate, which the drawn vehicle cannot:
 		// Motion_FiveMinutesOfHillTrafficDriveLikeVehicles, towards the centre p99 0.33 m). An evasive steer keeps the full rate
-		const double LatRate = Pl.Role == BrainRole::Pass ? Min(LatRate0, 0.2126 * std::fabs(V)) : LatRate0;
+		const double LatRate = Pl.Role == BrainRole::Pass ? Min(LatRate0, PassHeading * std::fabs(V)) : LatRate0;
 		const double LatAcc = (Type->bTwoWheeler ? 2.5 : Type->bHeavy ? 0.8 : 1.4) * Clamp01(std::fabs(V) / 2.5 + 0.25);   // sideways acceleration
 		// nobody moves sideways into a body beside it (its keep-left line, an edge line, a rejoin from a bay): the move stops where the clearance to it would
 		// drop below the walking-pace 0.3 m; moving away from it is free (DriverFuzz seed 5 run 35: a bike moved over into a truck still half in a bay)
@@ -981,6 +995,14 @@ namespace Hts
 
 	// ---- perception -----------------------------------------------------------------------------------------------------------------------
 
+	/** How far beside my body another one must be not to be in my way. In a meeting the director has chosen how much room to leave between the passing vehicles:
+	 *  a body beside me at that distance is not in my way (the lines it gives are reached to within a few centimetres). */
+	double Driver::PassMargin(double PlanClearance) const
+	{
+		const double Margin = Type->bTwoWheeler ? 0.15 : 0.3;
+		return IsNaN(PlanClearance) ? Margin : Min(Margin, Max(0.02, PlanClearance - 0.05));
+	}
+
 	void Driver::FindAhead(const DriverEnv& Env, double AtD, double PlanClearance, double& OutGap, double& OutVL, Body& OutLead, bool& bOutHas) const
 	{
 		OutGap = Unlimited;
@@ -988,10 +1010,7 @@ namespace Hts
 		OutLead = Body();
 		bOutHas = false;
 		if (Env.Bodies == nullptr) return;
-		double Margin = Type->bTwoWheeler ? 0.15 : 0.3;
-		// in a meeting the director has chosen how much room to leave between the passing vehicles: a body beside me at that distance is
-		// not in my way (the lines it gives are reached to within a few centimetres)
-		if (!IsNaN(PlanClearance)) Margin = Min(Margin, Max(0.02, PlanClearance - 0.05));
+		const double Margin = PassMargin(PlanClearance);
 		const Road& R = *Env.TheRoad;
 		for (const Body& O : *Env.Bodies)
 		{
