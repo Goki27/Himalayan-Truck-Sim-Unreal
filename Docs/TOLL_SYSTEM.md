@@ -112,3 +112,21 @@ Run in the main editor (the level had the new plazas, the Tahr truck with 12 t, 
 After the re-bake import the truck on lane 2 stopped dead at 8 m/s 75 m before the plaza, no event, nothing visible. Traces along the lane (`claude_temp/scripts/toll_trace.sh`, `trace_world`) found four posts of height gates where the data has two: the level held THREE generations of the Infra actors (UAID ...220F03 = 27 Oct 12:21, ...490F03 = 23:53, ...500F03 = 28 Oct 02:00; 77 + 77 + 74 actors). `ImportInfra` (`SpawnInstancedPerCell`) destroys only the actors that are LOADED in the editor, so every import on a partly loaded map left a full copy behind (old gates in the lanes, the old static closed arms, stale stations and lettering, plazas that the stage no longer places). Fix: `claude_temp/scripts/infra_purge_stale.sh` loads each infra cell in turn and deletes the old generations (154 actors removed, saved; the files are gone). **Rule: after every `ImportInfra`, check `grep -rl "UAID_FC4CEA767F7C<gen>_" Content/__ExternalActors__` for older generations, or purge the folders cell by cell before importing; the importer should destroy unloaded actors too (open).**
 
 Proof after the purge, plaza T5489723743 (NH 9, 4 lanes, car fee Rs 105, 3-axle Rs 385), 40 m approach at 5 m/s: lane 2: prompt, **paid Rs 385 (800 -> 415)**, arm up (events 1, 4, 6), the truck drove through, arm closed behind it (5, 6); lane 1 (other direction) the same; lane 2 with Rs 100: prompt, **denied (balance stays 100)**, the closed arm stopped the truck at the arm line (the arm box works in the engine); pictures `claude_temp/out/toll_station/proof/rb_slow*_*.png`. A 150 m approach at 33 km/h with open-loop brakes hit the island-nose crash cushion off the lane centre (yaw 9 degrees after braking): the lane is 4.0 m for a 3.02 m truck, so +-0.5 m of steering is the margin.
+
+## 9 The corridor plaza on Almora-Ranikhet (2026-12-07)
+
+**Deodar Ridge Toll Plaza** (invented name), id T900000, on the NH 109 trunk road at game metres -3420, -4421 (1:1 corridor). Two stop-and-pay lanes ("All"); car Rs 70 (design value), the other classes by section 2.
+
+| What | Where |
+| --- | --- |
+| Plaza and lanes | `Data/Map/AlmoraRanikhet/toll_manifest.json` (a map with its own data folder takes only its own plazas) |
+| Pieces | `Data/Map/AlmoraRanikhet/toll_instances.json`: rows of x y z yaw sx sy sz [pitch], spawned at world start by `UHtsFixtureSubsystem` |
+| Name and car fee | `Data/Toll/plazas.json` |
+| Traffic | slows to 3 m/s, takes its booth lane, no overtaking (`Hts::LaneZone`); pays nothing, the arm lifts for it |
+| Rate board | the six fees are written by `UHtsFixtureSubsystem::WriteRates` into the kit's blank column |
+
+The infra stage plans a flat plaza; this road climbs 0.36 m past it, so `claude_temp/toll/drape.py` lays each piece on the road height and slope (apron top within 3 cm of the road) and flattens the rumble bars to 15 mm (design value, not checked against IRC:99). Re-run it after any re-plan.
+
+Proven in game (muted runs): prompt, Rs 260 taken from Rs 2000, arm up, truck through; with Rs 100 the arm stays down and the HUD says to reverse out; traffic passes both lanes. The test autopilot brakes for a closed arm (without that it drove into it at 6 m/s).
+
+Not proven: a trailer truck, night, the return-fee case in game, reversing out by hand. Open: traffic can stand up to 2 minutes at the side-road junction 80 m east; it does so without the plaza too.
