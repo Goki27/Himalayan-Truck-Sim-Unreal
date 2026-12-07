@@ -27,6 +27,12 @@ namespace HtsCorridorMaterial
 	/** The parent's tree-cover and ground-use samples as texture parameters BiomeTex / GroundTex (same textures, same sampler, same wiring); a no-op when done already. */
 	bool ExposeDataTextures(UMaterial* M, int32& OutConverted, FString& OutError);
 
+	/** Ground shine: Specular = min(what fed the pin, GroundSpecularMax). The parent's default 1 changes nothing (Kumaon); a no-op when there already. */
+	bool CapGroundSpecular(UMaterial* M, bool& bOutAdded, FString& OutError);
+
+	/** The cap on the saved parent and only that value on the saved corridor instance. Max outside 0..1 = the Params() value. */
+	bool SetGroundShine(float Max, FString& OutReport, FString& OutError);
+
 	/** The ground's albedo: the linear mean of each base-colour texture source times the parent's tint (sky's method, ALBEDO_REPORT.md), the instance's tints set so that grass, soil
 	 *  and rock land on sourced values (Oke 1987 Table 1.1; the head's rock range). */
 	bool SetAlbedo(UMaterial* M, class UMaterialInstanceConstant* MI, FString& OutReport, FString& OutError);

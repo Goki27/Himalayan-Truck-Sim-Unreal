@@ -10,6 +10,8 @@
 #include "Materials/MaterialExpressionUtils.h"
 #include "FileHelpers.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionMin.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -22,6 +24,7 @@ const TCHAR* const HtsCorridorMaterial::InstancePath = TEXT("/Game/HimalayanTruc
 
 namespace
 {
+	constexpr double MatGroundSpecularMax = 0.08;
 	constexpr TCHAR MatNoTrees[] = TEXT("the corridor has no tree cover layer yet (the Kumaon biome data does not reach it): the forest floor comes back with that layer");
 	constexpr TCHAR MatNoGround[] = TEXT("the data textures: zero until CreateCorridorLevel sets the build's ground-use layer (T_<map>_GroundUse: road distance, bare faces) and its square (DataOffsetM / DataSizeM) on the instance; the Kumaon textures never cover the corridor");
 	constexpr TCHAR MatMacro[] = TEXT("measured conversion: the parent's land-cover variation (two grass textures and a brightness by a Voronoi texture, 900 / 140 m tiles) is sized in Kumaon game metres at 1:19 (Data/Regions/regions.json h_scale 19); at 1:1 the same patches are 19 x larger (patches of a few hundred metres, not 20 m camo, 30 Oct). The Kumaon sizes themselves are design values; the surface texture tiles (grass, rock, 6-14 m) are real size and stay");
@@ -63,6 +66,7 @@ const TArray<HtsCorridorMaterial::FParam>& HtsCorridorMaterial::Params()
 		{ TEXT("VergeBareM"), 2.5, TEXT("bare (no grass) to 2.5 m beyond the carriageway edge: the formation band is the shoulder (0.9 / 1.25 / 0.5 m, HtsCorridorRoads::RdsShoulderM) + the lined drain 0.6 m = 1.5-1.85 m, plus 0.65 m for the bilinear read of the 4 m texel (K30 margin); design value: grass stops at the drain") },
 		{ TEXT("VergeGrassM"), 4.0, TEXT("full grass from 4 m beyond the carriageway edge: producer rule R8 (nothing solid within 4 m of the road); the fade 2.5-4 m is a design value") },
 		{ TEXT("BuiltUpBare"), 0.0, MatNoGround },
+		{ TEXT("GroundSpecularMax"), MatGroundSpecularMax, TEXT("design value (7 Dec 2026, no published per-ground figure found): the engine's 0.5 (F0 4 %) let the sun glancing off distant hills wash the olive ground to cream (A/B with ShowFlag.Specular 0); 0.08 kept over 0.2 in frames at the toll plaza") },
 		{ TEXT("Season"), 2.0, TEXT("the season the sim renders, 0 pre-monsoon (Apr-Jun) / 1 monsoon (Jul-Sep) / 2 post-monsoon (Oct-Nov) / 3 winter (Dec-Mar), the head's four of 31 Oct; 2 = the default date 14 October 12:00 (HtsEnvState.cpp); -Season=<n> overrides; the parent carries the parameter unconnected until the per-season tints exist (the follow-up), the instance's grass tints aim at the season's measured target (ROAD_SOURCE_FORENSICS 9.29)") },
 	};
 	return P;
@@ -114,14 +118,62 @@ bool HtsCorridorMaterial::ExposeDataTextures(UMaterial* M, int32& OutConverted, 
 	return true;
 }
 
+bool HtsCorridorMaterial::CapGroundSpecular(UMaterial* M, bool& bOutAdded, FString& OutError)
+{
+	bOutAdded = false;
+	if (!M) { OutError = TEXT("no material"); return false; }
+	const FName CapName(TEXT("GroundSpecularMax"));
+	for (UMaterialExpression* E : M->GetExpressions()) if (const UMaterialExpressionScalarParameter* Have = Cast<UMaterialExpressionScalarParameter>(E)) if (Have->ParameterName == CapName) return true;
+	FExpressionInput* Pin = M->GetExpressionInputForProperty(MP_Specular);
+	if (!Pin) { OutError = TEXT("the material has no specular input"); return false; }
+	UMaterialExpressionScalarParameter* Cap = NewObject<UMaterialExpressionScalarParameter>(M, NAME_None, RF_Transactional);
+	Cap->ParameterName = CapName;
+	Cap->Group = FName(TEXT("Corridor"));
+	Cap->DefaultValue = 1.f;      // uncapped: every other user of the parent looks as before
+	Cap->UpdateParameterGuid(true, true);
+	UMaterialExpressionMin* Min = NewObject<UMaterialExpressionMin>(M, NAME_None, RF_Transactional);
+	if (Pin->Expression) Min->A = *Pin; else Min->ConstA = 0.5f;      // the weather function's output (water F0 where wet) stays the source
+	Min->B.Connect(0, Cap);
+	for (UMaterialExpression* E : { static_cast<UMaterialExpression*>(Cap), static_cast<UMaterialExpression*>(Min) })
+	{
+		E->Material = M;
+		M->GetExpressionCollection().AddExpression(E);
+	}
+	Pin->Connect(0, Min);
+	bOutAdded = true;
+	return true;
+}
+
+bool HtsCorridorMaterial::SetGroundShine(float Max, FString& OutReport, FString& OutError)
+{
+	UMaterial* M = LoadObject<UMaterial>(nullptr, *(FString(ParentPath) + TEXT(".") + FPackageName::GetShortName(ParentPath)));
+	UMaterialInstanceConstant* MI = LoadObject<UMaterialInstanceConstant>(nullptr, *(FString(InstancePath) + TEXT(".") + FPackageName::GetShortName(InstancePath)));
+	if (!M || !MI) { OutError = TEXT("the parent or the corridor instance does not load (-Task=CorridorMaterial first)"); return false; }
+	bool bAdded = false;
+	if (!CapGroundSpecular(M, bAdded, OutError)) return false;
+	TArray<UPackage*> Save;
+	if (bAdded) { M->PreEditChange(nullptr); M->PostEditChange(); M->MarkPackageDirty(); Save.Add(M->GetOutermost()); }
+	const float Value = (Max >= 0.f && Max <= 1.f) ? Max : float(MatGroundSpecularMax);
+	MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("GroundSpecularMax"))), Value);
+	MI->PostEditChange();
+	MI->MarkPackageDirty();
+	Save.Add(MI->GetOutermost());
+	if (!UEditorLoadingAndSavingUtils::SavePackages(Save, false)) { OutError = TEXT("saving the parent or the instance failed (see the log)"); return false; }
+	OutReport = FString::Printf(TEXT("GroundSpecularMax = %g on %s (cap %s the parent)"), Value, InstancePath, bAdded ? TEXT("added to") : TEXT("already on"));
+	return true;
+}
+
 bool HtsCorridorMaterial::Make(FString& OutReport, FString& OutError)
 {
 	UMaterial* M = LoadObject<UMaterial>(nullptr, *(FString(ParentPath) + TEXT(".") + FPackageName::GetShortName(ParentPath)));
 	if (!M) { OutError = FString::Printf(TEXT("%s not found"), ParentPath); return false; }
 	int32 Converted = 0;
 	if (!ExposeDataTextures(M, Converted, OutError)) return false;
+	bool bCapped = false;
+	if (!CapGroundSpecular(M, bCapped, OutError)) return false;
+	if (bCapped) { M->PreEditChange(nullptr); M->PostEditChange(); M->MarkPackageDirty(); }
 	TArray<UPackage*> Save;
-	if (Converted > 0) Save.Add(M->GetOutermost());
+	if (Converted > 0 || bCapped) Save.Add(M->GetOutermost());
 	bool bSeasonOnParent = true;
 	// every value must be a parameter of the parent: a renamed graph is caught here, not seen later as a grey landscape
 	for (const FParam& Pm : Params())

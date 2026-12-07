@@ -109,6 +109,28 @@ void CorridorLevel(FChecks& C, const FString& Work)
 			bFieldSizes &= FMath::IsNearlyEqual(V.FindRef(F.Key), F.Value * FHtsGeoRef().HScale);
 		C.Check(bFieldSizes, TEXT("L7 the field patch sizes (Kumaon game m) x 19 too, ready for a farmland layer (head 30 Oct: every 1:19 size in one pass)"));
 		C.Check(V.FindRef(TEXT("SnowLineAltM")) > 2191.0, TEXT("L7 no snow below the corridor's highest ground (2,191 m)"));
+		// L7b ground shine (7 Dec 2026): sun glancing off distant hills washed the olive ground to cream (A/B in game with ShowFlag.Specular 0)
+		{
+			const FName CapName(TEXT("GroundSpecularMax"));
+			C.Check(V.Contains(TEXT("GroundSpecularMax")) && V.FindRef(TEXT("GroundSpecularMax")) > 0.0 && V.FindRef(TEXT("GroundSpecularMax")) < 0.5, TEXT("L7b the corridor caps the ground's specular below the engine's 0.5"));
+			UMaterial* Tm = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+			UMaterialExpressionConstant* Src = NewObject<UMaterialExpressionConstant>(Tm);
+			Src->R = 0.5f;
+			Tm->GetExpressionCollection().AddExpression(Src);
+			Tm->GetExpressionInputForProperty(MP_Specular)->Connect(0, Src);
+			bool bAdded = false; FString Me;
+			const bool bOk1 = CapGroundSpecular(Tm, bAdded, Me);
+			const UMaterialExpressionMin* Mn = Cast<UMaterialExpressionMin>(Tm->GetExpressionInputForProperty(MP_Specular)->Expression);
+			const UMaterialExpressionScalarParameter* Cp = Mn ? Cast<UMaterialExpressionScalarParameter>(Mn->B.Expression) : nullptr;
+			C.Check(bOk1 && bAdded && Mn && Mn->A.Expression == Src && Cp && Cp->ParameterName == CapName && Cp->DefaultValue >= 0.5f, FString::Printf(TEXT("L7b the pin reads min(its old source, the parameter), default uncapped (%s)"), *Me));
+			const int32 Count = Tm->GetExpressions().Num();
+			C.Check(CapGroundSpecular(Tm, bAdded, Me) && !bAdded && Tm->GetExpressions().Num() == Count, TEXT("L7b twice is once"));
+			UMaterial* Te = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+			const bool bOk3 = CapGroundSpecular(Te, bAdded, Me);
+			const UMaterialExpressionMin* Me3 = Cast<UMaterialExpressionMin>(Te->GetExpressionInputForProperty(MP_Specular)->Expression);
+			C.Check(bOk3 && Me3 && !Me3->A.Expression && Me3->ConstA == 0.5f, TEXT("L7b an empty pin keeps the engine's 0.5 under the cap"));
+			C.Check(!CapGroundSpecular(nullptr, bAdded, Me) && !bAdded, TEXT("L7b no material is refused"));
+		}
 		C.Check(FString(InstancePath).StartsWith(TEXT("/Game/HimalayanTruckSim/Materials/Landscape/")) && FString(InstancePath) != FString(ParentPath), TEXT("L7 the corridor instance sits beside the Kumaon one, never replaces the parent"));
 	}
 

@@ -488,6 +488,19 @@ namespace
 		return 0;
 	}
 	FHtsCommandRegistrar GCorridorGroundUse(TEXT("CorridorGroundUse"), &CorridorGroundUseMain);
+
+	/** -Task=CorridorGroundShine [-Max=0..1] : only the ground's specular cap, so the calibrated tints of the corridor instance are not recomputed (CorridorMaterial would). */
+	int32 CorridorGroundShineMain(const FString& Params)
+	{
+		float Max = -1.f;
+		FParse::Value(*Params, TEXT("Max="), Max);
+		FString Report, Err;
+		if (!HtsCorridorMaterial::SetGroundShine(Max, Report, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor ground shine: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor ground shine: %s"), *Report);
+		return 0;
+	}
+
+	FHtsCommandRegistrar GCorridorGroundShine(TEXT("CorridorGroundShine"), &CorridorGroundShineMain);
 	FHtsCommandRegistrar GCorridorMaterial(TEXT("CorridorMaterial"), &CorridorMaterialMain);
 
 	/** The edit-layer merge of a corridor map (HtsCorridorLevel::MergeLayers): needs rendering, so it runs in the editor. Returns 0 on PASS. */

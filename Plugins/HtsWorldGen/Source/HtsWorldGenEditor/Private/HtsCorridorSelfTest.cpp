@@ -1,4 +1,8 @@
 #include "HtsAcceptance.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionMin.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
 #include "HtsRoadClasses.h"
 #include "HtsCorridor.h"
 #include "HtsCorridorLevel.h"
