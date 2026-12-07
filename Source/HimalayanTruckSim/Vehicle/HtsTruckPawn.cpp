@@ -1,5 +1,7 @@
 #include "Vehicle/HtsTruckPawn.h"
 #include "HtsTrafficSubsystem.h"
+#include "Toll/HtsTollBarrierActor.h"
+#include "Toll/HtsTollSubsystem.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/BoxComponent.h"
@@ -1845,6 +1847,19 @@ void AHtsTruckPawn::RunRoute(float Dt)
 			{
 				HtsVeh::AutopilotObstacle O;
 				O.Centre = HtsVeh::V2{ B.Centre.X, B.Centre.Y }; O.Forward = HtsVeh::V2{ B.Forward.X, B.Forward.Y }; O.HalfLen = B.HalfLen; O.HalfWidth = B.HalfWidth; O.Velocity = HtsVeh::V2{ B.Velocity.X, B.Velocity.Y };
+				Obs.push_back(O);
+			}
+		}
+		if (const UHtsTollSubsystem* Toll = GetWorld()->GetSubsystem<UHtsTollSubsystem>())
+		{
+			TArray<const AHtsTollBarrierActor*> Arms;
+			Toll->ClosedArms(Arms);
+			for (const AHtsTollBarrierActor* Boom : Arms)
+			{
+				const UBoxComponent* Solid = Boom->GetSolid();
+				const FVector C = Solid->GetComponentLocation() * 0.01, F = Solid->GetForwardVector(), E = Solid->GetScaledBoxExtent() * 0.01;
+				HtsVeh::AutopilotObstacle O;
+				O.Centre = HtsVeh::V2{ C.X, C.Y }; O.Forward = HtsVeh::V2{ F.X, F.Y }; O.HalfLen = E.X; O.HalfWidth = E.Y; O.Velocity = HtsVeh::V2{ 0.0, 0.0 };
 				Obs.push_back(O);
 			}
 		}

@@ -21,7 +21,12 @@ public:
 	int32 SpawnedStations() const { return Stations; }
 	int32 SpawnedProps() const { return Props; }
 
+public:
+	/** Writes the fees (one row per vehicle class) on the plaza rate boards within 150 m of Near (Unreal units); each board once. */
+	void WriteRates(const FVector& Near, const TArray<FString>& Rows);
+
 private:
+	TArray<FTransform> RateBoards;          // still blank
 	void SpawnPlaza(UWorld& InWorld, const FString& File);
 	bool SpawnSite(const HtsFixtures::Site& S);
 	/** Sites wait here until the player is near and the ground under them is loaded: props then stand on the ground, not in a cut bank (a trace decides). */

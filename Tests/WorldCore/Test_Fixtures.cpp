@@ -79,6 +79,11 @@ HTS_TEST(Fixtures_InstanceRowsOfAPlazaAreReadAndBadOnesRefused)
 	HTS_CHECK(!LoadInstances(R"({"SM_A":[[1,2,3,"x",1,1,1]]})", Out, Why));
 	HTS_CHECK(!LoadInstances(R"({"SM_A":5})", Out, Why));
 	HTS_CHECK(Out.size() == 3);                                                    // a bad file leaves the list as it was
+	// an eighth number is the slope the piece follows (degrees, nose up positive)
+	HTS_REQUIRE(LoadInstances(R"({"SM_A":[[1,2,3,90,1,1,1,0.5],[1,2,3,90,1,1,1]]})", Out, Why));
+	HTS_CHECK(Out[0].Pitch == 0.5 && Out[1].Pitch == 0);
+	HTS_CHECK(!LoadInstances(R"({"SM_A":[[1,2,3,90,1,1,1,"x"]]})", Out, Why));
+	HTS_CHECK(!LoadInstances(R"({"SM_A":[[1,2,3,90,1,1,1,0,0]]})", Out, Why));
 }
 
 HTS_TEST(Fixtures_EveryPieceOfTheCorridorPlazaIsAMeshOfTheProject)

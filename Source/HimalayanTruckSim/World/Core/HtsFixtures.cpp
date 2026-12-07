@@ -45,11 +45,11 @@ namespace HtsFixtures
 			for (size_t R = 0; R < Rows.Size(); ++R)
 			{
 				const HtsWorld::Json& Row = Rows.At(R);
-				double V[7];
-				bool bOk = Row.IsArray() && Row.Size() == 7;
-				for (size_t K = 0; bOk && K < 7; ++K) { V[K] = Row.NumberAt(K, NAN); bOk = std::isfinite(V[K]); }
+				double V[8] = {};
+				bool bOk = Row.IsArray() && (Row.Size() == 7 || Row.Size() == 8);
+				for (size_t K = 0; bOk && K < Row.Size(); ++K) { V[K] = Row.NumberAt(K, NAN); bOk = std::isfinite(V[K]); }
 				if (!bOk) { Problem = "instances: " + Root.Keys[I] + " row " + std::to_string(R) + " is not seven numbers"; return false; }
-				Fresh.push_back(Placed{ Root.Keys[I], V[0], V[1], V[2], V[3], V[4], V[5], V[6] });
+				Fresh.push_back(Placed{ Root.Keys[I], V[0], V[1], V[2], V[3], V[4], V[5], V[6], V[7] });
 			}
 		}
 		Out = std::move(Fresh);

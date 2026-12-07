@@ -18,6 +18,7 @@
 #include "Vehicle/HtsTruckPawn.h"
 #include "Vehicle/HtsVehicleSpec.h"
 #include "World/Core/HtsWorldJson.h"
+#include "World/HtsFixtureSubsystem.h"
 #include "World/HtsWorldStateSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHtsToll, Log, All);
@@ -140,6 +141,13 @@ AHtsTollBarrierActor* UHtsTollSubsystem::ArmActor(const FString& PlazaId, int32 
 	return (A && A->Arms.IsValidIndex(Lane)) ? A->Arms[Lane].Get() : nullptr;
 }
 
+void UHtsTollSubsystem::ClosedArms(TArray<const AHtsTollBarrierActor*>& Out) const
+{
+	for (const auto& Pair : Active)
+		for (int32 Lane = 0; Lane < Pair.Value.Arms.Num(); ++Lane)
+			if (Pair.Value.Arms[Lane].IsValid() && Pair.Value.Controller->ArmSolid(Lane)) Out.Add(Pair.Value.Arms[Lane].Get());
+}
+
 const HtsToll::Controller* UHtsTollSubsystem::ControllerOf(const FString& PlazaId) const
 {
 	const int32 I = IndexOf(PlazaId);
@@ -160,6 +168,13 @@ UHtsTollSubsystem::FActive* UHtsTollSubsystem::Activate(int32 Index)
 		const bool bOk = Arm && Arm->Setup(P.Barriers[static_cast<size_t>(L.BarrierIndex)]);
 		if (Arm && !bOk) { Arm->Destroy(); Arm = nullptr; UE_LOG(LogHtsToll, Warning, TEXT("toll plaza %s: the boom arm mesh is not in the project (Roads/Toll/SM_HTS_Toll_Boom_Arm_L4p4): the lane has no arm"), UTF8_TO_TCHAR(P.Id.c_str())); }
 		A.Arms.Add(Arm);
+	}
+	if (UHtsFixtureSubsystem* Fixtures = GetWorld()->GetSubsystem<UHtsFixtureSubsystem>())
+	{
+		TArray<FString> Rates;
+		for (int32 C = 0; C < static_cast<int32>(HtsToll::VehicleClass::Count); ++C)
+			Rates.Add(FString::Printf(TEXT("Rs %.0f"), HtsToll::SingleFee(Fees, P.CarRs, static_cast<HtsToll::VehicleClass>(C))));
+		Fixtures->WriteRates(FVector(P.X, P.Y, P.Z) * 100.0, Rates);
 	}
 	HtsWorldCue(this, EHtsWorldCue::BoothAmbienceOn, FVector(P.X * 100.0, P.Y * 100.0, P.Z * 100.0), Index * 16 + 15);
 	return &Active.Add(Index, MoveTemp(A));

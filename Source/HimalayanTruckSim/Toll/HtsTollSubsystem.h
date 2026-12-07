@@ -61,6 +61,8 @@ public:
 
 	/** The class, the gross weight and the axles of a truck with its trailer; the extents and the speed along its heading. */
 	static HtsToll::Vehicle SampleOf(const AHtsTruckPawn& Pawn, HtsToll::VehicleClass& OutClass, double& OutGrossT, int32& OutAxles);
+	/** The arms that are down enough to stop a vehicle (the route drive's autopilot brakes for them as a driver does). */
+	void ClosedArms(TArray<const AHtsTollBarrierActor*>& Out) const;
 
 
 private:

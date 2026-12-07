@@ -1,4 +1,5 @@
 #include "World/HtsFixtureSubsystem.h"
+#include "Components/TextRenderComponent.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -88,11 +89,41 @@ void UHtsFixtureSubsystem::SpawnPlaza(UWorld& InWorld, const FString& File)
 		C->SetStaticMesh(M);
 		C->SetMobility(EComponentMobility::Static);
 		C->SetupAttachment(Root);
-		C->SetWorldTransform(FTransform(FRotator(0.0, P.Yaw, 0.0), FVector(P.X, P.Y, P.Z) * 100.0, FVector(P.Sx, P.Sy, P.Sz)));
+		const FTransform At(FRotator(P.Pitch, P.Yaw, 0.0), FVector(P.X, P.Y, P.Z) * 100.0, FVector(P.Sx, P.Sy, P.Sz));
+		C->SetWorldTransform(At);
+		if (P.Mesh == "SM_HTS_Toll_RateBoard") RateBoards.Add(FTransform(At.GetRotation(), At.GetLocation()));
 		C->RegisterComponent();
 		++N;
 	}
 	UE_LOG(LogHtsFixtures, Log, TEXT("toll plaza: %d pieces (%d meshes missing)"), N, Missing);
+}
+
+// The price column of the kit's rate board is left blank for the game: local x -5 cm is its face (it looks to -x), the column is centred 101.5 cm to the right, six rows 24.5 cm apart (make_toll_kit rate_board()).
+void UHtsFixtureSubsystem::WriteRates(const FVector& Near, const TArray<FString>& Rows)
+{
+	for (int32 I = RateBoards.Num() - 1; I >= 0; --I)
+	{
+		const FTransform Board = RateBoards[I];
+		if (FVector::Dist2D(Board.GetLocation(), Near) > 15000.0) continue;
+		AActor* A = GetWorld()->SpawnActor<AActor>();
+		if (!A) return;
+		USceneComponent* Root = NewObject<USceneComponent>(A, TEXT("Root"));
+		A->SetRootComponent(Root);
+		Root->RegisterComponent();
+		for (int32 R = 0; R < Rows.Num(); ++R)
+		{
+			UTextRenderComponent* T = NewObject<UTextRenderComponent>(A);
+			T->SetupAttachment(Root);
+			T->SetText(FText::FromString(Rows[R]));
+			T->SetWorldSize(18.f);
+			T->SetHorizontalAlignment(EHTA_Center);
+			T->SetVerticalAlignment(EVRTA_TextCenter);
+			T->SetTextRenderColor(FColor(255, 214, 120));
+			T->SetWorldTransform(FTransform(Board.GetRotation() * FQuat(FRotator(0.0, 180.0, 0.0)), Board.TransformPosition(FVector(-7.0, 101.5, 315.0 - 24.5 * (R + 1) + 12.0))));
+			T->RegisterComponent();
+		}
+		RateBoards.RemoveAtSwap(I);
+	}
 }
 
 bool UHtsFixtureSubsystem::SpawnSite(const HtsFixtures::Site& In)
