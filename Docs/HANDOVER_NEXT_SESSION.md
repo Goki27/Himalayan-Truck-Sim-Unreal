@@ -1,5 +1,11 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 7 Dec 2026 (evening): NEW ORDER, plan and approval before building
+- Producer's order: research, plan in points, their view, brainstorm, build only after approval. Repeated work becomes a skill. Their message ended in an empty "3.": ask.
+- Waiting for approval: (A) hills forest plan, (B) ponytail plugin install. Do not build either before that.
+- Done today: ground specular cap (08a1f7378, in game). Forest layer reader + `-Task=CorridorForest` (3f2073f0e): 822 self tests pass, NEVER run on the map. MI_HTS_Landscape_Corridor was never committed to git.
+
+
 ## 7 Dec 2026 (rules cleaned up)
 
 - The rules are now four files in `Docs/Rules/`, loaded by the workspace `CLAUDE.md`. Old rule and status documents are in `Docs/_archive/` (2737b1f85). Not yet seen loading in a new chat.
