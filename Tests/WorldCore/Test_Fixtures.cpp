@@ -155,6 +155,17 @@ HTS_TEST(Fixtures_AStationHasADrivewayFromTheRoadAndClearGround)
 	HTS_CHECK(Sites[0].Drive.empty());
 }
 
+HTS_TEST(Fixtures_AStationIsLitAtItsLampsAtNight)
+{
+	Site S; S.X = 100; S.Y = 200; S.Z = 50;
+	const auto L = NightLights(S, { { "FS_Canopy_2", 0, 0, 0, 0 }, { "FS_LampPost", 10, 5, 0, 180 }, { "FS_Kiosk", 0, 0, 0, 0 } });
+	HTS_REQUIRE(L.size() == 5);                                                    // two per canopy bay, one per post, none for a kiosk
+	for (int I = 0; I < 4; ++I) HTS_CHECK(std::fabs(std::fabs(L[I].X - 100) - 3) < 1e-9 && std::fabs(std::fabs(L[I].Y - 200) - 3) < 1e-9 && L[I].Z > 54.5 && L[I].Z < 55.2 && L[I].Lumens > 0);
+	HTS_CHECK(std::fabs(L[4].X - 110) < 1e-9 && std::fabs(L[4].Y - 196) < 1e-9 && L[4].Z > 57 && L[4].Z < 57.25);   // the head hangs 1 m out from the post, turned with it, under the lens
+	HTS_CHECK(NightLights(S, { { "FS_CanopyHwy_6", 0, 0, 0, 0 } }).size() == 12 && NightLights(S, { { "FS_CanopyHill_2", 0, 0, 0, 0 } }).size() == 4);
+	HTS_CHECK(NightLights(S, { { "FS_Canopy_", 0, 0, 0, 0 }, { "FS_Canopy_99", 0, 0, 0, 0 }, { "FS_Canopy_x", 0, 0, 0, 0 }, { "", 0, 0, 0, 0 } }).empty());
+}
+
 HTS_TEST(Fixtures_NoPostStandsOnTheForecourt)
 {
 	std::vector<Site> Sites; std::string Why;

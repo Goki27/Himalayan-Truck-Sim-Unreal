@@ -2,6 +2,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "UObject/UObjectIterator.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/GameInstance.h"
 #include "Jobs/HtsEconomySubsystem.h"
@@ -19,6 +20,7 @@
 #include "UObject/Package.h"
 #include "World/Core/HtsFixtures.h"
 #include "World/HtsBreakableProp.h"
+#include "World/HtsWorldStateSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHtsFixtures, Log, All);
 
@@ -72,6 +74,22 @@ void UHtsFixtureSubsystem::Tick(float DeltaTime)
 	}
 	ClearForecourts(L);
 	WritePrices();
+	SwitchLamps();
+}
+
+void UHtsFixtureSubsystem::SwitchLamps()
+{
+	const UHtsWorldStateSubsystem* State = UHtsWorldStateSubsystem::Get(this);
+	if (!State) return;
+	int32 Switched = 0;
+	bool bNow = false;
+	for (const TWeakObjectPtr<USpotLightComponent>& L : Lamps)
+		if (USpotLightComponent* C = L.Get())
+		{
+			const bool bOn = State->SampleAt(C->GetComponentLocation()).bNeedHeadlights != 0;
+			if (C->IsVisible() != bOn) { C->SetVisibility(bOn); ++Switched; bNow = bOn; }
+		}
+	if (Switched > 0) UE_LOG(LogHtsFixtures, Log, TEXT("%d station lamps switched %s"), Switched, bNow ? TEXT("on") : TEXT("off"));
 }
 
 // the same price the pump screen charges, so it follows the career as it loads and the days as they pass
@@ -260,6 +278,24 @@ bool UHtsFixtureSubsystem::SpawnSite(const HtsFixtures::Site& In)
 			C->SetWorldTransform(FTransform(FRotator(0.0, P.Yaw, 0.0), FVector(P.X, P.Y, P.Z) * 100.0, FVector(P.Sx, P.Sy, P.Sz)));
 			C->RegisterComponent();
 			++N;
+		}
+		for (const HtsFixtures::Light& Lt : HtsFixtures::NightLights(S, It->second))
+		{
+			USpotLightComponent* C = NewObject<USpotLightComponent>(A);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetupAttachment(Root);
+			C->SetIntensityUnits(ELightUnits::Lumens);
+			C->SetIntensity(static_cast<float>(Lt.Lumens));
+			C->SetUseTemperature(true);
+			C->SetTemperature(5000.f);              // neutral white LED (design value)
+			C->SetInnerConeAngle(45.f);
+			C->SetOuterConeAngle(75.f);
+			C->SetAttenuationRadius(2500.f);
+			C->SetSourceRadius(15.f);
+			C->SetVisibility(false);
+			C->SetWorldLocationAndRotation(FVector(Lt.X, Lt.Y, Lt.Z) * 100.0, FRotator(-90.0, 0.0, 0.0));
+			C->RegisterComponent();
+			Lamps.Add(C);
 		}
 		// the pad is solid: the kit's slab has no collision of its own, and the ground under it can be 2 m down
 		if (S.PadX > 0.0 && S.PadX <= 100.0 && S.PadY > 0.0 && S.PadY <= 100.0)

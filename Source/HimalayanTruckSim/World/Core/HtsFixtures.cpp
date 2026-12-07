@@ -169,6 +169,33 @@ namespace HtsFixtures
 		return Out;
 	}
 
+	std::vector<Light> NightLights(const Site& S, const std::vector<KitPiece>& Pieces)
+	{
+		// canopy sizes and the lamp head as in make_fuel_station_kit.py (piece_canopy, piece_lamp_post): name, span, clear height
+		struct Roof { const char* Name; double Span, Clear; };
+		static const Roof Roofs[] = { { "FS_Canopy_", 12.0, 5.2 }, { "FS_CanopyHwy_", 15.0, 6.0 }, { "FS_CanopyHill_", 8.0, 5.0 } };
+		std::vector<Light> Out;
+		const auto Add = [&](const KitPiece& P, double Ox, double Oy, double Oz, double Lumens)
+		{
+			const double R = P.Yaw * 3.14159265358979323846 / 180.0;
+			const Placed W = Layout(S, { KitPiece{ P.Mesh, P.X + Ox * std::cos(R) - Oy * std::sin(R), P.Y + Ox * std::sin(R) + Oy * std::cos(R), P.Z + Oz, 0 } })[0];
+			Out.push_back(Light{ W.X, W.Y, W.Z, Lumens });
+		};
+		for (const KitPiece& P : Pieces)
+		{
+			if (P.Mesh == "FS_LampPost") Add(P, 0.0, 1.0, 7.15, 3000.0);               // lumens here and below: design values, about half of a real forecourt (EN 12464-2 pump area 150 lx): the night exposure window clips the pad white above this
+			for (const Roof& R : Roofs)
+			{
+				const std::string Name = R.Name;
+				if (P.Mesh.size() != Name.size() + 1 || P.Mesh.compare(0, Name.size(), Name) != 0) continue;
+				const int Bays = P.Mesh.back() - '0';
+				if (Bays < 1 || Bays > 9) continue;
+				for (int B = 0; B < Bays; ++B) for (double Side : { -1.0, 1.0 }) Add(P, -3.0 * Bays + 3.0 + 6.0 * B, Side * R.Span / 4.0, R.Clear - 0.15, 3500.0);
+			}
+		}
+		return Out;
+	}
+
 	bool OnForecourt(const Site& S, double X, double Y)
 	{
 		if (!std::isfinite(X) || !std::isfinite(Y)) return false;

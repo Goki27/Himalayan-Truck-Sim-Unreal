@@ -35,6 +35,9 @@ private:
 	/** The price boards' slots: filled and kept up to date from the economy. */
 	struct FPriceSlot { TWeakObjectPtr<class UTextRenderComponent> Text; FVector2D At; double Factor; };
 	TArray<FPriceSlot> Prices;
+	/** The stations' lights: on when a driver needs headlights there (dusk, night, fog, heavy rain). */
+	TArray<TWeakObjectPtr<class USpotLightComponent>> Lamps;
+	void SwitchLamps();
 	void WritePrices();
 	/** Sites wait here until the player is near and the ground under them is loaded: props then stand on the ground, not in a cut bank (a trace decides). */
 	TArray<HtsFixtures::Site> Pending;

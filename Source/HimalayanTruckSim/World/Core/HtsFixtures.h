@@ -37,6 +37,9 @@ namespace HtsFixtures
 	struct Ramp { std::vector<double> Pos, Uv; std::vector<int> Index; };   // x y z per vertex (game metres), u v, triangles wound for Unreal
 	/** The concrete ramp from the road to the pad with its side skirts; empty when the rows are unusable. */
 	Ramp Driveway(const Site& S);
+	struct Light { double X = 0, Y = 0, Z = 0, Lumens = 0; };
+	/** The lights of a station at night, shining down: two under each canopy bay, one in each lamp post's head. */
+	std::vector<Light> NightLights(const Site& S, const std::vector<KitPiece>& Pieces);
 	struct Area { double X0 = 0, Y0 = 0, X1 = 0, Y1 = 0; };
 	/** The ground that must stay free of grass: pad and driveway, grown by the margin. */
 	Area Cleared(const Site& S, double MarginM);
