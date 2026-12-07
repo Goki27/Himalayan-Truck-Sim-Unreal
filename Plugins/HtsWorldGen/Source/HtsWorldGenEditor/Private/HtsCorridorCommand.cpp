@@ -489,6 +489,26 @@ namespace
 	}
 	FHtsCommandRegistrar GCorridorGroundUse(TEXT("CorridorGroundUse"), &CorridorGroundUseMain);
 
+	/** -Task=CorridorForest -Terrain=<terrain.json> -Map=<map> -LandCover=<ESA WorldCover tile .tif> [-Material=<instance>] : the tree-cover layer of the corridor's hills (HtsCorridorLevel::SetTreeCover). */
+	int32 CorridorForestMain(const FString& Params)
+	{
+		FString Terrain, Map, Tif, Material = HtsCorridorMaterial::InstancePath;
+		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map) || !FParse::Value(*Params, TEXT("LandCover="), Tif))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorForest -Terrain=<terrain.json> -Map=%s<Name> -LandCover=<tif> [-Material=<path>]"), HtsCorridorLevel::MapFolder);
+			return 1;
+		}
+		FParse::Value(*Params, TEXT("Material="), Material);
+		if (!Material.Contains(TEXT("."))) Material += TEXT(".") + FPackageName::GetShortName(Material);
+		HtsCorridorLevel::FPlan P; FString Err, Info;
+		Terrain = FPaths::ConvertRelativePathToFull(Terrain);
+		if (!HtsCorridorLevel::ReadPlan(Terrain, Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor forest: %s"), *Err); return 3; }
+		if (!HtsCorridorLevel::SetTreeCover(P, Terrain, FPaths::ConvertRelativePathToFull(Tif), Material, Info, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor forest: %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor forest: %s"), *Info);
+		return 0;
+	}
+	FHtsCommandRegistrar GCorridorForest(TEXT("CorridorForest"), &CorridorForestMain);
+
 	/** -Task=CorridorGroundShine [-Max=0..1] : only the ground's specular cap, so the calibrated tints of the corridor instance are not recomputed (CorridorMaterial would). */
 	int32 CorridorGroundShineMain(const FString& Params)
 	{

@@ -13,6 +13,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "HtsCellImport.h"
 #include "HtsCorridorMaterial.h"
+#include "HtsTreeCover.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "FileHelpers.h"
@@ -384,6 +385,27 @@ FVector HtsCorridorLevel::StartWorldCm(const FPlan& P, const TArray<uint16>& Hei
 }
 
 
+	/** A data texture beside the maps: BGRA8 source, linear, BC7 with a mip chain, bilinear, never streamed (Kumaon's ue_import_biome.py). Made or overwritten; not saved. */
+	UTexture2D* LevDataTexture(const FString& Name, int32 Size, const TArray64<uint8>& Bgra, bool& bOutNew)
+	{
+		const FString Path = FString(HtsCorridorLevel::MapFolder) + Name;
+		UPackage* Pkg = CreatePackage(*Path);
+		UTexture2D* T = LoadObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		bOutNew = T == nullptr;
+		if (!T) T = NewObject<UTexture2D>(Pkg, *Name, RF_Public | RF_Standalone | RF_Transactional);
+		T->PreEditChange(nullptr);
+		T->Source.Init(Size, Size, 1, 1, TSF_BGRA8, Bgra.GetData());
+		T->SRGB = false;
+		T->CompressionSettings = TC_BC7;
+		T->MipGenSettings = TMGS_SimpleAverage;
+		T->Filter = TF_Bilinear;
+		T->NeverStream = true;
+		T->PostEditChange();
+		T->MarkPackageDirty();
+		if (bOutNew) FAssetRegistryModule::AssetCreated(T);
+		return T;
+	}
+
 	/** The corridor's ground-use texture (T_<map>_GroundUse beside the map) from CorridorBuild's ground_use files beside the .r16, and the landscape material instance's GroundTex /
 	 *  DataOffsetM / DataSizeM set to it, both saved (G1, 31 Oct: without the layer the instance's grass weight was 1 on the carriageway and grass grew through the road, t8_hairpin_near).
 	 *  Refuses a missing layer, a layer of another square, a material that is not an instance, a parent without the square parameters, and a verge rule that is off. */
@@ -402,24 +424,12 @@ FVector HtsCorridorLevel::StartWorldCm(const FPlan& P, const TArray<uint16>& Hei
 			OutError = TEXT("ground use: the parent material has no DataOffsetM / DataSizeM: regenerate M_HTS_LandscapeAuto with Tools/kumaon/ue_landscape_material.py (the data textures' square is a parameter since 31 Oct)"); return false;
 		}
 		if (!MI->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("VergeBareM"))), VergeBare) || VergeBare < 2.0) { OutError = FString::Printf(TEXT("ground use: the instance's VergeBareM is %.1f (the verge rule is off): run -Task=CorridorMaterial again"), VergeBare); return false; }
-		// the texture: BGRA8 source, linear, BC7 with a mip chain, bilinear, never streamed (Kumaon's ue_import_biome.py)
-		const FString Name = TEXT("T_") + P.Name + TEXT("_GroundUse"), Path = FString(HtsCorridorLevel::MapFolder) + Name;
-		UPackage* Pkg = CreatePackage(*Path);
-		UTexture2D* T = LoadObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		const bool bNew = T == nullptr;
-		if (!T) T = NewObject<UTexture2D>(Pkg, *Name, RF_Public | RF_Standalone | RF_Transactional);
 		TArray64<uint8> Bgra; Bgra.SetNumUninitialized(G.Rgba.Num());
 		for (int64 i = 0; i + 3 < G.Rgba.Num(); i += 4) { Bgra[i] = G.Rgba[i + 2]; Bgra[i + 1] = G.Rgba[i + 1]; Bgra[i + 2] = G.Rgba[i]; Bgra[i + 3] = G.Rgba[i + 3]; }
-		T->PreEditChange(nullptr);
-		T->Source.Init(G.Size, G.Size, 1, 1, TSF_BGRA8, Bgra.GetData());
-		T->SRGB = false;
-		T->CompressionSettings = TC_BC7;
-		T->MipGenSettings = TMGS_SimpleAverage;
-		T->Filter = TF_Bilinear;
-		T->NeverStream = true;
-		T->PostEditChange();
-		T->MarkPackageDirty();
-		if (bNew) FAssetRegistryModule::AssetCreated(T);
+		const FString Name = TEXT("T_") + P.Name + TEXT("_GroundUse"), Path = FString(HtsCorridorLevel::MapFolder) + Name;
+		bool bNew = false;
+		UTexture2D* T = LevDataTexture(Name, G.Size, Bgra, bNew);
+		UPackage* Pkg = T->GetOutermost();
 		MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("GroundTex"))), T);
 		MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("DataOffsetM"))), FLinearColor(float(-P.X0), float(P.Y0), 0.f, 1.f));     // game x = grid x, game y = -grid y: v = 0 at the north edge y0
 		MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("DataSizeM"))), float(SideM));
@@ -448,6 +458,64 @@ FVector HtsCorridorLevel::StartWorldCm(const FPlan& P, const TArray<uint16>& Hei
 		}
 		return false;
 	}
+bool HtsCorridorLevel::ReadGrid(const FString& TerrainJson, HtsGeodesy::FTransverseMercator& Out, FString& OutError)
+{
+	FString Text, Kind;
+	TSharedPtr<FJsonObject> O;
+	const TSharedPtr<FJsonObject>* G = nullptr;
+	HtsGeodesy::FTransverseMercator T;
+	if (!FFileHelper::LoadFileToString(Text, *TerrainJson) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), O) || !O.IsValid() || !O->TryGetObjectField(TEXT("grid"), G)
+		|| !(*G)->TryGetStringField(TEXT("kind"), Kind) || Kind != TEXT("transverse_mercator_ground") || !(*G)->TryGetNumberField(TEXT("lat0"), T.Lat0Deg) || !(*G)->TryGetNumberField(TEXT("lon0"), T.Lon0Deg) || !(*G)->TryGetNumberField(TEXT("k0"), T.K0)
+		|| !(FMath::Abs(T.Lat0Deg) <= 84.0 && FMath::Abs(T.Lon0Deg) <= 180.0 && T.K0 > 0.9 && T.K0 < 1.1))
+	{
+		OutError = FString::Printf(TEXT("%s has no usable \"grid\" (transverse_mercator_ground with lat0, lon0, k0)"), *TerrainJson);
+		return false;
+	}
+	Out = T;
+	return true;
+}
+
+bool HtsCorridorLevel::SetTreeCover(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& MaterialPath, FString& OutInfo, FString& OutError)
+{
+	UMaterialInstanceConstant* MI = Cast<UMaterialInstanceConstant>(LoadObject<UMaterialInterface>(nullptr, *MaterialPath));
+	UMaterial* Parent = MI ? MI->GetMaterial() : nullptr;
+	FLinearColor OffDef; float SizeDef = 0.f; UTexture* TexDef = nullptr;
+	if (!Parent || !Parent->GetVectorParameterDefaultValue(FHashedMaterialParameterInfo(FName(TEXT("DataOffsetM"))), OffDef) || !Parent->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(FName(TEXT("DataSizeM"))), SizeDef)
+		|| !Parent->GetTextureParameterDefaultValue(FHashedMaterialParameterInfo(FName(TEXT("BiomeTex"))), TexDef))
+	{
+		OutError = FString::Printf(TEXT("tree cover: %s must be the corridor's material instance (-Task=CorridorMaterial)"), *MaterialPath);
+		return false;
+	}
+	HtsGeodesy::FTransverseMercator Grid;
+	if (!ReadGrid(TerrainJson, Grid, OutError)) return false;
+	const double SideM = (P.Verts - 1) * P.QuadM;
+	double LatMin, LatMax, LonMin, LonMax;
+	HtsTreeCover::SquareBox(Grid, P.X0, P.Y0, SideM, LatMin, LatMax, LonMin, LonMax);
+	HtsTreeCover::FClassMap Map;
+	// 0.001 deg of margin (about 100 m): the box is taken from points along the edges
+	if (!HtsTreeCover::ReadGeoTiffWindow(LandCoverTif, LatMin - 0.001, LatMax + 0.001, LonMin - 0.001, LonMax + 0.001, Map, OutError)) return false;
+	constexpr int32 Size = 4096;                  // 7.9 m on the 32.5 km square: the data is 10 m
+	TArray<uint8> Cover;
+	if (!HtsTreeCover::BuildCover(Map, Grid, P.X0, P.Y0, SideM, Size, 2, 10, Cover, OutError)) return false;       // WorldCover class 10 = tree cover
+	TArray64<uint8> Bgra; Bgra.SetNumZeroed(int64(Size) * Size * 4);
+	double Sum = 0.0;
+	for (int64 i = 0; i < Cover.Num(); ++i) { Bgra[i * 4 + 2] = Cover[i]; Bgra[i * 4 + 3] = 255; Sum += Cover[i]; }          // R = tree cover (the material takes max(R, G))
+	bool bNew = false;
+	const FString Name = TEXT("T_") + P.Name + TEXT("_TreeCover");
+	UTexture2D* T = LevDataTexture(Name, Size, Bgra, bNew);
+	MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("BiomeTex"))), T);
+	MI->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("DataOffsetM"))), FLinearColor(float(-P.X0), float(P.Y0), 0.f, 1.f));
+	MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(TEXT("DataSizeM"))), float(SideM));
+	for (const HtsCorridorMaterial::FParam& Pm : HtsCorridorMaterial::Params())
+		for (const TCHAR* Forest : { TEXT("RockUnderForest"), TEXT("ForestFloorAmount"), TEXT("ForestStartAltM"), TEXT("ForestFullAltM"), TEXT("CanopyNearM"), TEXT("CanopyFarM") })
+			if (FCString::Strcmp(Pm.Name, Forest) == 0) MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(Pm.Name)), float(Pm.Value));
+	MI->PostEditChange();
+	MI->MarkPackageDirty();
+	if (!UEditorLoadingAndSavingUtils::SavePackages({ T->GetOutermost(), MI->GetOutermost() }, false)) { OutError = TEXT("tree cover: the texture or the material instance could not be saved (see the log)"); return false; }
+	OutInfo = FString::Printf(TEXT("%s: %d x %d texels of %.2f m, %.1f %% tree cover (WorldCover window %d x %d); %s BiomeTex -> it"), *T->GetPathName(), Size, Size, SideM / Size, 100.0 * Sum / (255.0 * Cover.Num()), Map.W, Map.H, *MI->GetPathName());
+	return true;
+}
+
 bool HtsCorridorLevel::SetGroundUse(const FPlan& P, const FString& MaterialPath, FString& OutInfo, FString& OutError)
 {
 	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *MaterialPath);

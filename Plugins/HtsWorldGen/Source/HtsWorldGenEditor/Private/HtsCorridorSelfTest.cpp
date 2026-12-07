@@ -15,6 +15,7 @@
 #include "HtsBridgeAssembler.h"
 #include "HtsBridgeGlue.h"
 #include "HtsAlbedo.h"
+#include "HtsTreeCover.h"
 #include "Engine/StaticMesh.h"
 #include "StaticMeshAttributes.h"
 #include "MeshDescription.h"
@@ -223,6 +224,7 @@ namespace HtsCorridorTests
 #include "HtsBridgeAssemblerTests.inc"
 #include "HtsBridgeGlueTests.inc"
 #include "HtsAlbedoTests.inc"
+#include "HtsTreeCoverTests.inc"
 
 	int32 Main(const FString& Params)
 	{
@@ -247,6 +249,7 @@ namespace HtsCorridorTests
 		BridgeAssembler(C);
 		BridgeGlue(C, Work);
 		AlbedoTint(C);
+		TreeCover(C, Work);
 		CorridorRoads(C, Work);
 		CorridorBridges(C, Work);
 		CorridorSquare(C, Work);

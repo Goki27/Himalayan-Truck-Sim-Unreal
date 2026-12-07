@@ -25,7 +25,7 @@ const TCHAR* const HtsCorridorMaterial::InstancePath = TEXT("/Game/HimalayanTruc
 namespace
 {
 	constexpr double MatGroundSpecularMax = 0.08;
-	constexpr TCHAR MatNoTrees[] = TEXT("the corridor has no tree cover layer yet (the Kumaon biome data does not reach it): the forest floor comes back with that layer");
+	constexpr TCHAR MatForest[] = TEXT("design value: the parent's (Kumaon) figure; where the trees stand comes from the tree-cover layer (-Task=CorridorForest, ESA WorldCover 10 m 2021), not from an altitude belt");
 	constexpr TCHAR MatNoGround[] = TEXT("the data textures: zero until CreateCorridorLevel sets the build's ground-use layer (T_<map>_GroundUse: road distance, bare faces) and its square (DataOffsetM / DataSizeM) on the instance; the Kumaon textures never cover the corridor");
 	constexpr TCHAR MatMacro[] = TEXT("measured conversion: the parent's land-cover variation (two grass textures and a brightness by a Voronoi texture, 900 / 140 m tiles) is sized in Kumaon game metres at 1:19 (Data/Regions/regions.json h_scale 19); at 1:1 the same patches are 19 x larger (patches of a few hundred metres, not 20 m camo, 30 Oct). The Kumaon sizes themselves are design values; the surface texture tiles (grass, rock, 6-14 m) are real size and stay");
 	constexpr TCHAR MatNoFarms[] = TEXT("no farmland data on the corridor: the parent's procedural field patches (Voronoi) are off, gone below all corridor ground (776 m and up), because they read as camo next to real photos (30 Oct); fields come back with a farmland layer (OSM landuse=farmland); FieldSlope* keep their sources for that day");
@@ -45,12 +45,12 @@ const TArray<HtsCorridorMaterial::FParam>& HtsCorridorMaterial::Params()
 		{ TEXT("VerticalScale"), 1.0, TEXT("measured: the corridor is 1:1, world z is the EGM96 height in metres (Docs/ROAD_SOURCE_FORENSICS.md 9.1)") },
 		{ TEXT("RockSlopeStart"), SlopeOf(35.0), TEXT("35 deg: soil-mantled hillslopes stop steepening near 35 deg and bedrock shows beyond (DiBiase et al. 2012, Earth Surf. Process. Landforms 37; Binnie et al. 2007)") },
 		{ TEXT("RockSlopeFull"), SlopeOf(45.0), TEXT("45 deg: design value (full rock); risk: the 30 m DEM smooths cliffs, so steep rock is under-shown") },
-		{ TEXT("RockUnderForest"), 0.0, MatNoTrees },
-		{ TEXT("ForestFloorAmount"), 0.0, MatNoTrees },
-		{ TEXT("ForestStartAltM"), 10000.0, MatNoTrees },
-		{ TEXT("ForestFullAltM"), 11000.0, MatNoTrees },
-		{ TEXT("CanopyNearM"), 1.0e6, MatNoTrees },
-		{ TEXT("CanopyFarM"), 2.0e6, MatNoTrees },
+		{ TEXT("RockUnderForest"), 0.85, MatForest },
+		{ TEXT("ForestFloorAmount"), 0.95, MatForest },
+		{ TEXT("ForestStartAltM"), 10000.0, MatForest },
+		{ TEXT("ForestFullAltM"), 11000.0, MatForest },
+		{ TEXT("CanopyNearM"), 350.0, MatForest },
+		{ TEXT("CanopyFarM"), 1000.0, MatForest },
 		{ TEXT("FieldSlopeStart"), SlopeOf(15.0), TEXT("15 deg: mid-Himalayan farming lies below about 15 deg, 15-35 deg is unsuitable (Chen 2014, Proc. SPIE 9260); Uttarakhand terraces are 10 deg or less (Sen et al. 1997, Pranmati watershed)") },
 		{ TEXT("FieldSlopeFull"), SlopeOf(25.0), TEXT("25 deg: design value (fields fully gone); risk: terraced hillsides read by their overall slope on the 4 m grid") },
 		{ TEXT("FieldAltStartM"), -1000.0, MatNoFarms },

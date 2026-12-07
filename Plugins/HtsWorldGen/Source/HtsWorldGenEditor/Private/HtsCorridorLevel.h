@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HtsGeodesy.h"
 #include "HtsCorridorRoads.h"
 #include "HtsMeshCells.h"
 
@@ -90,6 +91,13 @@ namespace HtsCorridorLevel
 	/** G7 (31 Oct 2026): the ground-use texture T_<map>_GroundUse from the build's ground_use files and the material instance's GroundTex / DataOffsetM / DataSizeM, as CreateLevel sets them, on their
 	 *  own: a material run after the level had wiped the instance (look16) is repaired without re-creating the level. OutInfo = the level step's ground-use line. */
 	bool SetGroundUse(const FPlan& P, const FString& MaterialPath, FString& OutInfo, FString& OutError);
+
+	/** The map grid ("grid": transverse Mercator, WGS 84, lat0 / lon0 / k0) of a terrain.json. */
+	bool ReadGrid(const FString& TerrainJson, HtsGeodesy::FTransverseMercator& Out, FString& OutError);
+
+	/** The forest (7 Dec 2026): the tree-cover texture T_<map>_TreeCover from an ESA WorldCover tile, set as BiomeTex on the corridor's material instance with the forest values of
+	 *  HtsCorridorMaterial::Params(), both saved. Nothing else on the instance changes (its calibrated tints stay). */
+	bool SetTreeCover(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& MaterialPath, FString& OutInfo, FString& OutError);
 
 	/** Opens the saved map again (no other map is touched), loads its streaming proxies and the player start, and checks: one landscape, every component, the collision heights at
 	 *  25 other vertices against the .r16 (one height step), the player start where the plan puts it. With RoadsDir: one road actor per cell, and line traces onto road surface
