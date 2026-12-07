@@ -8,6 +8,16 @@
 - Research before a new system: engine built-ins, GitHub, Fab, the producer's folders; say what was chosen and why.
 - Props break by hit energy as in real life; fixed things (concrete, trees, boulders) never break.
 
+## A model is "done" only when (producer, 7 Dec)
+Say which of these are missing whenever a model is shown.
+- Real size, standing on the ground.
+- Solid or soft as in real life; nothing solid in a lane.
+- Destruction decided: fixed (never breaks) or breakable (`Data/Destruct/props.json` entry + pre-cut pieces).
+- Far versions (LOD) or Nanite; triangles and frame cost written down.
+- Night and rain: its lamps and glass work, its surfaces go wet.
+- No brand or fake text; licence in `CREDITS.md`.
+- Seen and hit in the game, not only in Blender.
+
 ## Proof before "ready"
 - Verify in numbers and in pictures, and look at every picture yourself.
 - A visual result goes next to a real photo of the same thing (open licence, kept outside the project). Compare tool: `claude_temp/sky_p5/sidebyside.ps1`.

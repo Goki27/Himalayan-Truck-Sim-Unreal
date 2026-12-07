@@ -44,6 +44,18 @@ The hills are smooth and bare. The satellite map (ESA WorldCover 2021, measured 
 
 **Not in this plan:** terraced fields, rock texture, rivers.
 
+## D. Make the new things real (not approved, your view)
+
+**D1. Trees solid** - today the truck drives through them. Trunks near roads block the truck and never break.
+
+**D2. House, shop row, puncture shop, backhoe** - real size, solid, never break.
+
+**D3. Hay stack** - the only new one that breaks (entry and pre-cut pieces).
+
+**D4. Monkey, mule, goat** - stand off the road and are never broken apart. Moving out of the way would be a new feature.
+
+**D5. Truck damage** - I found no code for it. It needs its own plan.
+
 ## B. Ponytail from GitHub (3)
 
 ### What you should know
