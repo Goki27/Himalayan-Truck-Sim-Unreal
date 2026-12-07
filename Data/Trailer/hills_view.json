@@ -1,0 +1,9 @@
+{
+ "name": "hills_view",
+ "frame": "truck",
+ "hide_hud": true,
+ "keys": [
+  { "t": 0, "x": -11, "y": 3, "z": 5.0, "yaw": -8, "pitch": -4, "fov": 75 },
+  { "t": 60, "x": -11, "y": 3, "z": 5.0, "yaw": -8, "pitch": -4, "fov": 75 }
+ ]
+}

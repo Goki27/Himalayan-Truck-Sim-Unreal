@@ -2,7 +2,7 @@
 
 ## 7 Dec 2026 (evening): NEW ORDER, plan and approval before building
 - Producer's order: research, plan in points, their view, brainstorm, build only after approval. Repeated work becomes a skill. Their message ended in an empty "3.": ask.
-- Waiting for approval: (A) hills forest plan, (B) ponytail plugin install. Do not build either before that.
+- Plan `Docs/PLAN_SHEET.md`: A (hills) APPROVED, build A1-A3 then stop for the producer's look at A3. B (ponytail) and C (skills) NOT approved.
 - Done today: ground specular cap (08a1f7378, in game). Forest layer reader + `-Task=CorridorForest` (3f2073f0e): 822 self tests pass, NEVER run on the map. MI_HTS_Landscape_Corridor was never committed to git.
 
 

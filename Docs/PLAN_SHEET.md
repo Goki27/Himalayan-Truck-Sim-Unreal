@@ -1,4 +1,4 @@
-# Waiting for your view: 3 plans (A hills, B ponytail, C skills). Nothing is built yet
+# Plan A APPROVED (7 Dec, evening), in work. B ponytail and C skills still wait for your view
 
 Tell me what to change, add or drop, by number. Building starts only after you approve. Times are my guesses.
 

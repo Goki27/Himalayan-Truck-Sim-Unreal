@@ -21,6 +21,13 @@ PLAN = {
     'GT_HTS_Nettle': ('forest_layer_nessels_v2', 0.5, 6000, {}),
 }
 
+# mesh name start -> (scale min, max). The pack's scales stood grass tufts at 0.8 - 1.7 m and bushes at 2.4 m (measured 7 Dec 2026). Design values from the Bageshwar-Kanda road photo
+# (weeds below the guard rail): tufts to 0.5 m, taller tufts, flowers and clumps to 0.9 m, the single bush to 1.7 m.
+SCALE = {
+    'sm_grassgroup01': (0.6, 1.5), 'sm_grassgroup02': (0.6, 1.4), 'sm_grassgroup03': (0.4, 1.0), 'sm_largeplant': (0.6, 1.2), 'sm_flowergroup': (0.6, 1.0),
+    'sm_grass_bush': (0.4, 1.0), 'sm_bush01': (0.8, 1.4),
+}
+
 
 def pp_int(v): return unreal.PerPlatformInt(default=int(v))
 def pp_float(v): return unreal.PerPlatformFloat(default=float(v))
@@ -45,6 +52,9 @@ for name, (src, factor, cap, over) in PLAN.items():
         if end > 0 and end < start: end = start + 1000                      # (the pack has an entry with start 10000 > end 8000)
         if end > 0: end = min(end, cap)
         if end > 0 and start > end: start = int(end * 0.8)
+        for part, (lo, hi) in SCALE.items():
+            if mn.startswith(part):
+                for axis in ('scale_x', 'scale_y', 'scale_z'): v.set_editor_property(axis, unreal.FloatInterval(lo, hi))
         v.set_editor_property('grass_density', pp_float(dens * f))
         v.set_editor_property('start_cull_distance', pp_int(start))
         v.set_editor_property('end_cull_distance', pp_int(end))
