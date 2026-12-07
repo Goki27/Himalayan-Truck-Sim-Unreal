@@ -15,6 +15,7 @@
 //   queues    : only the vehicle at the head of an approach competes. One queued behind a vehicle that has to wait cannot get there first, so
 //               the others do not wait for it (four arms each waiting for the second car of the next would never move).
 //   keep clear: never enter when the road beyond cannot take the whole vehicle (no standing in a junction).
+//   held      : a vehicle the world holds at its line (JunctionVehicle::bHeld) is nobody's rival while it can still stop.
 //   committed : a vehicle that can no longer stop goes on, and the others make room for it whatever their priority.
 //   patience  : after a long wait the gap and keep-clear rules relax step by step, so a junction never locks for ever.
 // Every arrival time is reckoned the same way for every vehicle, its own included: accelerating from its speed towards the speed it may carry.
@@ -46,6 +47,12 @@ namespace Hts
 		/** A ghost gets a verdict (what would the control say if it were there now?) but is not seen by anybody else: it does not hold up the vehicles that are
 		 *  really there. Used for a vehicle that is still some way from this junction. */
 		bool bGhost = false;
+		/** The world holds it at its line for a rule this control does not know (junction metering, the entry reservation): it gets a verdict, but nobody
+		 *  gives way to it while it can still stop. Giving way to it is a circle: the one it waits for may be the one giving way. */
+		bool bHeld = false;
+		/** Seconds somebody has stood waiting for this vehicle's road to clear (the entry reservation of a one-lane road). Its own wait counts as at least that
+		 *  long: the queue that keeps him out must not wait for its turn from the start, vehicle by vehicle. */
+		double HoldsUpFor = 0.0;
 		/** For a ghost: seconds the vehicle it stands for has been standing (0 when it is rolling). First come, first served counts that time, so two vehicles that each
 		 *  hold the other's junction (they stand before their own for the one beyond) do not wait for each other for ever: the one that has stood longer goes first. */
 		double StoodFor = 0.0;

@@ -1014,6 +1014,25 @@ namespace Hts
 		}
 		Lap(2);
 
+		// junction metering: a heavy vehicle does not enter an arm closed to heavies at its far end, and one coming in on an arm without the window does not
+		// enter at all: it waits at this junction's line
+		const auto MeterStops = [this, &N](const WorldVehicle& W, int Road, int Dir)
+		{
+			if (!Params.bMeterJunctions || W.Connector < 0 || W.Brain.Type == nullptr || !W.Brain.Type->bHeavy) return false;
+			const NetConnector& C = N.Connector(W.Connector);
+			return HeavyClosed.count({ C.ToRoad, C.ToEnd == 0 ? 1 : -1 }) != 0 || MeterHolds(C.Junction, Road, Dir);
+		};
+
+		// how long somebody has stood waiting for a road to clear, by the road and the direction of those he waits for
+		std::map<std::pair<int, int>, double> HoldsUp;
+		for (const auto& Wp : Vehicles)
+		{
+			if (!Params.bReserveEntry || Wp->bRemove || !Wp->bEntryHeld || Wp->Connector < 0) continue;
+			const NetConnector& C = N.Connector(Wp->Connector);
+			double& H = HoldsUp[{ C.ToRoad, C.ToEnd == 0 ? -1 : 1 }];
+			H = Max(H, Wp->StandFor);
+		}
+
 		// route choice on the way to a junction, then the junction control for everybody near one
 		JunctionVehicles.clear();
 		for (size_t I = 0; I < Vehicles.size(); ++I)
@@ -1054,6 +1073,10 @@ namespace Hts
 			JV.VWanted = B.CruiseSpeed();
 			if (!bPath)
 			{
+				// held at its line by a world rule (the entry reservation as of the last step): nobody at the junction gives way to it
+				JV.bHeld = (Params.bReserveEntry && W.bEntryHeld) || MeterStops(W, Me.Road, Me.Dir);
+				const auto Hu = HoldsUp.find({ Me.Road, Me.Dir });
+				if (Hu != HoldsUp.end()) JV.HoldsUpFor = Hu->second;
 				const double Limit = N.SpeedLimitMs(Me.Road, Me.S);
 				if (Limit > 0.0) JV.VWanted = Min(JV.VWanted, Limit);
 			}
@@ -1071,6 +1094,8 @@ namespace Hts
 				JunctionVehicle Virtual = JV;
 				Virtual.Id = Me.Id + VirtualOffset;
 				Virtual.Owner = Me.Id;
+				Virtual.bHeld = false; // the hold is at this junction's line, not at the next one's
+				Virtual.HoldsUpFor = 0.0;
 				Virtual.RoadId = From.ToRoad;
 				Virtual.Dir = ToDir;
 				Virtual.S = ToDir > 0 ? -Remaining : RoadLength(From.ToRoad) + Remaining;
@@ -1211,12 +1236,7 @@ namespace Hts
 				}
 				if (W.bEntryHeld) StopFinal = Min(StopFinal, Max(FrontToEnd - Params.Junction.StopMargin - Cn.Setback, 0.0));
 			}
-			// junction metering: a heavy vehicle does not enter an arm closed to heavies at its far end (it waits at this junction's line)
-			if (!bPath && Params.bMeterJunctions && W.Connector >= 0 && B.Type != nullptr && B.Type->bHeavy &&
-				HeavyClosed.count({ N.Connector(W.Connector).ToRoad, N.Connector(W.Connector).ToEnd == 0 ? 1 : -1 }) != 0)
-				StopFinal = Min(StopFinal, Max(FrontToEnd - Params.Junction.StopMargin - N.Connector(W.Connector).Setback, 0.0));
-			// and one coming in on an arm without the window waits at the stop line
-			if (!bPath && Params.bMeterJunctions && W.Connector >= 0 && B.Type != nullptr && B.Type->bHeavy && MeterHolds(N.Connector(W.Connector).Junction, Me.Road, Me.Dir))
+			if (!bPath && MeterStops(W, Me.Road, Me.Dir))
 				StopFinal = Min(StopFinal, Max(FrontToEnd - Params.Junction.StopMargin - N.Connector(W.Connector).Setback, 0.0));
 			bool bGuardBinding = false;
 			if (I < GuardStopIn.size() && GuardStopIn[I] < StopFinal && Time >= W.GuardExemptUntil)

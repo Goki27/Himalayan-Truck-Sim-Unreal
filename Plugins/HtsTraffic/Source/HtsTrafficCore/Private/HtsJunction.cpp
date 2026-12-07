@@ -119,6 +119,7 @@ namespace Hts
 			if (L < 0) return false;
 			const int LeaderId = (*Vs)[static_cast<size_t>(L)].Id;
 			if ((*Vs)[static_cast<size_t>(L)].Who() == ExceptId) return true;
+			if ((*Vs)[static_cast<size_t>(L)].bHeld && !IsCommitted((*Vs)[static_cast<size_t>(L)])) return true;
 			// the leader's verdict of this step when it has one, else what it was held by at the last step
 			const auto It = Verdicts.find(LeaderId);
 			if (It != Verdicts.end())
@@ -128,7 +129,7 @@ namespace Hts
 			else
 			{
 				const auto Wt = Waits.find(LeaderId);
-				if (Wt != Waits.end() && Wt->second.BlockedSince >= 0.0) return true;
+				if (Wt != Waits.end() && Wt->second.BlockedSince >= 0.0 && !Wt->second.bGranted) return true;
 			}
 			VehicleIndex = L;
 		}
@@ -225,6 +226,10 @@ namespace Hts
 			if (Net->IsConnectorRoad(V.RoadId))
 			{
 				Inside[Net->ConnectorOfRoad(V.RoadId)].push_back(static_cast<int>(I));
+				const auto In = Waits.find(V.Id);
+				if (In != Waits.end()) In->second.BlockedSince = In->second.ClaimUntil = -1.0; // it has got in: the patience starts again at the next junction
+				const auto Cl = Claim.find(Net->Connector(Net->ConnectorOfRoad(V.RoadId)).Junction);
+				if (Cl != Claim.end() && Cl->second.second == V.Id) Claim.erase(Cl); // and the turn is free for the next one
 				continue;
 			}
 			if (!V.bGhost) RoadVehicles[V.RoadId].push_back(static_cast<int>(I));
@@ -257,12 +262,12 @@ namespace Hts
 		{
 			if (LeaderOf[static_cast<size_t>(A.Index)] >= 0) continue; // a vehicle in a queue cannot move before the one ahead of it
 			const JunctionVehicle& X = Vehicles[static_cast<size_t>(A.Index)];
-			if (X.bGhost) continue;
+			if (X.bGhost || X.bHeld) continue; // a held vehicle cannot use the turn
 			const auto It = Waits.find(X.Id);
-			if (It == Waits.end() || It->second.BlockedSince < 0.0) continue;
+			if (It == Waits.end() || It->second.BlockedSince < 0.0 || It->second.bGranted) continue; // told to go: the turn is not what it lacks
 			const auto Held = Claim.find(Net->Connector(X.Connector).Junction);
 			if (Held != Claim.end() && Held->second.first > Now && Held->second.second != X.Id) continue; // somebody else has been let through and is on the way
-			const double Waited = Now - It->second.BlockedSince;
+			const double Waited = Max(Now - It->second.BlockedSince, X.HoldsUpFor);
 			if (Waited <= 0.0) continue;
 			std::pair<double, int>& S = Senior[Net->Connector(X.Connector).Junction];
 			if (S.second == 0 || Waited > S.first || (Waited == S.first && X.Id < S.second))
@@ -326,7 +331,7 @@ namespace Hts
 		// stop sign: a full stop first
 		if (Why == Reason::None && Control == ControlKind::Stop && !W.bStopped) Why = Reason::StopSign;
 
-		const double Waited = W.BlockedSince >= 0.0 ? Now - W.BlockedSince : 0.0;
+		const double Waited = W.BlockedSince >= 0.0 ? Max(Now - W.BlockedSince, X.HoldsUpFor) : 0.0;
 		const double Relax = Waited <= Params.PatienceStart ? 1.0 : Max(0.25, 1.0 - (Waited - Params.PatienceStart) / (Params.PatienceFull - Params.PatienceStart));
 		const double Hyst = W.bGranted ? 0.6 : 1.0; // a vehicle that was given the go keeps it against a marginal change
 		bool bForced = W.ClaimUntil > Now; // let through a moment ago and not there yet
@@ -382,6 +387,7 @@ namespace Hts
 			{
 				const JunctionVehicle& Z = (*Vs)[static_cast<size_t>(Zi)];
 				if (Z.Who() == X.Who()) continue;
+				if (Z.bHeld && !IsCommitted(Z)) continue; // the world holds it at its line: it is not coming
 				if (IsSignalised(Fi) && ColorOf(Fi, Now) == SignalColor::Red && !IsCommitted(Z)) continue; // it waits at a red light: the phases keep us apart
 				if (IsBlocked(Zi, X.Who()))
 				{
@@ -454,6 +460,15 @@ namespace Hts
 			}
 		}
 
+		// let through by patience: the right of way is its own from now until it is in, also while it still waits for one that is rolling in (the others must
+		// see the claim to stop for it, else a steady stream holds a side road for ever). Not when its way out is blocked: they would wait for a vehicle
+		// that cannot go
+		if (bForced && W.ClaimUntil <= Now && (Why == Reason::None || Why == Reason::Priority || Why == Reason::Occupied))
+		{
+			W.ClaimUntil = Now + Params.ClaimTime;
+			Claim[C.Junction] = std::make_pair(W.ClaimUntil, X.Id);
+		}
+
 		if (Why != Reason::None)
 		{
 			Out.bStop = true;
@@ -468,13 +483,10 @@ namespace Hts
 		else
 		{
 			if (W.BlockedSince >= 0.0) LongestWaitSeen = Max(LongestWaitSeen, Now - W.BlockedSince);
-			if (bForced && W.ClaimUntil <= Now)
-			{
-				W.ClaimUntil = Now + Params.ClaimTime; // let through by patience: the right of way stays with it until it is in
-				Claim[C.Junction] = std::make_pair(W.ClaimUntil, X.Id);
-			}
 			W.bGranted = true;
-			W.BlockedSince = -1.0;
+			// near its line the patience runs on until it is in the junction: a 'go' of a tick, or a creep of a metre, gets nobody in. Further out and rolling
+			// it has not been waiting at the junction, so it starts again
+			if (X.V >= 1.0 && FrontToEnd > 15.0) W.BlockedSince = -1.0;
 		}
 		return Out;
 	}

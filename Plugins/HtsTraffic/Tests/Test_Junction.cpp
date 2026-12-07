@@ -869,6 +869,198 @@ HTS_TEST(Junction_AVehicleAheadOnTheExitRoadDoesNotWaitForOneThatComesOutBehindH
 	HTS_CHECK_MSG(R3.JC.VerdictFor(1).bStop && R3.JC.VerdictFor(1).Why == JunctionVerdict::Reason::Occupied, "without the rule X waits for the vehicle behind him");
 }
 
+HTS_TEST(Junction_NobodyGivesWayToAVehicleTheWorldHoldsAtItsLine)
+{
+	// the main road has the right of way; its vehicle stands at the line because the world holds it there (metering, entry reservation). The minor road goes.
+	Rig R(TJunction());
+	const int Kminor = R.Conn(2, 0), Kmain = R.Conn(1, 0);
+	HTS_REQUIRE(Kminor >= 0 && Kmain >= 0);
+	JunctionVehicle Major = R.Approach(2, Kmain, 0.7, 0.0);
+	R.JC.Step(0.0, { R.Approach(1, Kminor, 0.7, 0.0), Major });
+	HTS_REQUIRE(R.JC.VerdictFor(1).bStop); // the set-up: without the hold the minor road waits for it
+	Rig R2(TJunction());
+	Major.bHeld = true;
+	R2.JC.Step(0.0, { R2.Approach(1, Kminor, 0.7, 0.0), Major });
+	HTS_CHECK_MSG(!R2.JC.VerdictFor(1).bStop, "gives way to a vehicle that cannot move");
+	// the vehicle queued behind the held one cannot get there first either
+	Rig R3(TJunction());
+	R3.JC.Step(0.0, { R3.Approach(1, Kminor, 0.7, 0.0), Major, R3.Approach(3, Kmain, 9.0, 0.0) });
+	HTS_CHECK_MSG(!R3.JC.VerdictFor(1).bStop, "gives way to a vehicle queued behind a held one");
+	// but one that is too fast to stop is on its way whatever the world wants: room is made for it
+	Rig R4(TJunction());
+	JunctionVehicle Fast = R4.Approach(2, Kmain, 3.0, 12.0);
+	Fast.bHeld = true;
+	R4.JC.Step(0.0, { R4.Approach(1, Kminor, 0.7, 0.0), Fast });
+	HTS_CHECK_MSG(R4.JC.VerdictFor(1).bStop, "drives into a vehicle that cannot stop");
+}
+
+HTS_TEST(Junction_AHeldVehicleDoesNotTakeThePatienceTurn)
+{
+	// a main road vehicle that never moves, and two minor ones that wait for it, from opposite sides. The one that has waited longer is held by the world:
+	// the patience turn must go to the other one, else it stands as long as the hold lasts
+	Rig R(MakeStar({ 0.0, Pi2, Pi, 3.0 * Pi2 }, { 0, 1, 0, 1 }, ControlKind::Priority, std::vector<ControlKind>(4, ControlKind::Priority)));
+	const int Kz = R.Conn(0, 2), Kh = R.Conn(1, 3), Kf = R.Conn(3, 1);
+	HTS_REQUIRE(Kz >= 0 && Kh >= 0 && Kf >= 0);
+	const JunctionVehicle Z = R.Approach(1, Kz, 0.7, 0.0), F = R.Approach(3, Kf, 0.7, 0.0);
+	JunctionVehicle H = R.Approach(2, Kh, 0.7, 0.0);
+	H.bHeld = true;
+	R.JC.Step(0.0, { Z, H });
+	HTS_REQUIRE(R.JC.VerdictFor(2).bStop);
+	bool bWent = false;
+	for (double T = 1.0; T <= R.JC.Parameters().PatienceFull + 3.0 && !bWent; T += 0.5)
+	{
+		R.JC.Step(T, { Z, H, F });
+		bWent = !R.JC.VerdictFor(3).bStop;
+		if (T < 2.0) HTS_REQUIRE(!bWent); // it does have to give way
+	}
+	HTS_CHECK_MSG(bWent, "the free vehicle never gets the patience turn");
+}
+
+HTS_TEST(JunctionProperty_HeldVehiclesNeverStopTheOthersFromGettingATurn)
+{
+	// vehicles that never move, some of them held by the world, some becoming held or free while they wait: whenever one is free, a free one is told to
+	// go within the longest patience, whatever the layout
+	Rng Rn(HtsTest::G.Seed + 91);
+	const std::vector<RoadGraph> Graphs = { TJunction(), CrossRoads(), MakeFiveArm() };
+	for (const RoadGraph& Gr : Graphs)
+	{
+		for (int Round = 0; Round < 400 * HtsTest::G.Scale; ++Round)
+		{
+			Rig R(Gr);
+			std::vector<JunctionVehicle> Vs;
+			std::vector<int> UsedRoads;
+			const int N = Rn.RangeInt(2, 9);
+			for (int I = 0; I < N; ++I)
+			{
+				const int K = Rn.RangeInt(0, R.Net.ConnectorCount() - 1);
+				const int FromRoad = R.Net.Connector(K).FromRoad;
+				bool bUsed = false;
+				for (int U : UsedRoads) bUsed |= U == FromRoad;
+				if (bUsed) continue;
+				UsedRoads.push_back(FromRoad);
+				Vs.push_back(R.Approach(I + 1, K, Rn.Range(0.7, 3.0), 0.0));
+				Vs.back().bHeld = Vs.size() > 1 && Rn.RangeInt(0, 2) == 0;
+			}
+			const int Flip = Rn.RangeInt(1, static_cast<int>(Vs.size())) - 1; // this one changes its hold part way
+			const double FlipAt = Rn.Range(5.0, 40.0);
+			bool bFreeWent = false, bFlipped = false;
+			for (double T = 0.0; T <= 110.0 && !bFreeWent; T += 1.0)
+			{
+				if (Flip > 0 && !bFlipped && T >= FlipAt) { Vs[static_cast<size_t>(Flip)].bHeld = !Vs[static_cast<size_t>(Flip)].bHeld; bFlipped = true; }
+				R.JC.Step(T, Vs);
+				for (const JunctionVehicle& V : Vs) bFreeWent |= !V.bHeld && !R.JC.VerdictFor(V.Id).bStop;
+			}
+			if (!bFreeWent)
+			{
+				HTS_FAIL("round " + std::to_string(Round) + ": " + std::to_string(Vs.size()) + " standing vehicles, no free one ever goes");
+				return;
+			}
+		}
+	}
+}
+
+HTS_TEST(Junction_ASteadyPriorityStreamCannotHoldTheMinorRoadForEver)
+{
+	// a main road vehicle every 4 s at 10 m/s; they brake when the control tells them to and drive on past the line when it does not. The waiting vehicle
+	// gets its turn soon after the longest patience, not before, because the ones coming are made to stop for it. Every 10 s there is one tick with nothing
+	// coming and it creeps: a 'go' too short to get in on must not start the patience again
+	Rig R(TJunction());
+	const int Kminor = R.Conn(2, 0), Kmain = R.Conn(1, 0);
+	HTS_REQUIRE(Kminor >= 0 && Kmain >= 0);
+	const JunctionVehicle Minor = R.Approach(1, Kminor, 0.7, 0.0);
+	const double Full = R.JC.Parameters().PatienceFull, Dt = 0.1;
+	struct Car { int Id; double Dist, V; };
+	std::vector<Car> Main;
+	double WentAt = -1.0;
+	int Next = 10, Free = 0;
+	for (int I = 0; I < static_cast<int>((Full + 40.0) / Dt) && WentAt < 0.0; ++I)
+	{
+		if (I % 40 == 0) Main.push_back({ Next++, 70.0, 10.0 });
+		const bool bBlink = I % 100 == 99;
+		std::vector<JunctionVehicle> Vs = { Minor };
+		if (bBlink) Vs[0].V = 1.5; // it starts to creep forward
+		if (!bBlink) for (const Car& C : Main) Vs.push_back(R.Approach(C.Id, Kmain, C.Dist, C.V));
+		R.JC.Step(I * Dt, Vs);
+		Free = R.JC.VerdictFor(1).bStop ? 0 : Free + 1;
+		if (Free >= 10) WentAt = (I - 9) * Dt; // a whole second of 'go': it is away
+		for (size_t K = 0; K < Main.size(); ++K)
+		{
+			Car& C = Main[K];
+			const JunctionVerdict& Vd = R.JC.VerdictFor(C.Id);
+			double Room = Vd.bStop ? Vd.StopIn : 1.0e9;
+			if (K > 0) Room = Min(Room, C.Dist - Main[K - 1].Dist - 6.0); // behind the one ahead
+			const double Target = std::sqrt(2.0 * 1.5 * Max(Room - 0.5, 0.0)); // eases off to stand there, as the driver does
+			C.V = Max(Min(Min(C.V + 2.0 * Dt, 10.0), Target), Max(C.V - 6.0 * Dt, 0.0));
+			C.Dist -= C.V * Dt;
+		}
+		while (!Main.empty() && Main.front().Dist < 0.0) Main.erase(Main.begin()); // it is through
+	}
+	HTS_CHECK_MSG(WentAt >= Full && WentAt <= Full + 15.0, "went at " + Show(WentAt));
+}
+
+HTS_TEST(Junction_AVehicleToldToGoThatStaysPutDoesNotTakeOverTheJunction)
+{
+	// the minor vehicle waits once, is then told to go and does not move (something the control does not know holds it). A main road vehicle that comes
+	// to its line long after is not made to wait for it
+	Rig R(TJunction());
+	const int Kminor = R.Conn(2, 0), Kmain = R.Conn(1, 0);
+	HTS_REQUIRE(Kminor >= 0 && Kmain >= 0);
+	const JunctionVehicle Minor = R.Approach(1, Kminor, 0.7, 0.0);
+	R.JC.Step(0.0, { Minor, R.Approach(2, Kmain, 20.0, 8.0) });
+	HTS_REQUIRE(R.JC.VerdictFor(1).bStop);
+	for (double T = 0.5; T < 60.0; T += 0.5) R.JC.Step(T, { Minor });
+	HTS_REQUIRE(!R.JC.VerdictFor(1).bStop);
+	// it has waited, so it may hold the main road for one claim; but not for longer than that
+	double MainWent = -1.0;
+	for (double T = 60.0; T < 200.0 && MainWent < 0.0; T += 0.5)
+	{
+		R.JC.Step(T, { Minor, R.Approach(3, Kmain, 0.7, 0.0) });
+		if (!R.JC.VerdictFor(3).bStop && T > 60.0) MainWent = T;
+	}
+	HTS_CHECK_MSG(MainWent > 0.0 && MainWent <= 60.0 + R.JC.Parameters().ClaimTime + 2.0, "the main road went at " + Show(MainWent));
+}
+
+HTS_TEST(Junction_AQueueThatKeepsSomebodyOutOfItsRoadGetsItsTurnAtOnce)
+{
+	// the main road vehicle never moves; two minor ones wait, one behind the other, and somebody has stood 50 s until their road is clear. The first gets the
+	// patience turn at once, and the second one as soon as the first is in the junction and away (not when the first one's claim runs out)
+	for (const double HoldsUp : { 0.0, 50.0 })
+	{
+		Rig R(TJunction());
+		const int Kminor = R.Conn(2, 0), Kmain = R.Conn(1, 0);
+		HTS_REQUIRE(Kminor >= 0 && Kmain >= 0);
+		const JunctionVehicle Major = R.Approach(9, Kmain, 0.7, 0.0);
+		JunctionVehicle A = R.Approach(1, Kminor, 0.7, 0.0), B = R.Approach(2, Kminor, 7.0, 0.0);
+		A.HoldsUpFor = B.HoldsUpFor = HoldsUp;
+		for (double T = 0.0; T < 2.0; T += 0.5) R.JC.Step(T, { Major, A, B });
+		HTS_CHECK_MSG(R.JC.VerdictFor(1).bStop == (HoldsUp == 0.0), "first of the queue, somebody held up for " + Show(HoldsUp));
+		if (HoldsUp == 0.0) continue;
+		R.JC.Step(2.0, { Major, R.Inside(1, Kminor, 2.0, 3.0), B });
+		B = R.Approach(2, Kminor, 0.7, 0.0);
+		B.HoldsUpFor = HoldsUp;
+		for (double T = 4.0; T < 6.0; T += 0.5) R.JC.Step(T, { Major, B });
+		HTS_CHECK_MSG(!R.JC.VerdictFor(2).bStop, "the second of the queue waits for the first one's claim");
+	}
+}
+
+HTS_TEST(Junction_AVehicleBehindOneThatWasToldToGoIsNotQueued)
+{
+	// L waits for the road beyond to clear and is then told to go; F follows it. X, nearer to its own line and so decided before L, must reckon with F:
+	// L waited once, but it is not waiting now
+	Rig R(TJunction());
+	const int Kminor = R.Conn(2, 0), Kmain = R.Conn(1, 0);
+	HTS_REQUIRE(Kminor >= 0 && Kmain >= 0);
+	const JunctionVehicle L = R.Approach(2, Kmain, 3.0, 0.0), F = R.Approach(3, Kmain, 10.0, 0.0), X = R.Approach(1, Kminor, 0.7, 0.0);
+	R.JC.Step(0.0, { L, F, R.Beyond(9, Kmain, 2.5, 0.0) });
+	HTS_REQUIRE(R.JC.VerdictFor(2).bStop);
+	R.JC.DebugId = 1;
+	R.JC.Step(0.5, { L, F, X });
+	HTS_CHECK_MSG(R.JC.DebugText.find("#3 (conn " + std::to_string(Kmain) + "): queued") != std::string::npos, "while L waits F is queued: " + R.JC.DebugText);
+	HTS_REQUIRE(!R.JC.VerdictFor(2).bStop);
+	R.JC.Step(1.0, { L, F, X });
+	HTS_CHECK_MSG(R.JC.DebugText.find("queued") == std::string::npos, R.JC.DebugText);
+}
+
 HTS_TEST(Junction_AGhostStandsInLineAsLongAsItsVehicleHasStood)
 {
 	// two equal movements that cross: a real vehicle has stood at its line since t = 0; the ghost of a vehicle that has stood for 30 s elsewhere goes before it

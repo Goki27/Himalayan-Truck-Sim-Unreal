@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -617,6 +618,53 @@ HTS_TEST(Corridor_TheRealGraphLoadsWhole)
 #ifndef __SANITIZE_ADDRESS__ // the address sanitizer runs about ten times slower: no timing there
 	HTS_CHECK_MSG(C.LoadSeconds < 10.0, "load " + Show(C.LoadSeconds) + " s");
 #endif
+}
+
+HTS_TEST(Corridor_NobodyStandsLongAtJunction241)
+{
+	// 7 Dec 2026: vehicles stood up to 118 s at junction 241 (roads 412, 413, 291). One vehicle per 8 s into each arm for 300 s. The bound is one metering
+	// window and the longest junction patience: a vehicle waits for the other arm's window, then at worst for the patience turn. Seed 1 is the case that was
+	// found; with seed 7 a car waits for the queue on the one-lane road 291 to come out (120 s before the queue inherited his wait).
+	CorridorData& C = TheCorridor();
+	GV_REQUIRE_MSG(C.bOk, C.Why);
+	Network Net;
+	FaultList NF;
+	HTS_REQUIRE(Net.Build(C.G, NetworkOptions(), NF));
+	for (const uint64_t Seed : { 1ull, 7ull })
+	{
+		WorldParams Params;
+		Params.Seed = Seed;
+		const double Bound = Params.MeterWindow + Params.Junction.PatienceFull;
+		TrafficWorld W;
+		W.Init(Net, Params);
+		struct Feed { int Road, Dir; double S; };
+		const Feed Feeds[] = { { 412, 1, 300.0 }, { 413, -1, 150.0 }, { 291, -1, 80.0 } };
+		std::map<int, double> Still;
+		double Worst = 0.0;
+		int WorstRoad = -1, Through = 0;
+		std::map<int, int> Last;
+		for (int I = 0; I < 6000; ++I)
+		{
+			if (I % 160 == 0)
+				for (const Feed& F : Feeds) W.SpawnRandom(F.Road, F.Dir, std::min(F.S, Net.RoadOf(F.Road).Length() - 5.0), 5.0);
+			W.Step(0.05);
+			for (int V = 0; V < W.VehicleCount(); ++V)
+			{
+				const Driver& B = W.VehicleAt(V).Brain;
+				const bool bNear = (B.RoadId == 412 && B.S > 450.0) || (B.RoadId == 413 && B.S < 80.0) || (B.RoadId == 291 && B.S < 60.0);
+				double& T = Still[B.Id];
+				T = bNear && std::fabs(B.V) < 0.3 ? T + 0.05 : 0.0;
+				if (T > Worst) { Worst = T; WorstRoad = B.RoadId; }
+				const int Was = Last.count(B.Id) ? Last[B.Id] : -1;
+				if (Was >= 0 && Was != B.RoadId && Net.IsConnectorRoad(B.RoadId)) ++Through;
+				Last[B.Id] = B.RoadId;
+			}
+		}
+		std::printf("    seed %d: longest standstill %.0f s (road %d), %d drove into the junction, %d contacts\n", static_cast<int>(Seed), Worst, WorstRoad, Through, W.Stats().Contacts);
+		HTS_CHECK_MSG(Worst <= Bound, "stood " + Show(Worst) + " s on road " + Show(WorstRoad));
+		HTS_CHECK_MSG(Through >= 60, Show(Through));
+		HTS_CHECK_MSG(W.Stats().Contacts == 0, Show(W.Stats().Contacts));
+	}
 }
 
 HTS_TEST(Corridor_NearestRoadPutsAFallenTruckBackOnRoad208)
