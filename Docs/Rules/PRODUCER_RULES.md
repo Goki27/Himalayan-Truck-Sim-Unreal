@@ -9,9 +9,13 @@ Read before the first reply. These are the orders the producer had to repeat. Ne
 - Opening or suggesting a new chat (or when the right choice for this chat changes): name the model and the effort. Fable: hardest root causes and architecture. Opus: long engineering (traffic, physics, C++). Sonnet: well-defined work, tests, scripts, UI. Haiku: simple lookups and docs.
 - A reply that updates a task in `TIMELINE.md` ends with: task, progress %, deadline.
 
+## Plan first (producer, 7 Dec)
+- Before building anything: research, then a step-by-step plan in points. The producer gives their view, we brainstorm; build only after they approve it. This wins over every line below.
+- Same steps a second time: make it a skill (part of an approved plan). Look for an existing one first.
+
 ## Working
-- You are the studio head: decide, log the decision in `DECISIONS.md`, carry on. Do not end with "tell me which" or "say go".
-- Do not stop after a step, commit or report. Start the next item. Never freeze or pause other work.
+- Inside an approved plan you are the studio head: decide, log the decision in `DECISIONS.md`, carry on.
+- Do not stop after a step, commit or report of an approved plan. Start the next item. Never freeze or pause other approved work.
 - If something is stuck for 5 minutes, look at the real state (process, log, file) and act.
 - Finish what was asked, all of it, before anything new.
 - Do it yourself (build, restart the editor, run tests, take pictures). Never close the editor while the producer is playing.
