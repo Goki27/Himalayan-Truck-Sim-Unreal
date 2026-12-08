@@ -1,84 +1,105 @@
-# 7 Dec night: A3b and D1-D3 built, waiting for your look. B and C still wait for your view
+# Himalayan Truck Sim: production board
 
-Tell me what to change, add or drop, by number. Building starts only after you approve. Times are my guesses.
+Updated 8 Dec 2026. One item open at a time: finished, you drive it, you say yes, then the next.
 
-## A. Hills for the trailer (5)
+**Status:** ✅ accepted by you · 🟢 in the game, not signed off · 🟡 part built · ⬜ not started
 
-### Why
-The hills are smooth and bare. The satellite map (ESA WorldCover 2021, measured over our square) says 68 % is trees, 27 % grass, 4 % crops.
+## Milestones
 
-**Settings (set once):**
-- Season: **October, greener** (your choice, 7 Dec)
-- Forest in patches where the map says, not solid green
-- Speed to keep at 1080p: 60 fps highway, 45 fps hairpin (`PERFORMANCE.md`)
-- Trees stay off the road and verge, and do not break
-- First place: the hairpin above Kosi (trailer spot)
+| | Milestone | What it means | Where we are |
+|---|---|---|---|
+| **M1** | **One road, finished** (Almora - Ranikhet, 1:1) | Drive it for 30 minutes and nothing looks or acts fake | **open now** |
+| M2 | Trailer | 60 to 90 s from real game footage; launch in the new year | plan and camera tool only |
+| M3 | The wider map | Uttarakhand, then Himachal, Ladakh, Nepal | roads barely started |
+| M4 | Release | Packaged game, store page, licences cleared | not started |
 
-**A1. Roadside grass** - it looks far too tall
-- Measure the game's grass, compare with a real roadside photo, set the height.
-- Test: before / after picture. About 1 hour.
+## NOW: trees on the whole corridor
 
-**A2. Forest ground layer** - forest floor near, dark green canopy colour far
-- Code is ready and passes its tests; it has never run on the real map.
-- Changes one material file (backup first) and adds one texture, about 22 MB.
-- Test: before / after next to a real photo, frame time. About 1 to 2 hours.
+| Step | State |
+|---|---|
+| New chir pine from your pictures | 🟢 |
+| 3.57 million trees placed, 87,822 solid beside roads (counted in the saved map) | 🟢 |
+| Trunks off every road, no branch in the truck space (checked on the positions) | 🟢 |
+| Speed and pictures at four places | 🟢 |
+| **You drive it and say what is wrong** | ⬜ |
 
-**A3. Real trees on one 2 km stretch**
-- Tree models we have: 5 pine, 4 deodar, 3 hemlock, 5 spruce, 12 broadleaf.
-- Pick the mix from a forest source first (my guess: mostly pine). Source read: chir pine 900-1,500 m, banj oak forest 1,000-2,500 m ([Frontiers 2023](https://www.frontiersin.org/journals/forests-and-global-change/articles/10.3389/ffgc.2023.1193792/full)). The exact pine : oak share in the game is a design value.
-- Same method as the old map (instanced trees).
-- Test: no tree in any lane, pictures, frame time against the speed target. About half a day.
-- **You look at it before anything more.**
-- **Done 7 Dec, waiting for your look:** 25,063 trees. At the hairpin 9.6 -> 17.7 ms a frame (about 56 fps: inside 45, below 60). No trunk within 4.6 m of a road, no branch in the truck space. Trees are **not solid yet**. Against the photo the pines look like fir: too dense and dark, no tall bare trunks.
+## NEXT, in this order (change it as you like)
 
-**A3b. Real chir pine** (your order, 7 Dec)
-- You make it in Leonardo: rows 104 to 107 in `LEONARDO_SHEET.md`. I check it in the game next to the photo.
-- The plan from here is approved only after the tree is right.
-- **Arrived 7 Dec:** shape and trunk are right; the leaves are jagged flat pieces up close (48,000 triangles). **My proposal, not approved:** keep your trunk and branches, put your needle pictures (106) in place of the leaves and your bark (107) on the trunk, cut to about 13,000 triangles with far versions, then you look at it in the game.
-- **Built 7 Dec night (your night order):** your trunk and bark, your needle pictures; 8,460 triangles near, 268 far. Hairpin now 12.5 ms a frame (old pine 17.7). Still unlike the photo: more broadleaf trees than the real slope has.
+| # | Item | Finished means | I need from you |
+|---|---|---|---|
+| 2 | Your 5 models (house, shops, puncture shop, backhoe, hay stack) | Standing at real places, wet in rain, lit at night, speed measured | your look |
+| 3 | Open driving bugs (list below) | Each one reproduced, fixed, driven | 20 minutes of play |
+| 4 | Vehicles, one at a time | Hatchback first, then the bus, each in traffic | your look at each |
+| 5 | Houses, walls and villages along the road | Ranikhet and Almora edges look lived in | Leonardo models |
+| 6 | Sound pass | Engine, tyres, rain, horns | your ears |
+| 7 | Trailer shot 1: dawn from the Almora road | Next to a real photo | your look |
 
-**A4. Trees on the whole corridor** - only after you like A3
-- If it is too slow, thin the far trees. Time unknown until A3 is measured.
+## The whole game, area by area
 
-**A5. Trailer shot 1** - dawn from the Almora road
-- Camera path (the tool already works), picture next to a real photo. About half a day.
+| Area | Have | Missing | |
+|---|---|---|---|
+| Corridor roads | 1:1 from real data, bridges, walls, signs | 4 small seams (2 to 8 cm) | ✅ 1 Nov |
+| Hills and ground | Grass, forest colour far away | Terraced fields, rock, rivers | 🟢 |
+| Forest | Pine, broadleaf, deodar, spruce | Banj oak, buransh, lantana (your models) | 🟡 |
+| Roadside | Tea stalls, shrines, shelters, crates, sacks | Houses, shop rows, power lines to check | 🟡 |
+| Breaking things | 10 kinds break by hit energy; buildings and trees stand | Truck damage | 🟡 |
+| Fuel stations | 4 real sites, night lights, price board | Refuel screen never run in game | 🟢 |
+| Toll plaza | On the corridor, arms and rate board | your drive-through | 🟢 |
+| Truck and cab | Physics, gears, air brakes, 7 views, mirrors | Headlights not final; air pressure to check | 🟢 |
+| Traffic | Meeting, overtaking, junctions, rush hour | Two playtest cases open | 🟡 |
+| Vehicles on the road | A mixed fleet drives | New models; all 53 files checked, 2 ready for your look | 🟡 |
+| Weather and light | Rain, fog, snow, day and night | Overcast ground a bit bright | 🟢 |
+| Sound | Engine, rain, tyres, wind, menu music | Your judgement | 🟢 |
+| Jobs and career | 3 places, accept, deliver, pay | More places; abandon job never run | 🟡 |
+| Menus and job map | New menu, 3D job map, settings, pause | My Truck and Driver screens | 🟢 |
+| Story and voice | 42 voice lines, story player (off by default) | Switched on and tested | 🟡 |
+| People and animals | models for monkey, mule, goat | Everything in the game | ⬜ |
+| Wider map | region button part built | Almost all of it | ⬜ |
 
-**Not in this plan:** terraced fields, rock texture, rivers.
+## Open bugs (from play and tests)
 
-## D. Make the new things real (D1-D3 built 7 Dec night, waiting for your look)
+| Bug | Seen |
+|---|---|
+| Downhill SUV stops nose to nose (not reproduced in tests) | 16 Nov |
+| "No room to pass" on a 6 m straight | 7 Dec |
+| Chase camera can sit inside a traffic vehicle | 6 Dec |
+| Blue water-like plane with floating boxes from the Almora start | 6 Dec |
+| Headlights look like a spotlight | open since Oct |
+| Stutters on the highway: 1 frame in 10 takes 25 to 30 ms (parked truck) | 8 Dec |
 
-**D1. Trees solid - done.** The 1,101 trees within 12 m of a road block the truck and never break. Further out they are still not solid.
+## Optimisation: part of "finished", for every item
 
-**D2. House, shop row, puncture shop, backhoe - done.** Real size (my estimates), the truck stops against each. Not placed on the map yet.
+**Rules:** measure before and after, same place and camera, one change at a time. Never lower Lumen, ray tracing, shadows or Nanite to gain speed.
 
-**D3. Hay stack - done.** Breaks into 12 pieces when hit.
+| Trees: what keeps them cheap | |
+|---|---|
+| Near / mid / far versions of the pine | 8,460 / 690 / 268 triangles |
+| Fewer trees far from roads | all within 150 m, 1 in 4 to 600 m, 1 in 8 beyond |
+| Not drawn past | 2.8 km |
+| Solid only beside roads | 87,822 of 3.57 million |
 
-**Missing on D2 and D3:** wet look in rain, lights at night, frame cost not measured.
+| Scene (1080p, your laptop), 8 Dec | Target | Measured average |
+|---|---|---|
+| Hairpin above Kosi | 22 ms (45 fps) | 12.0 ms (trees hidden 11.0) |
+| Highway | 17 ms (60 fps) | 14.6 ms (before the planting 12.5) |
+| High ridge, long view | 17 ms | 12.9 ms |
+| Toll approach | 17 ms | 11.8 ms |
 
-**D4. Monkey, mule, goat** - stand off the road and are never broken apart. Moving out of the way would be a new feature.
+| What the whole forest costs | Before | Now |
+|---|---|---|
+| Memory | 5.3 GB | 5.6 GB |
+| Loading the map | 6.9 s | 7.9 s |
+| Map on disk | 0.9 GB | 2.0 GB |
 
-**D5. Truck damage** - I found no code for it. It needs its own plan.
+**Open:** short stutters (about 1 frame in 10 takes 25 to 30 ms) on the highway. The old map has them too, so not the trees. Cause not found.
 
-## B. Ponytail from GitHub (3)
+## Waiting on you
 
-### What you should know
-- Version 5.3.3, MIT licence. Runs its own scripts at chat start, every message and every helper, and keeps a cost log.
-- Author's test: 45 % fewer written tokens against **no rules**. You already have ponytail rules, so expect much less.
-- This chat: about 342 million tokens, 335 million of them re-reading history, 1.1 million writing.
+1. Drive the trees and say what looks wrong.
+2. Look at the hatchback and the state bus.
+3. Say if this order is right.
 
-**B1. Read its remaining scripts** - to see nothing sends data out
+## Parked
 
-**B2. Install it** - how to add it in the desktop app is not checked yet; you may need to click it yourself
-
-**B3. Remove my copy of the rules** - so they load only once
-
-## C. Skills for repeated work (3)
-
-**C1. Build and test** - build the game and run the self test
-
-**C2. Muted picture** - take the editor lock, run the game silently, save the picture
-
-**C3. Safe commit** - commit only my own files
-
-## Your point 3
-Your rules message ended with an empty "3.". Send it when you like.
+Ponytail from GitHub, skills for repeated work, your unfinished "point 3".
+Older plan details: `Docs/_archive/PLAN_SHEET_2026-12-08_detail.md`.

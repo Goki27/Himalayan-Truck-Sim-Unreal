@@ -137,7 +137,7 @@ def trunk_of(mesh):
     return cx, cy, min(60.0, max(8.0, d[len(d) // 2]))
 
 
-names = ['BL_%02d' % i for i in range(1, 11)] + ['CO_Deodar_%02d' % i for i in range(1, 5)] + ['CHIR_%02d' % i for i in range(1, 6)]
+names = ['BL_%02d' % i for i in range(1, 11)] + ['CO_Deodar_%02d' % i for i in range(1, 5)] + ['CO_Hemlock_%02d' % i for i in range(1, 4)] + ['CO_Spruce_Full_%02d' % i for i in range(1, 4)] + ['CO_Spruce_Half_%02d' % i for i in range(1, 3)] + ['CHIR_%02d' % i for i in range(1, 6)]
 for name in names:
     src = unreal.load_asset(DIR + '/' + name)
     if src is None:

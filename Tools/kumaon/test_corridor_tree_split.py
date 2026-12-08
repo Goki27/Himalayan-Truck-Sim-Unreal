@@ -45,5 +45,33 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(far['BL_01'], [row(130, 0.0)])
 
 
+class ThinTests(unittest.TestCase):
+    def grid(self, y0, n=4000):
+        return {'BL_01': [row(5 + (i % 90) + i * 0.0007, y0 + (i // 90) * 0.37) for i in range(n)]}
+
+    def kept(self, y0):
+        return sum(map(len, s.thin(self.grid(y0), s.Bands(ROAD, 150.0, 600.0), []).values()))
+
+    def test_all_near_a_road_a_quarter_further_an_eighth_far(self):
+        self.assertEqual(self.kept(20.0), 4000)
+        self.assertAlmostEqual(self.kept(300.0) / 4000, 0.25, delta=0.04)
+        self.assertAlmostEqual(self.kept(900.0) / 4000, 0.125, delta=0.03)
+
+    def test_the_same_trees_every_run(self):
+        b = s.Bands(ROAD, 150.0, 600.0)
+        self.assertEqual(s.thin(self.grid(300.0), b, []), s.thin(self.grid(300.0), b, []))
+
+    def test_no_tree_inside_a_keep_out_circle(self):
+        out = s.thin({'BL_01': [row(50, 10), row(58, 10), row(70, 10)]}, s.Bands(ROAD, 150.0, 600.0), [(50.0, 10.0, 9.0)])
+        self.assertEqual(out, {'BL_01': [row(70, 10)]})
+
+    def test_a_circle_reaches_across_grid_cells(self):
+        keep = [(s.CELL - 0.5, 10.0, 8.0)]
+        self.assertEqual(s.thin({'BL_01': [row(s.CELL + 6.0, 10)]}, s.Bands(ROAD, 150.0, 600.0), keep), {})
+
+    def test_plaza_circles_from_the_toll_pieces(self):
+        self.assertEqual(s.plaza_keep_out({'SM_x': [[1.0, 2.0, 3.0, 0, 1, 1, 1]], 'SM_y': [[4.0, 5.0, 0, 0, 1, 1, 1]]}, 12.0), [(1.0, 2.0, 12.0), (4.0, 5.0, 12.0)])
+
+
 if __name__ == '__main__':
     unittest.main()

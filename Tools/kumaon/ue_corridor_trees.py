@@ -1,7 +1,8 @@
 """Places the corridor's trees (plan A3) into the 1:1 corridor map from the instance files of -run=HtsWorldGen -Task=CorridorTrees, one actor per 500 m cell with one instanced
 component per tree mesh (outliner folder Forest/...).
 Running it again replaces the forest; with no instance files it removes it. Trees within NEAR_M of a road edge use the solid-trunk copies (Trees/Solid, outliner folder
-Forest/near_...) and block the truck; the rest have no collision. Run ue_corridor_tree_meshes.py first.
+Forest/near_...) and block the truck; the rest have no collision. Far from roads only 1 tree in 4 (beyond FULL_M) or 1 in 8 (beyond
+MID_M) is placed, and none inside the toll plaza. Run ue_corridor_tree_meshes.py first.
 Headless: UnrealEditor-Cmd <project> -run=pythonscript -script=<this file> -nullrhi
 Settings: Data/Generated/ue_corridor_trees_args.json {"verify_only": false}."""
 import glob, json, os, re, sys, unreal
@@ -14,6 +15,9 @@ sys.path.insert(0, ROOT + '/Tools/kumaon')
 import corridor_tree_split
 NEAR_M = 12.0                                    # design value: how far off the tarmac the truck can still reach a trunk
 GRAPH = ROOT + '/Data/Map/AlmoraRanikhet/graph_v2.json'
+TOLL = ROOT + '/Data/Map/AlmoraRanikhet/toll_instances.json'
+FULL_M, MID_M = 150.0, 600.0                     # design values (8.6 million trees stand on the square; these keep about 3.5 million)
+PLAZA_M = 12.0                                   # design value: room round each piece of the toll plaza
 TMP = ROOT + '/Data/Generated/almora_ranikhet/forest/split.tmp'
 p = ROOT + '/Data/Generated/ue_corridor_trees_args.json'
 args = json.load(open(p)) if os.path.exists(p) else {}
@@ -51,11 +55,16 @@ if not args.get('verify_only'):
     unreal.log('HTS_TREES removed %d old forest actors' % len(stale))
     if not unreal.EditorLoadingAndSavingUtils.load_map(MAP):
         raise RuntimeError('the corridor map does not open again')
-    roads = corridor_tree_split.Roads(json.load(open(GRAPH, encoding='utf-8')))
+    graph = json.load(open(GRAPH, encoding='utf-8'))
+    roads = corridor_tree_split.Roads(graph)
+    bands = corridor_tree_split.Bands(graph, FULL_M, MID_M)
+    plaza = corridor_tree_split.plaza_keep_out(json.load(open(TOLL, encoding='utf-8')), PLAZA_M)
     total = solid = 0
-    for f in sorted(glob.glob(FILES)):
+    for done, f in enumerate(sorted(glob.glob(FILES))):
+        if done % 20 == 0:
+            unreal.log('HTS_TREES file %d, %d trees so far' % (done, total))
         i, j = re.findall(r'forest_(\d+)_(\d+)\.json', f)[0]
-        near, far = corridor_tree_split.split(json.load(open(f)), roads, NEAR_M)
+        near, far = corridor_tree_split.split(corridor_tree_split.thin(json.load(open(f)), bands, plaza), roads, NEAR_M)
         for rows, meshes, tag in ((near, MESHES + '/Solid', 'near_'), (far, MESHES, '')):
             if not rows:
                 continue

@@ -8,6 +8,8 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 **Trailer hills show the October (greener) season** (producer) - options: October / dry season - it is also the game's default date.
 
+**D-TREE3 The whole corridor gets 3.57 of its 8.6 million trees** (producer: "Yes, plant it all", 8 Dec) - options: all 8.6 million / thinned by distance from a road - every tree within 150 m, 1 in 4 to 600 m, 1 in 8 beyond (design values; risk: far hillsides look thinner than the satellite map says). 12 m circles keep the toll plaza clear. Measured: +2 ms on the highway, +0.3 GB memory.
+
 **D-TREE2 The chir pine is rebuilt from the producer's model, and only trees within 12 m of a road are solid** (night order 7 Dec) - options: the generated model as it is (48,000 triangles, jagged leaves) / their trunk with their needle pictures on cards; collision on all 25,063 trees / near roads only - cards gave 8,460 triangles and a faster frame; 12 m is a design value (risk: a truck that rolls further down a slope passes through trees). Solid trunks are copies (`Trees/Solid`) so the shared meshes of the old map stay without collision. Puncture shop never breaks (plan D2), though a real tin shed would.
 
 **D-TREE1 Corridor trees keep 4.5 m from the carriageway edge, 6 m from roadside props and the fuel pad plus 4 m** (hills plan A3) - options: 3 m as first built / per-species clearance - measured on the placed meshes, at 3 m the low pine branches of 3 trees hung into the truck space (furthest trunk 4.4 m) and one trunk stood 2 m from a bus shelter. The prop and pad figures are design values. The trees have no collision yet.

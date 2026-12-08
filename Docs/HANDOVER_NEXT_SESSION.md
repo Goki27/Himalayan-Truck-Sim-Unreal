@@ -1,5 +1,11 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 8 Dec 2026, 11:00: trees on the whole corridor (A4) done - waiting for the producer's drive
+- Producer: "Yes, plant it all"; asks for one thing at a time, fully finished, and a professional board: `Docs/PLAN_SHEET.md` is that board now (keep it current). Do NOT start item 2 before they agree.
+- 3,570,781 trees (87,822 solid) in 9,343 actors. Rebuild: `-Task=CorridorTrees` with `-Box=-16256,-16260,16256,16256` (`claude_temp/hills/trees_all.sh`), then `ue_corridor_trees.py` with a 3000 s timeout (`claude_temp/hills/plant.sh`). Audit `claude_temp/hills/audit_all.py`: trunks >= 4.38 m, 0 branches in truck space. Pre-planting map backup: `claude_temp/hills/backup/corridor_before_A4`.
+- Speed and cost in `PERFORMANCE.md`. Open: highway game-thread stutters of 25-30 ms, same on the old map (`claude_temp/hills/csv_top.py` shows no counter that explains them).
+- Picture `claude_temp/hills/A4_four_places.png`.
+
 ## 7 Dec 2026, 23:00: night order done (A3b, D1, D2, D3) - WAITING for the producer's look
 - Order (22:05): "start whatever was working earlier and now took decision on ur own i m sleeping". NOT done on purpose: A4, A5, B, C, push.
 - A3b: new chir pines `CHIR_01..05` on the 2 km square (8,460 / 690 / 268 triangles). Kosi hairpin 12.5 ms a frame (old pine 17.7). Picture `claude_temp/hills/A3b_vs_real.png`.

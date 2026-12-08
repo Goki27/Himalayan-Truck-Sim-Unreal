@@ -194,3 +194,14 @@ Per mode: binary path, size, mtime, sha256; target, configuration, build time; s
 | No trees | 9.6 |
 | 25,063 trees, old pine copies | 17.7 / 19.3 |
 | 25,063 trees, new CHIR pine, 1,101 solid trunks | 12.5 / 13.9 |
+
+## Whole corridor forest, 8 Dec 2026 (3.57 million trees; 1080p -game, camera `hills_view`, parked, 10 s CSV; ms avg / p95)
+| Spot (x, y) | Frame | GPU | Game thread | Trees hidden, frame |
+|---|---|---|---|---|
+| Kosi hairpin 7416, 39 | 12.0 / 14.4 | 9.3 / 11.6 | 6.8 / 10.7 | 11.0 / 13.0 |
+| Highway -6357, 12948 | 14.6 / 27.9 | 9.8 / 19.6 | 10.3 / 27.3 | 14.1 / 26.8 |
+| Ridge -10998, 1146 | 12.9 / 24.9 | 8.5 / 11.9 | 10.1 / 25.3 | 29.4 / 72.6 (one-off game-thread load, not repeated) |
+| Toll approach -3420, -4300 | 11.8 / 25.4 | 6.7 / 9.2 | 10.2 / 25.5 | 11.9 / 25.8 |
+| Highway on the map BEFORE the planting | 12.5 / 29.7 | 6.8 / 9.3 | 11.0 / 30.5 | 13.2 / 30.7 |
+
+Memory 5.30 -> 5.65 GB, LoadMap 6.9 -> 7.9 s, external actors 0.87 -> 2.0 GB.
