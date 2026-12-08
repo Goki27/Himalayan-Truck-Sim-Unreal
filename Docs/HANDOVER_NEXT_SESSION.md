@@ -1,5 +1,12 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 8 Dec 2026, 11:25: looping sound FIXED (plan approved: sound, then stopped cars, road patch, van)
+- Cause: standing automatic with the engine off flipped 2-1-2 (pull-away rule against the stall rule), each change playing the gear recording and air puff; the rev match also spun the dead engine. HtsVehVehicle.cpp, Test_StandingGear.cpp; VehicleCore 780/780; muted run in game: 0 shift cues (before 172). Needs the producer's ears. Next: stopped cars (add a why-waiting log first).
+
+## 8 Dec 2026, 11:15: producer's drive (plan sent, NOT approved: build nothing yet)
+- Reported: cars stopped mid-road (cause unknown, no log of why a car waits); blue Omni-type van see-through with white wheel discs (VEHICLE_FAULTS: Carry van holes); looping sound as the game opens, reported before, never fixed (source not found); will not drive the current truck (F9 cycles the 7 drivable trucks).
+- Seen in their pictures, not raised by them: orange gravel patch over the road; lane lines lying on the dirt beside the road.
+
 ## 8 Dec 2026, 11:00: trees on the whole corridor (A4) done - waiting for the producer's drive
 - Producer: "Yes, plant it all"; asks for one thing at a time, fully finished, and a professional board: `Docs/PLAN_SHEET.md` is that board now (keep it current). Do NOT start item 2 before they agree.
 - 3,570,781 trees (87,822 solid) in 9,343 actors. Rebuild: `-Task=CorridorTrees` with `-Box=-16256,-16260,16256,16256` (`claude_temp/hills/trees_all.sh`), then `ue_corridor_trees.py` with a 3000 s timeout (`claude_temp/hills/plant.sh`). Audit `claude_temp/hills/audit_all.py`: trunks >= 4.38 m, 0 branches in truck space. Pre-planting map backup: `claude_temp/hills/backup/corridor_before_A4`.

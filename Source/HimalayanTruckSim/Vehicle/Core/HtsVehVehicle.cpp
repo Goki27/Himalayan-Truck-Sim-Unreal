@@ -211,6 +211,8 @@ namespace HtsVeh
 		// - hysteresis in time: after an upshift a downshift waits 2 s (unless the engine nears a stall), after a downshift an upshift waits 3 s; the playtest box hunted 3-4-1-2-5-1 on a steady climb.
 		const int32_t NumGears = static_cast<int32_t>(S.GearRatios.size());
 		if (Gear <= 0 || ShiftTimer > 0.0) return;
+		// standing with the pedal up the pull-away rule in Step owns the gear: the stall rule below read a dead engine as lugging and the two flipped 2-1-2 for as long as the truck stood
+		if (std::fabs(SpeedMs) < 0.8 && (Pedal < 0.05 || (S.bSlipDriveline && !bEngineRunning))) return;       // and a dead engine lugs nothing, whatever the pedal
 		const double P = Clamp01(FuelSmooth);
 		const double Resist = ResistN;
 		const double Gap = AutoGap();
@@ -783,7 +785,7 @@ namespace HtsVeh
 				if (!bFuelOn) Te -= 0.2 * S.PeakTorqueNm * Clamp(EngineRpm / S.IdleRpm, 0.0, 1.0) * DragSign;          // an engine without fuel pumps air through its cylinders: it stops in a few seconds
 				// the starter turns a stopped engine up to about half the idle, from where the idle governor takes it (the catch); a stalled engine needs the starter again
 				if (((bFuelOn && !(bPedalClutch && bEngineRunning)) || In.bStarter) && EngineRpm < S.IdleRpm * 0.55) Te += 0.45 * S.PeakTorqueNm;
-				if (bShifting && Gear != 0 && !bPedalClutch)
+				if (bShifting && Gear != 0 && !bPedalClutch && In.bIgnition)       // a switched-off engine cannot rev to match
 				{
 					// rev matching: while the clutch is open the engine control brings the engine to the speed the new gear needs, so that the clutch closes without a long slip
 					double Wp = 0.0;
