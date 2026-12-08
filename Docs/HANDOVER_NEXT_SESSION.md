@@ -1,5 +1,11 @@
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
+## 8 Dec 2026, 12:30: STOPPED by the producer (usage limit). Continue here
+- Done and committed: looping gear sound (a05faf83c, confirmed by the producer's ears); F9 truck-switch crash (5b80dd8f3, 20 switches, no crash).
+- Open: stopped cars + false 'NO ROOM TO PASS' (producer's picture). Reproduced on 24 wide corridor stretches: back-up hint on 4, oncoming stood >30 s on 6, followers stood >60 s on 21.
+- Half-done work saved in `claude_temp/traffic_wip/` (NOT in the tree, not built into the game): new test Corridor_TrafficGoesPastATruckStandingInItsOwnLane (end of Test_GraphV2.cpp); sight rule for passing a parked body (HtsDriver.cpp, followers 21 -> 11); queue behind a parked player judged where it stands (HtsNegotiation.cpp, followers 9, hint 3, oncoming still 6). Still red; full traffic suite not run on it.
+- Next lead: oncoming stands with role None or 'Wait in the refuge' beside the player (roads 121, 397). Then road patch, stray lane lines, blue van. Vehicle chat was stopped mid-turn; its vehicle plan waits for the producer's OK.
+
 ## 8 Dec 2026, 11:25: looping sound FIXED (plan approved: sound, then stopped cars, road patch, van)
 - Cause: standing automatic with the engine off flipped 2-1-2 (pull-away rule against the stall rule), each change playing the gear recording and air puff; the rev match also spun the dead engine. HtsVehVehicle.cpp, Test_StandingGear.cpp; VehicleCore 780/780; muted run in game: 0 shift cues (before 172). Needs the producer's ears. Next: stopped cars (add a why-waiting log first).
 
