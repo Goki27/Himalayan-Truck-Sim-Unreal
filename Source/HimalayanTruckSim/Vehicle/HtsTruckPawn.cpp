@@ -1550,7 +1550,9 @@ void AHtsTruckPawn::ReadDriverInput(float Dt)
 	if (ActionPressed(PC, Action::ResetUpright)) ResetUpright();
 	UpdateLook(PC, Dt);
 #if !UE_BUILD_SHIPPING
-	if (PC->WasInputKeyJustPressed(EKeys::F9)) DevSwitchTruck(PC);                              // developer: the next drivable truck of the catalogue at this spot (compare the cabs)
+	// developer: the next drivable truck of the catalogue at this spot (compare the cabs). On the next tick: the switch destroys this truck, and this tick goes on using it (it crashed on its freed sim)
+	if (PC->WasInputKeyJustPressed(EKeys::F9))
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakPC = TWeakObjectPtr<APlayerController>(PC)]() { DevSwitchTruck(WeakPC.Get()); }));
 #endif
 }
 
