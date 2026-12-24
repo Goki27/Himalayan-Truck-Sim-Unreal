@@ -1255,6 +1255,29 @@ void CorridorBridges(FChecks& C, const FString& Work)
 		const HtsCorridorRoads::FDeckJoint* J2b = nullptr; for (const HtsCorridorRoads::FDeckJoint& J : Res.NetStats.DeckJoints) if (J.DeckWay == 20 && J.RoadWay == 10) J2b = &J;
 		C.Check(J2b && J2b->BendDeg < 1.0 && !J2b->bPad && R60 && R60->EndBlendEndM == 0.0 && Res.NetStats.DeckPads == 1, FString::Printf(TEXT("B7 the network sees the joint at node 2 at %.2f deg (no pad); the 110 deg joint keeps its pad, no blend on way 60 (%d pads)"), J2b ? J2b->BendDeg : -1.0, Res.NetStats.DeckPads));
 	}
+	// B7b (24 Dec 2026, an 18 m hole in the road before the Kosi bridge): mapped points inside the blend keep their place along the bent plan. They fell back to the blend's start, up to 38 m off,
+	// and the junction there cut the road at the wrong station. Both ends, two mapped points inside each blend
+	{
+		FRoad Rb; for (const double X : { 0.0, 60.0, 78.0, 90.0, 100.0 }) Rb.OsmGrid.Add(FVector3d(X, 0.0, 0.0));
+		const double Lb = FMath::DegreesToRadians(20.0);
+		Rb.CornerR.Init(0.0, Rb.OsmGrid.Num());
+		double WorstB = 0.0; bool bOrder = true; FString At;
+		for (int32 e = 0; e < 3; ++e)      // the end, the start, both
+		{
+			FRoad Rt = Rb;
+			if (e != 1) { Rt.EndBlendEndM = 38.0; Rt.EndTangentEnd = FVector2d(FMath::Cos(Lb), FMath::Sin(Lb)); }
+			if (e != 0) { Rt.EndBlendStartM = 38.0; Rt.EndTangentStart = FVector2d(FMath::Cos(Lb), FMath::Sin(Lb)); Rt.OsmGrid[1].X = 22.0; Rt.OsmGrid[2].X = 60.0 + e; }
+			TArray<FVector2d> Pb; TArray<int32> Vb; PlanOf(Rt, 1.0, Pb, &Vb);
+			if (Vb.Num() != Rt.OsmGrid.Num()) { bOrder = false; continue; }
+			for (int32 i = 0; i < Vb.Num(); ++i)
+			{
+				if (!Pb.IsValidIndex(Vb[i]) || (i && Vb[i] <= Vb[i - 1])) { bOrder = false; continue; }
+				WorstB = FMath::Max(WorstB, FMath::Abs(Pb[Vb[i]].X - Rt.OsmGrid[i].X)); At += FString::Printf(TEXT("%.0f->%.0f "), Rt.OsmGrid[i].X, Pb[Vb[i]].X);
+			}
+			bOrder &= Vb[0] == 0 && Vb.Last() == Pb.Num() - 1;
+		}
+		C.Check(bOrder && WorstB <= 1.5, FString::Printf(TEXT("B7b mapped points inside a road's bend onto a deck keep their place (worst %.1f m along the road, want <= 1.5; in order: %d) %s"), WorstB, bOrder ? 1 : 0, *At));
+	}
 	// B5 the culvert way is carved and seated like a road: the ground under its centre line sits the carve's sink under the surface, never at or above it
 	TArray<float> Cz; Cz.SetNum(Res.Carved.R16.Num());
 	for (int32 i = 0; i < Cz.Num(); ++i) Cz[i] = float(F.Geo.U16ToGameZ(Res.Carved.R16[i]));

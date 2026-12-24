@@ -349,6 +349,18 @@ bool HtsCorridorLevel::ReadPlan(const FString& TerrainJson, const FString& Map, 
 
 FString HtsCorridorLevel::RoadAssetFolder(const FString& Map) { return FString(TEXT("/Game/HimalayanTruckSim/Roads/Corridor/")) + FPackageName::GetShortName(Map); }
 
+/** What every import of a corridor's road cells shares: the asset folder and the materials of the roadside furniture (HtsFurniture), which travels in the road cells under its own slots. */
+static FHtsImportSettings LevRoadImport(const HtsCorridorLevel::FPlan& P)
+{
+	FHtsImportSettings S;
+	S.AssetFolder = HtsCorridorLevel::RoadAssetFolder(P.Map);
+	S.SlotMaterials.Add(HtsSlots::Parapet, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
+	S.SlotMaterials.Add(HtsSlots::Concrete, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
+	S.SlotMaterials.Add(HtsSlots::Steel, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Steel"));
+	S.SlotMaterials.Add(HtsSlots::Rock, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Rock"));
+	return S;
+}
+
 HtsCorridorRoads::FFrame HtsCorridorLevel::FrameOf(const FPlan& P)
 {
 	HtsCorridor::FTerrain T;
@@ -373,6 +385,25 @@ bool HtsCorridorLevel::ReadRoads(const FPlan& P, const FString& RoadsDir, TUniqu
 	}
 	Out = MakeUnique<FHtsMeshCells>(F.Geo);
 	if (!Out->ReadHrc(RoadsDir, OutError)) { Out.Reset(); return false; }
+	return true;
+}
+
+bool HtsCorridorLevel::UpdateRoads(const FPlan& P, const FString& RoadsDir, FString& OutReport, FString& OutError)
+{
+	TUniquePtr<FHtsMeshCells> Roads;
+	if (!ReadRoads(P, RoadsDir, Roads, OutError)) return false;
+	FHtsImportSettings S = LevRoadImport(P);
+	S.bSpawnActors = false;
+	S.SlotMaterials.Add(HtsSlots::Skirt, TEXT("/Game/HimalayanTruckSim/Roads/Materials/MI_HTS_Road_VERGE"));      // as CreateLevel left it
+	if (Roads->CellCount() == 0) { OutError = FString::Printf(TEXT("no road cell in %s"), *RoadsDir); return false; }
+	for (const TPair<FIntPoint, FHtsMeshCells::FCell>& C : Roads->All())
+	{
+		const FString Asset = S.AssetFolder / FString::Printf(TEXT("SM_RoadCell_%d_%d"), C.Key.X, C.Key.Y);
+		if (!FPackageName::DoesPackageExist(Asset)) { OutError = FString::Printf(TEXT("%s is not in the project: a new cell needs its actor too (CreateCorridorLevel)"), *Asset); return false; }
+	}
+	const int32 Built = FHtsCellImporter::Import(*Roads, S);
+	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"cells\":%d,\"meshes\":%d}"), *P.Map, Roads->CellCount(), Built);
+	if (Built != Roads->CellCount()) { OutError = FString::Printf(TEXT("%d of %d road cells were built (see the log)"), Built, Roads->CellCount()); return false; }
 	return true;
 }
 
@@ -693,15 +724,9 @@ bool HtsCorridorLevel::CreateLevel(const FPlan& P, const FString& MaterialPath, 
 	{
 		if (GEditor->GetEditorWorldContext().World() != World) { OutError = TEXT("the editor world is not the new map: no road actors are spawned"); return false; }
 		const HtsCorridorRoads::FFrame F = FrameOf(P);
-		FHtsImportSettings S;
-		S.AssetFolder = RoadAssetFolder(P.Map);
+		FHtsImportSettings S = LevRoadImport(P);
 		S.ActorFolder = TEXT("Roads_Corridor");
 		S.OriginOffsetM = FVector2d(F.OffX, F.OffY);
-		// the roadside furniture (HtsFurniture) travels in the road cells under its own slots: the 19:1 furniture materials
-		S.SlotMaterials.Add(HtsSlots::Parapet, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
-		S.SlotMaterials.Add(HtsSlots::Concrete, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
-		S.SlotMaterials.Add(HtsSlots::Steel, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Steel"));
-		S.SlotMaterials.Add(HtsSlots::Rock, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Rock"));
 		const FString Verge = LevVergeMaterial();
 		if (!Verge.IsEmpty()) S.SlotMaterials.Add(HtsSlots::Skirt, Verge);
 		RoadMeshes = FHtsCellImporter::Import(*Roads, S);
@@ -829,14 +854,10 @@ bool HtsCorridorLevel::AddTile(const FPlan& P, const FString& MaterialPath, cons
 	{
 		if (GEditor->GetEditorWorldContext().World() != World) { OutError = TEXT("the editor world is not the map: no road actors are spawned"); return false; }
 		const HtsCorridorRoads::FFrame F = FrameOf(P);
-		FHtsImportSettings Sx;
-		Sx.AssetFolder = RoadAssetFolder(P.Map) + TEXT("/") + Tile;
+		FHtsImportSettings Sx = LevRoadImport(P);
+		Sx.AssetFolder /= Tile;
 		Sx.ActorFolder = Prefix + TEXT("Roads_Corridor");
 		Sx.OriginOffsetM = FVector2d(F.OffX + DxM, F.OffY + DyM);
-		Sx.SlotMaterials.Add(HtsSlots::Parapet, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
-		Sx.SlotMaterials.Add(HtsSlots::Concrete, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Stone"));
-		Sx.SlotMaterials.Add(HtsSlots::Steel, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Steel"));
-		Sx.SlotMaterials.Add(HtsSlots::Rock, TEXT("/Game/HimalayanTruckSim/Roads/Furniture/M_HTS_Furn_Rock"));
 		const FString Verge = LevVergeMaterial();
 		if (!Verge.IsEmpty()) Sx.SlotMaterials.Add(HtsSlots::Skirt, Verge);
 		RoadMeshes = FHtsCellImporter::Import(*Roads, Sx);
@@ -1361,7 +1382,7 @@ bool HtsCorridorLevel::GrassAudit(const FPlan& P, const FString& RoadsDir, const
 	return true;
 }
 
-bool HtsCorridorLevel::LowerBeds(const FPlan& Before, const FPlan& P, FString& OutReport, FString& OutError)
+bool HtsCorridorLevel::LowerBeds(const FPlan& Before, const FPlan& P, FString& OutReport, FString& OutError, bool bAlsoRaise)
 {
 	const double T0 = FPlatformTime::Seconds();
 	if (!CheckMapPath(P.Map, OutError)) return false;
@@ -1414,12 +1435,12 @@ bool HtsCorridorLevel::LowerBeds(const FPlan& Before, const FPlan& P, FString& O
 				const int32 X1 = FMath::Min(X0 + Tile, P.Verts) - 1, Y1 = FMath::Min(Y0 + Tile, P.Verts) - 1, W = X1 - X0 + 1, Hh = Y1 - Y0 + 1;
 				A.SetNumUninitialized(W * Hh); B.SetNumUninitialized(W * Hh);
 				bool bAny = false;
-				for (int32 r = 0; r < Hh; ++r) for (int32 c = 0; c < W; ++c) { const int64 i = int64(Y0 + r) * P.Verts + X0 + c; A[r * W + c] = Old[i]; B[r * W + c] = New[i]; bAny |= New[i] < Old[i]; }
+				for (int32 r = 0; r < Hh; ++r) for (int32 c = 0; c < W; ++c) { const int64 i = int64(Y0 + r) * P.Verts + X0 + c; A[r * W + c] = Old[i]; B[r * W + c] = New[i]; bAny |= New[i] < Old[i] || (bAlsoRaise && New[i] > Old[i]); }
 				if (!bAny) continue;
 				Cur.SetNumZeroed(W * Hh);
 				Edit.GetHeightDataFast(X0, Y0, X1, Y1, Cur.GetData(), W);
-				Changed += HtsCorridorWater::LowerOnly(Cur, A, B);
-				for (int32 k = 0; k < W * Hh; ++k) if (B[k] < A[k] && k % 31 == 0) Want.Emplace(FIntPoint(X0 + k % W, Y0 + k / W), Cur[k]);
+				Changed += HtsCorridorWater::LowerOnly(Cur, A, B, bAlsoRaise);
+				for (int32 k = 0; k < W * Hh; ++k) if ((B[k] < A[k] || (bAlsoRaise && B[k] > A[k])) && k % 31 == 0) Want.Emplace(FIntPoint(X0 + k % W, Y0 + k / W), Cur[k]);
 				Edit.SetHeightData(X0, Y0, X1, Y1, Cur.GetData(), W, /*InCalcNormals*/ false);
 				++Tiles;
 			}

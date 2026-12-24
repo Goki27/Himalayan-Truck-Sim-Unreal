@@ -391,6 +391,24 @@ namespace
 		return 0;
 	}
 
+	/** -Task=UpdateCorridorRoads -Terrain=<terrain.json> -Map=<the map> -Roads=<a folder with only the changed road cells>: their meshes are built again in place (HtsCorridorLevel::UpdateRoads); the map file is not touched. */
+	int32 UpdateCorridorRoadsMain(const FString& Params)
+	{
+		FString Terrain, Map, Roads, Err, Report;
+		if (!FParse::Value(*Params, TEXT("Terrain="), Terrain) || !FParse::Value(*Params, TEXT("Map="), Map) || !FParse::Value(*Params, TEXT("Roads="), Roads))
+		{
+			UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=UpdateCorridorRoads -Terrain=<terrain.json> -Map=%s<Name> -Roads=<folder with the changed cells>"), HtsCorridorLevel::MapFolder);
+			return 1;
+		}
+		HtsCorridorLevel::FPlan P;
+		if (!HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Terrain), Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 3; }
+		const bool bOk = HtsCorridorLevel::UpdateRoads(P, FPaths::ConvertRelativePathToFull(Roads), Report, Err);
+		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor roads: %s"), *Report);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor roads: %s"), *Err); return 4; }
+		return 0;
+	}
+	FHtsCommandRegistrar GUpdateCorridorRoads(TEXT("UpdateCorridorRoads"), &UpdateCorridorRoadsMain);
+
 	FHtsCommandRegistrar GCorridorExtract(TEXT("CorridorExtract"), &CorridorExtractMain);
 	FHtsCommandRegistrar GCheckCorridorLevel(TEXT("CheckCorridorLevel"), &CheckCorridorLevelMain);
 	FHtsCommandRegistrar GCreateCorridorLevel(TEXT("CreateCorridorLevel"), &CreateCorridorLevelMain);
@@ -570,17 +588,17 @@ namespace
 
 	FHtsCommandRegistrar GMergeCorridorLayers(TEXT("MergeCorridorLayers"), &MergeCorridorLayersMain);
 
-	/** hts.Corridor.Lower <before terrain.json> <after terrain.json> <map> [quit] : the river beds into a built map (HtsCorridorLevel::LowerBeds). */
-	FAutoConsoleCommand GCorridorLowerCmd(TEXT("hts.Corridor.Lower"), TEXT("hts.Corridor.Lower <before terrain.json> <after terrain.json> <map> [quit]: cuts the water carve into a built corridor map, only downward, saves"),
+	/** hts.Corridor.Lower <before terrain.json> <after terrain.json> <map> [quit] [raise] : the river beds into a built map (HtsCorridorLevel::LowerBeds); "raise": also upward (a road repair). */
+	FAutoConsoleCommand GCorridorLowerCmd(TEXT("hts.Corridor.Lower"), TEXT("hts.Corridor.Lower <before terrain.json> <after terrain.json> <map> [quit] [raise]: cuts the water carve into a built corridor map, only downward without raise, saves"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			HtsCorridorLevel::FPlan Before, After; FString Err, Report;
 			if (Args.Num() < 3) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.Lower <before terrain.json> <after terrain.json> <map> [quit]")); return; }
 			const bool bOk = HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Args[0]), Args[2], Before, Err) && HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Args[1]), Args[2], After, Err)
-				&& HtsCorridorLevel::LowerBeds(Before, After, Report, Err);
+				&& HtsCorridorLevel::LowerBeds(Before, After, Report, Err, Args.Contains(TEXT("raise")));
 			if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor lower: %s"), *Report);
 			if (bOk) { UE_LOG(LogHtsWorldGen, Log, TEXT("corridor lower: PASS %s"), *After.Map); } else { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor lower: FAIL %s"), *Err); }
-			if (Args.Num() > 3 && Args[3].Equals(TEXT("quit"), ESearchCase::IgnoreCase)) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.Lower quit"));
+			if (Args.Contains(TEXT("quit"))) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.Lower quit"));
 		}));
 	/** hts.Corridor.MergeLayers <terrain.json> <map> [quit] : in the editor (rendering on); "quit" closes the editor afterwards (an unattended run with -ExecCmds). */
 	FAutoConsoleCommand GCorridorMergeCmd(TEXT("hts.Corridor.MergeLayers"), TEXT("hts.Corridor.MergeLayers <terrain.json> <map> [quit]: merges the corridor landscape's edit layers into the heightmap the game draws, checks it against the .r16, saves"),

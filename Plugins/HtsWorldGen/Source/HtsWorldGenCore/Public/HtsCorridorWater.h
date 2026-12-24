@@ -121,8 +121,8 @@ namespace HtsCorridorWater
 	/** water.json: rivers (way, name, kind, flags, depth, points [x, y, z, width, from, covered]) and lakes (id, name, z, depth, ring) in grid metres, the counts and the checks. */
 	HTSWORLDGENCORE_API bool SaveJson(const FResult& W, const FString& File, FString& OutError);
 
-	/** Lowers InOut by what the water carve took away (Before - After per vertex, never raises): local edits of the map (station pads) stay. The number of vertices changed; -1 when the sizes differ. */
-	HTSWORLDGENCORE_API int64 LowerOnly(TArray<uint16>& InOut, const TArray<uint16>& Before, const TArray<uint16>& After);
+	/** Lowers InOut by what the water carve took away (Before - After per vertex, never raises unless bAlsoRaise: a road repair moves the ground both ways): local edits of the map (station pads) stay. The number of vertices changed; -1 when the sizes differ. */
+	HTSWORLDGENCORE_API int64 LowerOnly(TArray<uint16>& InOut, const TArray<uint16>& Before, const TArray<uint16>& After, bool bAlsoRaise = false);
 	/** Vertices to look at to tell whether After is already dug in: those lowered by at least MinDrop steps, every n-th of them so that about 400 to 800 are left; all of them when they are few. */
 	HTSWORLDGENCORE_API TArray<int64> LowerProbes(const TArray<uint16>& Before, const TArray<uint16>& After, int32 MinDrop);
 }

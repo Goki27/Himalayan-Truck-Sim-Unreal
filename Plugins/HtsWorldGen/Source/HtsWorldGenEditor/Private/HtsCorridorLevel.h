@@ -77,6 +77,10 @@ namespace HtsCorridorLevel
 	/** The road cells of -Task=CorridorBuild -Roads (manifest.json, the .hrc files, report.json): refused when report.json's frame offset is not this plan's (cells of another square). */
 	bool ReadRoads(const FPlan& P, const FString& RoadsDir, TUniquePtr<FHtsMeshCells>& Out, FString& OutError);
 
+	/** Changed road cells into a built map: RoadsDir holds only those cells (manifest.json, .hrc, report.json). Rebuilds their mesh assets in place; the map and its actors are not touched, so a cell the
+	 *  map does not have yet is refused, before anything is written. */
+	bool UpdateRoads(const FPlan& P, const FString& RoadsDir, FString& OutReport, FString& OutError);
+
 	/** Makes the map: new World Partition world, the landscape from the .r16 (2 x 127-quad sections per component, 2 x 2 components per streaming proxy, as Kumaon), the material
 	 *  when MaterialPath loads, the player start, saved; then reads the heights back from the saved landscape at sample vertices. With RoadsDir: the road cells too, as static meshes
 	 *  in RoadAssetFolder (complex collision used as simple) and actors in the outliner folder Roads_Corridor, placed in the level's metres; an asset folder that is not empty is refused
@@ -118,5 +122,5 @@ namespace HtsCorridorLevel
 
 	/** Cuts the river beds into a built map: the landscape's first edit layer goes down by (Before - After) per vertex, never up; then the merge, a check on samples, the save.
 	 *  Refused when the map already lies at After (a second run would dig twice). Editor with rendering only. */
-	bool LowerBeds(const FPlan& Before, const FPlan& After, FString& OutReport, FString& OutError);
+	bool LowerBeds(const FPlan& Before, const FPlan& After, FString& OutReport, FString& OutError, bool bAlsoRaise = false);
 }

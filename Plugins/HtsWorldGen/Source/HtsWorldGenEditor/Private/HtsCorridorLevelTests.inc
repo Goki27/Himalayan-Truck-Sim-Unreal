@@ -155,6 +155,20 @@ void CorridorLevel(FChecks& C, const FString& Work)
 		C.Check(bW && ReadRoads(P, Rd, Back, E) && Back.IsValid() && Back->TriangleCount() == 1, FString::Printf(TEXT("L6 a cells folder of this plan is read (%s)"), *E));
 		Report(Got.OffX + 4.0, Got.OffY);
 		C.Check(!ReadRoads(P, Rd, Back, E) && E.Contains(TEXT("offset")), TEXT("L6 cells meshed for another square (offset 4 m off) are refused"));
+		// L13 changed cells into a built map: only over meshes the map has (a new cell has no actor there), nothing written otherwise. NEVER with P itself: its map is the real one, and this test runs in the
+		// real project: a pass would put one triangle over a real road cell
+		{
+			FPlan None = P; None.Map = FString(MapFolder) + TEXT("ZzNoSuchMap_L13");
+			const FString Folder = RoadAssetFolder(None.Map), Disk = FPackageName::LongPackageNameToFilename(Folder);
+			const bool bFree = !IFileManager::Get().DirectoryExists(*Disk);
+			C.Check(bFree && Folder != RoadAssetFolder(Map), TEXT("L13 the test's map does not exist"));
+			FString Rep;
+			Report(Got.OffX, Got.OffY);
+			C.Check(bFree && !UpdateRoads(None, Rd, Rep, E) && E.Contains(TEXT("SM_RoadCell_")), FString::Printf(TEXT("L13 a changed cell the map does not have is refused by name (%s)"), *E));
+			C.Check(!IFileManager::Get().DirectoryExists(*Disk), TEXT("L13 a refused update writes nothing"));
+			Report(Got.OffX + 4.0, Got.OffY);
+			C.Check(bFree && !UpdateRoads(None, Rd, Rep, E) && E.Contains(TEXT("offset")), TEXT("L13 changed cells of another square are refused"));
+		}
 		IFileManager::Get().Delete(*(Rd / TEXT("report.json")));
 		C.Check(!ReadRoads(P, Rd, Back, E), TEXT("L6 cells without their report (no frame) are refused"));
 		C.Check(!ReadRoads(P, Work / TEXT("no_such_roads"), Back, E), TEXT("L6 a missing roads folder is refused"));

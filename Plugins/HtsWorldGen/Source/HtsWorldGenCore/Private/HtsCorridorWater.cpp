@@ -712,11 +712,11 @@ TArray<int64> HtsCorridorWater::LowerProbes(const TArray<uint16>& Before, const 
 	return Out;
 }
 
-int64 HtsCorridorWater::LowerOnly(TArray<uint16>& InOut, const TArray<uint16>& Before, const TArray<uint16>& After)
+int64 HtsCorridorWater::LowerOnly(TArray<uint16>& InOut, const TArray<uint16>& Before, const TArray<uint16>& After, bool bAlsoRaise)
 {
 	if (InOut.Num() != Before.Num() || InOut.Num() != After.Num()) return -1;
 	int64 N = 0;
 	for (int32 i = 0; i < InOut.Num(); ++i)
-		if (After[i] < Before[i]) { InOut[i] = uint16(FMath::Max(0, int32(InOut[i]) - (int32(Before[i]) - int32(After[i])))); ++N; }
+		if (After[i] < Before[i] || (bAlsoRaise && After[i] > Before[i])) { InOut[i] = uint16(FMath::Clamp(int32(InOut[i]) - (int32(Before[i]) - int32(After[i])), 0, 65535)); ++N; }
 	return N;
 }

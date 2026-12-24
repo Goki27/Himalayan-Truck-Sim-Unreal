@@ -369,7 +369,7 @@ void HtsCorridor::FitPlan(const TArray<FVector2d>& In, const TArray<double>& Cor
 namespace
 {
 	/** R2e: bends the last BlendM of a dense plan onto the tangent Tan at its end: a quintic Hermite from the point BlendM back (with the plan's own direction there) to the end point (with Tan),
-	 *  resampled at StepM; the end point stays where it is; the vertex indices follow (none lies inside the blend by construction: Build keeps it inside the last mapped segment). */
+	 *  resampled at StepM; the end point stays where it is; the vertex indices follow: one inside the blend keeps its share of the way along it (a junction there cuts the road at its station: 24 Dec 2026, an 18 m hole before the Kosi bridge). */
 	void CorEndBlend(TArray<FVector2d>& Out, TArray<int32>* VAt, const FVector2d& Tan, double BlendM, double StepM)
 	{
 		const int32 N = Out.Num();
@@ -396,7 +396,19 @@ namespace
 		const int32 OldLast = N - 1;
 		Out.RemoveAt(K0 + 1, OldLast - K0 - 1);
 		Out.Insert(Blend, K0 + 1);
-		if (VAt) for (int32& V : *VAt) { if (V == OldLast) V = Out.Num() - 1; else if (V > K0) V = K0; }
+		if (!VAt) return;
+		const int32 Last = Out.Num() - 1;
+		TArray<double> Sn; Sn.Init(0.0, Last - K0 + 1);
+		for (int32 i = 1; i < Sn.Num(); ++i) Sn[i] = Sn[i - 1] + (Out[K0 + i] - Out[K0 + i - 1]).Size();
+		for (int32& V : *VAt)
+		{
+			if (V == OldLast) { V = Last; continue; }
+			if (V <= K0) continue;
+			const double Want = Sn.Last() * (S[V] - S[K0]) / (S[N - 1] - S[K0]);
+			int32 k = 1;
+			while (k + 1 < Sn.Num() - 1 && FMath::Abs(Sn[k + 1] - Want) <= FMath::Abs(Sn[k] - Want)) ++k;
+			V = K0 + k;
+		}
 	}
 }
 
