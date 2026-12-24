@@ -184,9 +184,12 @@ private:
 	TUniquePtr<HtsAud::RainLogic> Rain;
 	std::shared_ptr<const HtsAud::RainBank> RainSet;
 	float RainTempC = 15.f, RainProbeT = 0.f, RainRiversT = 0.f, RainLogT = 0.f;
-	float Foliage01 = 0.f, Village01 = 0.f, Stream01 = 0.f;
+	float Foliage01 = 0.f, Village01 = 0.f;
 	struct FRainRiver { TWeakObjectPtr<class USplineComponent> Spline; FBox Box; };
 	TArray<FRainRiver> RainRivers;
+	TWeakObjectPtr<class USplineComponent> NearRiver;      // the river nearest to the camera, chosen once a second
+	FVector RiverPoint = FVector::ZeroVector;              // its point nearest to the camera, looked up 5 times a second: every frame cost 0.13 ms on the long Kosi spline
+	float RiverPointT = 0.f;
 	struct FRainIsm { TWeakObjectPtr<class UInstancedStaticMeshComponent> Ism; FBox Box; bool bHouse = false; };
 	TArray<FRainIsm> RainIsms;              // the forest's and the villages' instanced meshes (no collision: counted by their instances, not by physics)
 	float RainCacheMs = 0.f;

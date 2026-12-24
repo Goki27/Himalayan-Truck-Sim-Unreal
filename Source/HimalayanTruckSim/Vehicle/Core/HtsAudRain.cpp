@@ -21,7 +21,7 @@ namespace HtsAud
 		constexpr double RnRoofLufs = -21.0;         // the cab roof drumming, heard in the cab
 		constexpr double RnScreenLufs = -31.0;       // the windscreen at the roof's share of the rain (then x WindscreenPowerRatio); 4 dB under the roof: the air over the cab deflects drops
 		constexpr double RnTarpLufs = -27.0, RnLeavesLufs = -27.0, RnPuddlesLufs = -30.0, RnGutterLufs = -30.0;
-		constexpr double RnStreamLufs = -28.0;       // a stream at the roadside, +3 dB when the ground is soaked (monsoon flow)
+		constexpr double RnStreamLufs = -38.0;       // a calm river within 10 m, 12 dB under the idling truck; +3 dB when the ground is soaked (monsoon flow). Was -28: the producer heard it "very loud" (24 Dec)
 		constexpr double RnSprayLufs = -26.0;        // tyre spray at 15 m/s on a flooded road
 		constexpr double RnSprayExponent = 35.0;     // tyre/road noise rises 30-40 log10(v) (Sandberg & Ejsmont 2002, Tyre/Road Noise Reference Book)
 		constexpr double RnSplashLufs = -28.0;       // one wheel through a puddle at 10 m/s
@@ -35,6 +35,7 @@ namespace HtsAud
 		constexpr double RnRoofOutsideDb = -16.0;    // the cab's roof and screen heard from the chase camera
 		constexpr double RnCoveredDb = -20.0;        // a tunnel or a roof: the rain outside far away
 		constexpr double RnTauS = 0.5;               // level changes of the loops
+		constexpr double RnPanTauS = 0.15;           // the river's side follows a turning head; a jump of the nearest point (a river bend) glides
 		constexpr double RnShotPeak = 0.89;          // a one-shot's largest sample stays under -1 dBFS
 
 		double RnApproach(double Cur, double Target, double Dt, double Tau) { return Target + (Cur - Target) * std::exp(-Dt / Tau); }
@@ -173,6 +174,18 @@ namespace HtsAud
 		}
 
 		double Foliage01(double PowerSum) { return RnCl01(PowerSum); }
+
+		double StreamGain(double DistanceM)
+		{
+			if (std::isnan(DistanceM)) return 0.0;
+			const double D = std::max(StreamFullM, DistanceM);            // a negative distance is a bad input: at the water
+			return std::sqrt(StreamFullM / D) * (1.0 - RnSmooth(StreamFadeM, StreamGoneM, D));
+		}
+
+		double StreamPan(double DistanceM, double AzimuthRelDeg)
+		{
+			return StreamMaxPan * RnCl01(DistanceM / (2.0 * StreamFullM)) * std::sin(RnFin(AzimuthRelDeg, 0.0) * RnPi / 180.0);
+		}
 	}
 
 	const char* RainClipFile(RainClip C)
@@ -322,7 +335,7 @@ namespace HtsAud
 		using namespace RainPhys;
 		const double R = RnCl(RnFin(In.RainMmH, 0.0), 0.0, 400.0), Wet = RnCl01(In.Wetness), Pud = RnCl01(In.Puddle);
 		const double Speed = std::fabs(RnCl(RnFin(In.SpeedMs, 0.0), -60.0, 60.0)), Inside = RnCl01(In.Interior01);
-		const double Fol = RnCl01(In.Foliage01), Vil = RnCl01(In.Village01), Str = RnCl01(In.Stream01);
+		const double Fol = RnCl01(In.Foliage01), Vil = RnCl01(In.Village01), Str = StreamGain(In.StreamM);
 		TempC = RnCl(RnFin(In.TempC, 15.0), -60.0, 60.0);
 		const bool bCov = In.bCovered;
 
@@ -367,6 +380,8 @@ namespace HtsAud
 			if (T[I] <= 0.0 && LoopS[I] < 1e-5) LoopS[I] = 0.0;
 			O.Loop[I] = float(LoopS[I]);
 		}
+		StreamPanS = RnApproach(StreamPanS, StreamPan(In.StreamM, In.StreamAzDeg), Dt, RnPanTauS);
+		O.StreamPan = float(StreamPanS);
 		O.ExtLowpassHz = float(std::exp(std::log(20000.0) + (std::log(RnCabLowpassHz) - std::log(20000.0)) * Inside));
 		O.Master = 1.f;
 
@@ -528,6 +543,8 @@ namespace HtsAud
 			Step[I] = Bank->Clip[I].Usable() ? Bank->Clip[I].SampleRate / Fs : 0.f;
 		}
 		const float MasterT = std::isfinite(P.Master) ? float(RnCl(P.Master, 0.0, 4.0)) : 0.f, Dm = (MasterT - Master) * InvN;
+		const double StreamA = (RnCl(RnFin(P.StreamPan, 0.0), -1.0, 1.0) + 1.0) * RnPi / 4.0;      // equal power, as the one-shots
+		const float DPan[2] = { (float(std::sqrt(2.0) * std::cos(StreamA)) - StreamPanG[0]) * InvN, (float(std::sqrt(2.0) * std::sin(StreamA)) - StreamPanG[1]) * InvN };
 		ExtHz = std::isfinite(P.ExtLowpassHz) ? float(RnCl(P.ExtLowpassHz, 20.0, 20000.0)) : 20000.f;
 		float ExtA[3];
 		RnSvfCoef(ExtHz, Fs, ExtA);
@@ -538,12 +555,14 @@ namespace HtsAud
 		for (int F = 0; F < Frames; ++F)
 		{
 			float ExtL = 0.f, ExtR = 0.f, CabL = 0.f, CabR = 0.f;
+			StreamPanG[0] += DPan[0]; StreamPanG[1] += DPan[1];
 			for (int I = 0; I < RainLoopCount; ++I)
 			{
 				LoopG[I] += Dg[I];
 				if (LoopG[I] <= 1e-7f && Dg[I] <= 0.f) { LoopG[I] = std::max(0.f, LoopG[I]); continue; }
 				const RainClipData& C = Bank->Clip[I];
-				const float L = Sample(C, LoopPos[I], 0) * LoopG[I], R = Sample(C, LoopPos[I], 1) * LoopG[I];
+				float L = Sample(C, LoopPos[I], 0) * LoopG[I], R = Sample(C, LoopPos[I], 1) * LoopG[I];
+				if (I == int(RainClip::Stream)) { L *= StreamPanG[0]; R *= StreamPanG[1]; }
 				LoopPos[I] += Step[I];
 				if (LoopPos[I] >= double(C.Frames())) LoopPos[I] -= double(C.Frames());
 				if (I == int(RainClip::CabRoof) || I == int(RainClip::Windscreen)) { CabL += L; CabR += R; }

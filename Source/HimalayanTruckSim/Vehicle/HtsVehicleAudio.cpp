@@ -812,15 +812,18 @@ void UHtsVehicleAudio::ProbeRainPlace(float Dt)
 	if (RainRiversT >= 19.5f && (CVarHtsRainLog.GetValueOnGameThread() > 0 || bStatsLog))      // once per gather (every 20 s)
 		UE_LOG(LogTemp, Log, TEXT("RAINPLACE near: %d trees within %.0f m (nearest %.0f m) -> foliage %.2f, %d houses within 40 m"), Trees, HtsAud::RainPhys::FoliageMaxM, NearestTreeM, Foliage01, Houses);
 #endif
-	double Nearest = 1e9;
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(W, 0);
+	const FVector Ear = Cam ? Cam->GetCameraLocation() : C;
+	double NearestSq = TNumericLimits<double>::Max();
+	NearRiver = nullptr;
+	RiverPointT = 0.f;
 	for (const FRainRiver& R : RainRivers)
 	{
-		const USplineComponent* Sp = R.Spline.Get();
-		if (!Sp || !R.Box.ExpandBy(10000.0).IsInside(C)) continue;
-		Nearest = FMath::Min(Nearest, FVector::Dist(Sp->FindLocationClosestToWorldLocation(C, ESplineCoordinateSpace::World), C) / 100.0);
+		USplineComponent* Sp = R.Spline.Get();
+		if (!Sp || !R.Box.ExpandBy(HtsAud::RainPhys::StreamGoneM * 100.0 + 5000.0).IsInside(Ear)) continue;      // 50 m more than it is heard: the second until the next look
+		const double Sq = FVector::DistSquared(Sp->FindLocationClosestToWorldLocation(Ear, ESplineCoordinateSpace::World), Ear);
+		if (Sq < NearestSq) { NearestSq = Sq; NearRiver = Sp; }
 	}
-	// heard from the road beside it to about 80 m away (design value)
-	Stream01 = static_cast<float>(1.0 - FMath::SmoothStep(15.0, 80.0, Nearest));
 }
 
 void UHtsVehicleAudio::UpdateSfx(const HtsAud::AudioOut& A)
@@ -860,7 +863,7 @@ void UHtsVehicleAudio::UpdateRain(const HtsAud::AudioOut& A, float Dt)
 	R.Interior01 = A.Synth.Interior;                              // the logic's smoothed blend of the cab view
 	R.bCovered = In.bCovered;
 	R.bTarp = In.CargoFraction > 0.05f;                           // a loaded truck goes under a tarpaulin in the monsoon (design)
-	R.Foliage01 = Foliage01; R.Village01 = Village01; R.Stream01 = Stream01;
+	R.Foliage01 = Foliage01; R.Village01 = Village01;
 	R.Wipers = static_cast<HtsAud::RainPhys::WiperMode>(FMath::Clamp(CVarHtsRainWipers.GetValueOnGameThread(), 0, 4));
 #if !UE_BUILD_SHIPPING
 	if (RainSchedule.Num() && GetWorld())
@@ -884,6 +887,14 @@ void UHtsVehicleAudio::UpdateRain(const HtsAud::AudioOut& A, float Dt)
 		{
 			const FVector P = T.Value.Pos + T.Value.Vel * (Now - T.Value.Time) - L, V = T.Value.Vel - Lv;
 			Cars.push_back(HtsAud::RainCar{ T.Key, (P.X * Cy + P.Y * Sy) / 100.0, (-P.X * Sy + P.Y * Cy) / 100.0, (V.X * Cy + V.Y * Sy) / 100.0, (-V.X * Sy + V.Y * Cy) / 100.0 });
+		}
+		if (const USplineComponent* Sp = NearRiver.Get())       // the river is heard from its point nearest to the camera
+		{
+			RiverPointT -= Dt;
+			if (RiverPointT <= 0.f) { RiverPointT = 0.2f; RiverPoint = Sp->FindLocationClosestToWorldLocation(L, ESplineCoordinateSpace::World); }
+			const FVector P = RiverPoint - L;
+			R.StreamM = P.Size() / 100.0;
+			R.StreamAzDeg = FMath::RadiansToDegrees(FMath::Atan2(P.Y, P.X)) - Yaw;
 		}
 	}
 	HtsAud::RainParams P = Rain->Update(R, Cars);
@@ -909,8 +920,8 @@ void UHtsVehicleAudio::UpdateRain(const HtsAud::AudioOut& A, float Dt)
 			RainLogT = 2.f;
 			FString Loops;
 			for (int32 I = 0; I < HtsAud::RainLoopCount; ++I) if (P.Loop[I] > 1e-4f) Loops += FString::Printf(TEXT(" %s=%.3f"), Names[I], P.Loop[I]);
-			UE_LOG(LogTemp, Log, TEXT("RAIN t=%.2f mm/h=%.1f wet=%.2f puddle=%.2f T=%.0fC speed=%.1f interior=%.2f covered=%d tarp=%d foliage=%.2f village=%.2f stream=%.2f (cache %.1f ms, %d meshes) ext_lp=%.0f master=%.2f | wipes=%d splashes=%d passes=%d thunder_pending=%d | voice peak=%.2f %.3f ms/s |%s"),
-				Now, R.RainMmH, R.Wetness, R.Puddle, R.TempC, R.SpeedMs, R.Interior01, R.bCovered ? 1 : 0, R.bTarp ? 1 : 0, Foliage01, Village01, Stream01, RainCacheMs, RainIsms.Num(), P.ExtLowpassHz, P.Master,
+			UE_LOG(LogTemp, Log, TEXT("RAIN t=%.2f mm/h=%.1f wet=%.2f puddle=%.2f T=%.0fC speed=%.1f interior=%.2f covered=%d tarp=%d foliage=%.2f village=%.2f river=%.0f m pan=%.2f (cache %.1f ms, %d meshes) ext_lp=%.0f master=%.2f | wipes=%d splashes=%d passes=%d thunder_pending=%d | voice peak=%.2f %.3f ms/s |%s"),
+				Now, R.RainMmH, R.Wetness, R.Puddle, R.TempC, R.SpeedMs, R.Interior01, R.bCovered ? 1 : 0, R.bTarp ? 1 : 0, Foliage01, Village01, FMath::Min(R.StreamM, 9999.0), P.StreamPan, RainCacheMs, RainIsms.Num(), P.ExtLowpassHz, P.Master,
 				Rain->WiperCycles(), Rain->Splashes(), Rain->PassBys(), Rain->PendingThunders(), RainVoice->LastPeak(), RainVoice->RenderMsPerSecond(), *Loops);
 		}
 	}

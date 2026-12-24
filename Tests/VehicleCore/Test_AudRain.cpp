@@ -340,7 +340,7 @@ HTS_TEST(Rain_Logic_TheCabMufflesTheOutsideAndTheRoofDrums)
 
 HTS_TEST(Rain_Logic_PlaceVoicesFollowTheirInputs)
 {
-	RainIn In = RtIn(8.0); In.bTarp = true; In.Foliage01 = 1.0; In.Village01 = 1.0; In.Stream01 = 1.0; In.Puddle = 1.0; In.SpeedMs = 15.0;
+	RainIn In = RtIn(8.0); In.bTarp = true; In.Foliage01 = 1.0; In.Village01 = 1.0; In.StreamM = 5.0; In.Puddle = 1.0; In.SpeedMs = 15.0;
 	RainLogic A(RtBank());
 	const RainParams& P = RtSettle(A, In, 60.0);
 	for (RainClip K : { RainClip::Tarp, RainClip::LeavesHeavy, RainClip::Gutter, RainClip::Stream, RainClip::Puddles, RainClip::Spray }) HTS_CHECK(P.Loop[int(K)] > 0.f);
@@ -349,7 +349,7 @@ HTS_TEST(Rain_Logic_PlaceVoicesFollowTheirInputs)
 	const RainParams& Q = RtSettle(B, None, 60.0);
 	for (RainClip K : { RainClip::Tarp, RainClip::LeavesHeavy, RainClip::LeavesLight, RainClip::Gutter, RainClip::Stream, RainClip::Puddles, RainClip::Spray }) HTS_CHECK_EQ(Q.Loop[int(K)], 0.f);
 	// the stream runs in dry weather too; the gutter runs on for a while after the rain (runoff)
-	RainIn Dry = RtIn(0.0); Dry.Stream01 = 1.0; Dry.Village01 = 1.0;
+	RainIn Dry = RtIn(0.0); Dry.StreamM = 5.0; Dry.Village01 = 1.0;
 	A.Update(Dry);
 	RtSettle(A, Dry, 2.0);
 	HTS_CHECK(A.Out().Loop[int(RainClip::Stream)] > 0.f);
@@ -711,4 +711,80 @@ HTS_TEST(Rain_Phys_TreesAddTheirRainWithSpreading)
 	HTS_CHECK_EQ(Foliage01(std::nan("")), 0.0);
 	double Prev = 1e9;
 	for (double D = 0.0; D <= FoliageMaxM; D += 1.0) { HTS_REQUIRE(FoliageTreePower(D) <= Prev + 1e-15); Prev = FoliageTreePower(D); }
+}
+
+// ------------------------------------------------------------------------------------------------ the river (producer, 24 Dec: "the sound of water is very loud")
+
+HTS_TEST(Rain_Stream_FallsLikeALineSourceAndEnds)
+{
+	HTS_CHECK_NEAR(StreamGain(StreamFullM), 1.0, 1e-12);
+	HTS_CHECK_NEAR(RtDb(StreamGain(20.0)), -3.01, 0.01);                                // a line of incoherent sources: 3 dB per doubling
+	HTS_CHECK_NEAR(RtDb(StreamGain(40.0)), -6.02, 0.01);
+	HTS_CHECK_EQ(StreamGain(StreamGoneM), 0.0);
+	double Prev = 2.0;
+	for (double D = -5.0; D <= 200.0; D += 0.25)                                       // never louder farther away, no step (0.5 dB at most per 0.25 m until it is 20 dB down)
+	{
+		const double G = StreamGain(D);
+		HTS_REQUIRE(G >= 0.0 && G <= 1.0 && G <= Prev + 1e-12);
+		if (Prev <= 1.0 && G > 0.1) HTS_REQUIRE(RtDb(Prev) - RtDb(G) < 0.5);
+		Prev = G;
+	}
+	for (double Bad : { std::nan(""), std::numeric_limits<double>::infinity(), 1e300 }) HTS_CHECK_EQ(StreamGain(Bad), 0.0);
+	HTS_CHECK_EQ(StreamGain(-std::numeric_limits<double>::infinity()), 1.0);
+}
+
+HTS_TEST(Rain_Stream_ComesFromItsSide)
+{
+	HTS_CHECK_NEAR(StreamPan(40.0, 90.0), StreamMaxPan, 1e-12);
+	HTS_CHECK_NEAR(StreamPan(40.0, -90.0), -StreamMaxPan, 1e-12);
+	HTS_CHECK_NEAR(StreamPan(40.0, 270.0), -StreamMaxPan, 1e-9);
+	HTS_CHECK_NEAR(StreamPan(40.0, 0.0), 0.0, 1e-12);
+	HTS_CHECK_NEAR(StreamPan(40.0, 180.0), 0.0, 1e-9);
+	HTS_CHECK_NEAR(StreamPan(0.0, 90.0), 0.0, 1e-12);                                   // on the bridge the water is all around
+	for (double Bad : { std::nan(""), std::numeric_limits<double>::infinity() })
+	{
+		HTS_CHECK(std::isfinite(StreamPan(Bad, 90.0)) && std::fabs(StreamPan(Bad, 90.0)) <= StreamMaxPan);
+		HTS_CHECK_EQ(StreamPan(40.0, Bad), 0.0);
+	}
+}
+
+HTS_TEST(Rain_Stream_AJumpOfTheNearestPointGlides)
+{
+	RainLogic L(RtBank());
+	RainIn In = RtIn(0.0); In.StreamM = 30.0; In.StreamAzDeg = -90.0;
+	RtSettle(L, In, 3.0);
+	HTS_CHECK_NEAR(L.Out().StreamPan, -StreamMaxPan, 1e-3);
+	In.StreamAzDeg = 90.0;                                                              // a river bend: the nearest point is suddenly on the other side
+	float Prev = L.Out().StreamPan;
+	for (int F = 0; F < 120; ++F) { const float P = L.Update(In).StreamPan; HTS_REQUIRE(P >= Prev && P - Prev < 0.15f); Prev = P; }
+	HTS_CHECK_NEAR(Prev, StreamMaxPan, 1e-3);
+	In.StreamAzDeg = std::nan(""); In.StreamM = std::nan("");
+	RtSettle(L, In, 10.0);
+	HTS_CHECK(L.Out().Loop[int(RainClip::Stream)] < 1e-4f && std::isfinite(L.Out().StreamPan));
+}
+
+HTS_TEST(Rain_Integration_TheRiverStaysUnderTheIdlingTruck)
+{
+	// the real recording through the logic and the voice; the truck idles outside at about -26 LUFS (HtsAudSynth.cpp, the mix's target)
+	std::shared_ptr<RainBank> B; std::string Why;
+	if (!LoadRainBank(RtDiskReader(RtRainDir()), B, Why)) { HTS_FAIL("no recordings: " + Why); return; }
+	auto Render = [&B](double DistM, double Az, double Inside)
+	{
+		RainLogic L(B, 5u); RainVoice V(B, 48000.f, 5u);
+		RainIn In = RtIn(0.0, Inside); In.StreamM = DistM; In.StreamAzDeg = Az;
+		RtSettle(L, In, 6.0);
+		std::vector<float> Buf(800 * 2), All;
+		for (int F = 0; F < 60 * 9; ++F) { V.Render(Buf.data(), 800, L.Update(In)); if (F >= 60) All.insert(All.end(), Buf.begin(), Buf.end()); }
+		return All;
+	};
+	const std::vector<float> Near = Render(5.0, 0.0, 0.0), Mid = Render(30.0, -90.0, 0.0), Cab = Render(5.0, 0.0, 1.0), Gone = Render(85.0, 0.0, 0.0);
+	const double N = AudQ::Lufs(Near, 2), M = AudQ::Lufs(Mid, 2), C = AudQ::Lufs(Cab, 2);
+	if (HtsTest::G.bVerbose) std::printf("    river LUFS: at the water %.1f, 30 m %.1f, in the cab %.1f\n", N, M, C);
+	HTS_CHECK(N < -26.0 - 10.0 && N > -26.0 - 16.0);                                     // half as loud as the idle or less, yet there
+	HTS_CHECK(M < N - 3.0 && M > N - 7.0);
+	HTS_CHECK(C < N - 15.0);
+	for (float S : Gone) HTS_REQUIRE(S == 0.f);
+	double Lq = 0.0, Rq = 0.0;
+	for (size_t I = 0; I + 1 < Mid.size(); I += 2) { Lq += double(Mid[I]) * Mid[I]; Rq += double(Mid[I + 1]) * Mid[I + 1]; }
+	HTS_CHECK(10.0 * std::log10(Lq / Rq) > 5.0);                                         // the river on the left is louder in the left ear
 }

@@ -70,6 +70,15 @@ namespace HtsAud
 		double FoliageTreePower(double DistanceM);
 		/** The leaves voice's input 0..1 from the trees' summed shares. */
 		double Foliage01(double PowerSum);
+
+		/** A river is heard as one source at its nearest point to the listener (the closest-point emitter of BeamNG's audio ribbon and Audiokinetic's spline emitter). It is a line of incoherent
+		 *  sources, so the level falls 3 dB per doubling of the distance beyond StreamFullM; from StreamFadeM it fades out, silent at StreamGoneM (design values). */
+		constexpr double StreamFullM = 10.0, StreamFadeM = 50.0, StreamGoneM = 80.0;
+		/** The amplitude 0..1 at DistanceM from the river's middle line. */
+		double StreamGain(double DistanceM);
+		/** -1 left .. 1 right for the nearest point at AzimuthRelDeg (0 ahead, 90 right): at most StreamMaxPan (a wide source, never in one ear), 0 on top of the water. */
+		constexpr double StreamMaxPan = 0.6;
+		double StreamPan(double DistanceM, double AzimuthRelDeg);
 	}
 
 	/** The recordings, in the order of RainClipFile. Loops first. */
@@ -129,7 +138,8 @@ namespace HtsAud
 		double Interior01 = 0.0;              // 1 = the cab view (the vehicle logic's smoothed blend)
 		bool bCovered = false;                // a tunnel or a roof over the truck
 		bool bTarp = false;                   // a tarpaulin over the load
-		double Foliage01 = 0.0, Village01 = 0.0, Stream01 = 0.0;   // how close trees, buildings (gutters) and running water are, 0..1
+		double Foliage01 = 0.0, Village01 = 0.0;   // how close trees and buildings (gutters) are, 0..1
+		double StreamM = 1e9, StreamAzDeg = 0.0;   // the nearest point of a river from the camera: metres, degrees (0 ahead, 90 right)
 		RainPhys::WiperMode Wipers = RainPhys::WiperMode::Auto;
 	};
 
@@ -148,6 +158,7 @@ namespace HtsAud
 	{
 		float Loop[RainLoopCount] = {};
 		float ExtLowpassHz = 20000.f;
+		float StreamPan = 0.f;               // -1 left .. 1 right
 		float Master = 1.f;
 		RainShot Shots[RainShotRing];
 		uint32_t LastSerial = 0;
@@ -181,7 +192,7 @@ namespace HtsAud
 		uint32_t Rng = 1u;
 		double Time = 0.0;
 		double LoopS[RainLoopCount] = {};
-		double ExtMuffleS = 0.0, RunoffMmH = 0.0;
+		double ExtMuffleS = 0.0, RunoffMmH = 0.0, StreamPanS = 0.0;
 		double WiperPhase = 1.0;              // 0..1 through a cycle; >= 1 parked
 		double WiperIdle = 0.0;
 		double SplashDue = 0.0;
@@ -213,7 +224,7 @@ namespace HtsAud
 		float Fs = 48000.f;
 		double LoopPos[RainLoopCount] = {};
 		float LoopG[RainLoopCount] = {};
-		float ExtHz = 20000.f, Master = 1.f, Limit = 1.f;
+		float ExtHz = 20000.f, Master = 1.f, Limit = 1.f, StreamPanG[2] = { 1.f, 1.f };
 		Svf ExtLp[2];
 		Shot Shots[RainShotRing];
 		uint32_t SeenSerial = 0;

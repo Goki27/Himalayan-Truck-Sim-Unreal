@@ -37,7 +37,7 @@ Inventory, measurements, licence, what each file became and what is still missin
 | tunnel / roof cover | -20 dB on the exterior bed, no roof / screen / tarp / leaves | nobody sets "covered" yet (the world state has no tunnel query) |
 | tarp, leaves | -27 LUFS at 50 mm/h | tarp only when loaded (cargo > 5 %) |
 | puddles, gutter | -30 LUFS at 50 mm/h; gutter runoff rises in 5 s, drains in 30 s | gutter needs village buildings within 40 m (4 = full) |
-| stream | -28 LUFS, +3 dB on soaked ground, full within 15 m of a river spline, gone at 80 m | big rivers sound like a gentle stream |
+| river | -38 LUFS within 10 m (12 dB under the idling truck; was -28, the producer heard it "very loud" on 24 Dec), +3 dB on soaked ground; -3 dB per doubling of distance (line source), fades from 50 m, silent at 80 m; heard from its point nearest to the camera, at most 0.6 to its side | one recording for every river, big or small; no published in-air level of a calm river found; the closest-point method: [BeamNG audio ribbon](https://documentation.beamng.com/world_editor/tools/audio_ribbon_editor/overview/), [Audiokinetic spline emitter](https://audiokinetic.com/en/blog/volumetric_audio_emitter_for_custom_shapes_in_ue4) |
 | leaves | every tree instance within 150 m adds (20 m / d)^2 / 12 (incoherent sources, spherical spreading): a dozen trees at 20 m = full, 100 trees 80-150 m back = 0.28 | the 20 m / 12-tree reference and the 150 m cut are design values; cut slopes that hide the trees are ignored |
 | tyre spray | -26 LUFS at 15 m/s on a flooded road | added to the synthesiser's wet hiss (not instead) |
 | splashes | 0.04 per metre of puddled road, -28 LUFS at 10 m/s, +20 log10(v/10) | one take only |
