@@ -936,11 +936,16 @@ FString UHtsLevelTools::BuildWaterBodiesFiles(UWorld* World, const FString& Rive
 	// the Water plugin's materials and the zone binding: without them the bodies draw grey slabs and nothing renders (Docs/HTS_WORLDGEN_PLUGIN.md I30)
 	const FString W = TEXT("/Water/Materials/WaterSurface/");
 	const auto Load = [](const FString& Path) { return Cast<UMaterialInterface>(UEditorAssetLibrary::LoadAsset(Path)); };
-	UMaterialInterface* River = Load(W + TEXT("Water_Material_River")); UMaterialInterface* Lake = Load(W + TEXT("Water_Material_Lake"));
-	UMaterialInterface* RiverLod = Load(W + TEXT("LODs/Water_Material_River_LOD")); UMaterialInterface* LakeLod = Load(W + TEXT("LODs/Water_Material_Lake_LOD"));
+	UMaterialInterface* Lake = Load(W + TEXT("Water_Material_Lake"));
+	UMaterialInterface* LakeLod = Load(W + TEXT("LODs/Water_Material_Lake_LOD"));
 	UMaterialInterface* UnderWater = Load(TEXT("/Water/Materials/PostProcessing/M_UnderWater_PostProcess_Volume"));
 	UMaterialInterface* ToLake = Load(W + TEXT("Transitions/Water_Material_River_To_Lake_Transition")); UMaterialInterface* ToOcean = Load(W + TEXT("Transitions/Water_Material_River_To_Ocean_Transition"));
-	if (!River || !Lake || !RiverLod || !LakeLod || !UnderWater || !ToLake || !ToOcean) return Fail(TEXT("a Water plugin material is missing (is the Water plugin content available?)"));
+	// the rivers wear our own instances of the plugin's river material: its colour is a turquoise sea, the Kosi is dark grey-green (24 Dec 2026)
+	const FString Own = TEXT("/Game/HimalayanTruckSim/Materials/Water/MI_HTS_River");
+	const auto LoadOwn = [&Load](const FString& Path) { return UEditorAssetLibrary::DoesAssetExist(Path) ? Load(Path) : nullptr; };   // LoadAsset logs an error of its own for a missing asset
+	UMaterialInterface* River = LoadOwn(Own); UMaterialInterface* RiverLod = LoadOwn(Own + TEXT("_LOD"));
+	if (!River || !RiverLod) return Fail(FString::Printf(TEXT("%s or %s_LOD is missing"), *Own, *Own));
+	if (!Lake || !LakeLod || !UnderWater || !ToLake || !ToOcean) return Fail(TEXT("a Water plugin material is missing (is the Water plugin content available?)"));
 
 	const FNoLayerDialog NoDialog;
 	const int32 Descs = LoadAllActors(Error);
@@ -956,6 +961,13 @@ FString UHtsLevelTools::BuildWaterBodiesFiles(UWorld* World, const FString& Rive
 	const FVector Tessellation(400000.0, 400000.0, 200000.0);   // the water info texture covers a 4 km window around the camera: 5-24 m rivers keep their shape
 	SetPropertyByName(Zone, TEXT("bEnableLocalOnlyTessellation"), &bLocal);
 	SetPropertyByName(Zone, TEXT("LocalTessellationExtent"), &Tessellation);
+	// 4 km / 2048 = 2 m per texel; the default 512 (8 m) loses the narrow courses
+	const FIntPoint InfoTexels(2048, 2048);
+	SetPropertyByName(Zone, TEXT("RenderTargetResolution"), &InfoTexels);
+	// The engine sinks water that lies under the ground of its info texture. It draws that ground once, often before the fine terrain has streamed in, and coarse ground covers a narrow bed: patches
+	// or no river, different on every run (found 23 Dec 2026). Our beds are carved, so the ground is not needed there.
+	const bool bGroundInInfo = false;
+	SetPropertyByName(Zone, TEXT("bAutoIncludeLandscapesAsTerrain"), &bGroundInInfo);
 	Zone->SetActorLabel(TEXT("WaterZone_Map"));
 	Zone->SetFolderPath(TEXT("Water"));
 	Zone->SetIsSpatiallyLoaded(false);                          // the zone must be loaded everywhere; the rivers stream with their cells
@@ -999,6 +1011,8 @@ FString UHtsLevelTools::BuildWaterBodiesFiles(UWorld* World, const FString& Rive
 		}
 		Component->SetUnderwaterPostProcessMaterial(UnderWater);
 		Component->SetWaterZoneOverride(Zone);
+		// the info mesh the zone draws is built only for a body that already has a water material (ShouldGenerateWaterMeshTile); the spawner built these bodies without one, so rebuild now or the saved river has no mesh and nothing renders (found 23 Dec 2026)
+		Component->UpdateWaterBodyRenderData();   // UpdateAll does not build the info / static meshes: only this (what the editor's OnWaterBodyChanged calls) does
 	}
 	const FString SaveError = SaveProblem();
 	R.Json->SetStringField(TEXT("region"), Label);

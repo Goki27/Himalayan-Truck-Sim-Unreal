@@ -53,6 +53,34 @@ void CorridorTrees(FChecks& C)
 	FHtsEnvInstances Again; Place(T, H, Cover, 128, G, Box, {}, Again, Err);
 	C.Check(bOk && Again.Total == Out.Total, TEXT("T2 the same run gives the same forest"));
 
+	// T5: water keeps the trees out of river beds and lakes
+	{
+		const FString Rivers = TEXT("{\"rivers\":[{\"way\":1,\"kind\":\"river\",\"width\":10,\"pts\":[[-250,-150,1200,10],[-150,-150,1200,10]]}]}");
+		const FString Lakes = TEXT("{\"lakes\":[{\"name\":\"\",\"z\":1200,\"depth\":2,\"pts\":[[-280,100],[-220,100],[-220,160],[-280,160]]}]}");
+		TArray<FVector> Wet; FString We;
+		const bool bWet = KeepOutFromWater(Rivers, Lakes, Wet, We);
+		FHtsEnvInstances Dry; Place(T, H, Cover, 128, G, Box, Wet, Dry, Err);
+		int64 InRiver = 0, InLake = 0, BareRiver = 0, BareLake = 0;
+		auto Count = [](const FHtsEnvInstances& I, int64& River, int64& Lake)
+		{
+			for (const TPair<FIntPoint, FHtsInstanceFile>& B : I.Blocks)
+				for (int32 M = 0; M < B.Value.Names.Num(); ++M)
+					for (int32 K = 0; K + 6 < B.Value.Data[M].Num(); K += 7)
+					{
+						const double X = B.Value.Data[M][K], Y = B.Value.Data[M][K + 1];
+						River += X > -250.0 && X < -150.0 && FMath::Abs(Y + 150.0) <= 5.0;   // the whole 10 m bed, also midway between points
+						Lake += X > -280.0 && X < -220.0 && Y > 100.0 && Y < 160.0;
+					}
+		};
+		Count(Out, BareRiver, BareLake); Count(Dry, InRiver, InLake);
+		C.Check(bWet && BareRiver > 0 && BareLake > 0, FString::Printf(TEXT("T5 without water there are trees where the river and lake are (%lld, %lld) %s"), BareRiver, BareLake, *We));
+		C.Check(bWet && InRiver == 0 && InLake == 0 && Dry.Total > Out.Total / 2, FString::Printf(TEXT("T5 no trunk in the bed or the lake, the forest stays (%lld, %lld, %lld of %lld)"), InRiver, InLake, Dry.Total, Out.Total));
+		TArray<FVector> Bad; FString Be;
+		C.Check(!KeepOutFromWater(TEXT("nope"), Lakes, Bad, Be) && !Be.IsEmpty() && Bad.IsEmpty(), TEXT("T5 break: a file that does not read is refused, nothing added"));
+		C.Check(!KeepOutFromWater(TEXT("{\"rivers\":[{\"width\":10,\"pts\":[[1,2]]}]}"), TEXT("{}"), Bad, Be), TEXT("T5 break: a lake file without lakes is refused"));
+		TArray<FVector> None; C.Check(KeepOutFromWater(TEXT("{\"rivers\":[]}"), TEXT("{\"lakes\":[]}"), None, Be) && None.IsEmpty(), TEXT("T5 no water, no circles"));
+	}
+
 	// T4: fixtures (bus shelters, fuel pads) keep their ground clear
 	TArray<FVector> Keep; FString KeepErr;
 	const bool bKeep = KeepOutFromSites(TEXT("{\"sites\":[{\"kind\":\"prop\",\"x\":-150,\"y\":-100},{\"kind\":\"fuel\",\"x\":-200,\"y\":-200,\"pad_m\":[24,24]}]}"), Keep, KeepErr);

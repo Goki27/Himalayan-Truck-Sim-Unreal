@@ -241,7 +241,7 @@ namespace
 					HtsCorridorWater::Check(Water, C, Ter, Rd.Carved, WSpec);
 					if (!HtsCorridorWater::SaveJson(Water, OutDir / TEXT("water.json"), Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water: %s"), *Err); return 4; }
 					int32 Ribbons = 0;
-					if (!HtsCorridorWater::SaveLevelFiles(Water, [&Rd](const FVector3d& G) { return Rd.Frame.GridToGame(G); }, Ter.QuadM, OutDir / TEXT("water_rivers.json"), OutDir / TEXT("water_lakes.json"), Err, &Ribbons)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water: %s"), *Err); return 4; }
+					if (!HtsCorridorWater::SaveLevelFiles(Water, Ter.QuadM, OutDir / TEXT("water_rivers.json"), OutDir / TEXT("water_lakes.json"), Err, &Ribbons)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor water: %s"), *Err); return 4; }
 					UE_LOG(LogHtsWorldGen, Log, TEXT("corridor %s water: %d ribbons -> water_rivers.json, water_lakes.json (hts.Corridor.Water in the editor)"), *Name, Ribbons);
 					double WaterKm = 0.0;
 					for (const HtsCorridorWater::FRiver& R : Water.Rivers) for (int32 i = 1; i < R.Pts.Num(); ++i) WaterKm += FVector2d(R.Pts[i] - R.Pts[i - 1]).Size() / 1000.0;
@@ -526,7 +526,9 @@ namespace
 		HtsCorridorLevel::FPlan P; FString Err, Info;
 		Terrain = FPaths::ConvertRelativePathToFull(Terrain);
 		if (!HtsCorridorLevel::ReadPlan(Terrain, Map, P, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor trees: %s"), *Err); return 3; }
-		if (!HtsCorridorLevel::BuildTrees(P, Terrain, FPaths::ConvertRelativePathToFull(Tif), FPaths::ConvertRelativePathToFull(Fixtures), Box, FPaths::ConvertRelativePathToFull(OutDir), Info, Err)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor trees: %s"), *Err); return 4; }
+		FString Water;
+		if (FParse::Value(*Params, TEXT("Water="), Water)) Water = FPaths::ConvertRelativePathToFull(Water);
+		if (!HtsCorridorLevel::BuildTrees(P, Terrain, FPaths::ConvertRelativePathToFull(Tif), FPaths::ConvertRelativePathToFull(Fixtures), Box, FPaths::ConvertRelativePathToFull(OutDir), Info, Err, Water)) { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor trees: %s"), *Err); return 4; }
 		UE_LOG(LogHtsWorldGen, Log, TEXT("corridor trees: %s"), *Info);
 		return 0;
 	}
@@ -568,6 +570,18 @@ namespace
 
 	FHtsCommandRegistrar GMergeCorridorLayers(TEXT("MergeCorridorLayers"), &MergeCorridorLayersMain);
 
+	/** hts.Corridor.Lower <before terrain.json> <after terrain.json> <map> [quit] : the river beds into a built map (HtsCorridorLevel::LowerBeds). */
+	FAutoConsoleCommand GCorridorLowerCmd(TEXT("hts.Corridor.Lower"), TEXT("hts.Corridor.Lower <before terrain.json> <after terrain.json> <map> [quit]: cuts the water carve into a built corridor map, only downward, saves"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			HtsCorridorLevel::FPlan Before, After; FString Err, Report;
+			if (Args.Num() < 3) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.Lower <before terrain.json> <after terrain.json> <map> [quit]")); return; }
+			const bool bOk = HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Args[0]), Args[2], Before, Err) && HtsCorridorLevel::ReadPlan(FPaths::ConvertRelativePathToFull(Args[1]), Args[2], After, Err)
+				&& HtsCorridorLevel::LowerBeds(Before, After, Report, Err);
+			if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("corridor lower: %s"), *Report);
+			if (bOk) { UE_LOG(LogHtsWorldGen, Log, TEXT("corridor lower: PASS %s"), *After.Map); } else { UE_LOG(LogHtsWorldGen, Error, TEXT("corridor lower: FAIL %s"), *Err); }
+			if (Args.Num() > 3 && Args[3].Equals(TEXT("quit"), ESearchCase::IgnoreCase)) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.Lower quit"));
+		}));
 	/** hts.Corridor.MergeLayers <terrain.json> <map> [quit] : in the editor (rendering on); "quit" closes the editor afterwards (an unattended run with -ExecCmds). */
 	FAutoConsoleCommand GCorridorMergeCmd(TEXT("hts.Corridor.MergeLayers"), TEXT("hts.Corridor.MergeLayers <terrain.json> <map> [quit]: merges the corridor landscape's edit layers into the heightmap the game draws, checks it against the .r16, saves"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)

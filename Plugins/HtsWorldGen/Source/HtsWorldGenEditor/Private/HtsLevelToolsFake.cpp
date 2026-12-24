@@ -10,6 +10,10 @@
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "WaterBodyActor.h"
+#include "WaterBodyComponent.h"
+#include "WaterBodyRiverActor.h"
+#include "WaterSplineComponent.h"
 
 TArray<FString> UHtsLevelToolsFake::Calls;
 TArray<FString> UHtsLevelToolsFake::FailFiles;
@@ -79,6 +83,18 @@ int32 UHtsLevelToolsFake::SpawnRiversFromJson(const FString& JsonFile, float Dep
 	TSharedPtr<FJsonObject> Json;
 	const TArray<TSharedPtr<FJsonValue>>* Rivers = nullptr;
 	if (Fails(JsonFile) || !ReadObject(JsonFile, Json) || !Json->TryGetArrayField(TEXT("rivers"), Rivers)) return -1;
+	// real bodies, left as the real spawner leaves them: shape updated, no water material yet
+	UWorld* World = EditorWorld();
+	for (int32 I = 0; World && I < Rivers->Num(); ++I)
+	{
+		AWaterBodyRiver* River = World->SpawnActor<AWaterBodyRiver>(FVector(0.0, I * 5000.0, 100.0), FRotator::ZeroRotator);
+		if (!River) return -1;
+		River->GetWaterBodyComponent()->GetWaterSpline()->ResetSpline({ FVector::ZeroVector, FVector(2000.0, 0.0, 0.0), FVector(4000.0, 500.0, 0.0) });
+		FOnWaterBodyChangedParams Params;
+		Params.bShapeOrPositionChanged = true;
+		River->GetWaterBodyComponent()->UpdateAll(Params);
+		River->SetFolderPath(FName(*Folder));
+	}
 	return Rivers->Num();
 }
 

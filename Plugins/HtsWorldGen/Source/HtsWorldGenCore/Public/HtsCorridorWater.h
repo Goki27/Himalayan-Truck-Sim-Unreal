@@ -98,10 +98,10 @@ namespace HtsCorridorWater
 	/** W01-W05 on the result, the corridor's roads (bridges) and the carved terrain (banks: the ground one terrain cell beyond each water edge, where the level's water ribbon ends). Appends to W.Checks. */
 	HTSWORLDGENCORE_API void Check(FResult& W, const HtsCorridor::FCorridor& C, const HtsCorridor::FTerrain& Natural, const HtsCorridor::FTerrain& Carved, const FSpec& S);
 
-	/** The level's two files in the layout of kumaon_rivers.json / kumaon_lakes.json (UHtsLevelTools::BuildWaterBodiesFiles, game metres via ToGame): a ribbon per run of a
+	/** The level's two files in the layout of kumaon_rivers.json / kumaon_lakes.json (UHtsLevelTools::BuildWaterBodiesFiles, the level's metres: x east, y south, not the mesher's game frame, which is shifted by the square's centre): a ribbon per run of a
 	 *  course between covered points (no water drawn under a road; a culvert has none), at least 10 m long, its width the course's + RibbonMarginM each side (the edges buried in the
 	 *  banks: a channel cannot be drawn finer than the terrain grid); a lake per lake. OutRibbons: the ribbons written. */
-	HTSWORLDGENCORE_API bool SaveLevelFiles(const FResult& W, TFunctionRef<FVector3d(const FVector3d&)> ToGame, double RibbonMarginM, const FString& RiversFile, const FString& LakesFile, FString& OutError, int32* OutRibbons = nullptr);
+	HTSWORLDGENCORE_API bool SaveLevelFiles(const FResult& W, double RibbonMarginM, const FString& RiversFile, const FString& LakesFile, FString& OutError, int32* OutRibbons = nullptr);
 
 	struct FCrossing
 	{
@@ -120,4 +120,9 @@ namespace HtsCorridorWater
 
 	/** water.json: rivers (way, name, kind, flags, depth, points [x, y, z, width, from, covered]) and lakes (id, name, z, depth, ring) in grid metres, the counts and the checks. */
 	HTSWORLDGENCORE_API bool SaveJson(const FResult& W, const FString& File, FString& OutError);
+
+	/** Lowers InOut by what the water carve took away (Before - After per vertex, never raises): local edits of the map (station pads) stay. The number of vertices changed; -1 when the sizes differ. */
+	HTSWORLDGENCORE_API int64 LowerOnly(TArray<uint16>& InOut, const TArray<uint16>& Before, const TArray<uint16>& After);
+	/** Vertices to look at to tell whether After is already dug in: those lowered by at least MinDrop steps, every n-th of them so that about 400 to 800 are left; all of them when they are few. */
+	HTSWORLDGENCORE_API TArray<int64> LowerProbes(const TArray<uint16>& Before, const TArray<uint16>& After, int32 MinDrop);
 }

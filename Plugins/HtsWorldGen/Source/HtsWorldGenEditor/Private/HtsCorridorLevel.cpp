@@ -15,6 +15,9 @@
 #include "HtsCorridorMaterial.h"
 #include "HtsTreeCover.h"
 #include "HtsCorridorTrees.h"
+#include "HtsCorridorWater.h"
+#include "LandscapeEdit.h"
+#include "LandscapeEditLayer.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "FileHelpers.h"
@@ -489,7 +492,7 @@ static bool LevTreeCover(const HtsCorridorLevel::FPlan& P, const FString& Terrai
 	return HtsTreeCover::BuildCover(Map, Grid, P.X0, P.Y0, SideM, Size, 2, 10, Cover, OutError);
 }
 
-bool HtsCorridorLevel::BuildTrees(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& FixturesJson, const FBox2d& Box, const FString& OutDir, FString& OutInfo, FString& OutError)
+bool HtsCorridorLevel::BuildTrees(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& FixturesJson, const FBox2d& Box, const FString& OutDir, FString& OutInfo, FString& OutError, const FString& WaterDir)
 {
 	if (OutDir.IsEmpty()) { OutError = TEXT("trees: no output folder"); return false; }
 	HtsCorridorRoads::FGroundUse Ground;
@@ -497,6 +500,12 @@ bool HtsCorridorLevel::BuildTrees(const FPlan& P, const FString& TerrainJson, co
 	FString Fixtures; TArray<FVector> KeepOut;
 	if (!FFileHelper::LoadFileToString(Fixtures, *FixturesJson)) { OutError = TEXT("trees: the fixtures file does not read: ") + FixturesJson; return false; }
 	if (!HtsCorridorTrees::KeepOutFromSites(Fixtures, KeepOut, OutError)) return false;
+	if (!WaterDir.IsEmpty())
+	{
+		FString Rivers, Lakes;
+		if (!FFileHelper::LoadFileToString(Rivers, *(WaterDir / TEXT("water_rivers.json"))) || !FFileHelper::LoadFileToString(Lakes, *(WaterDir / TEXT("water_lakes.json")))) { OutError = TEXT("trees: no water level files in ") + WaterDir; return false; }
+		if (!HtsCorridorTrees::KeepOutFromWater(Rivers, Lakes, KeepOut, OutError)) return false;
+	}
 	TArray<uint8> Bytes;
 	if (!FFileHelper::LoadFileToArray(Bytes, *P.R16) || Bytes.Num() != int64(P.Verts) * P.Verts * 2) { OutError = TEXT("trees: the .r16 does not read"); return false; }
 	TArray<uint16> Heights; Heights.SetNumUninitialized(P.Verts * P.Verts);
@@ -1349,5 +1358,88 @@ bool HtsCorridorLevel::GrassAudit(const FPlan& P, const FString& RoadsDir, const
 	OutReport = FString::Printf(TEXT("{\"map\":\"%s\",\"spots\":[%s],\"instances\":%d,\"on_road\":%d,\"in_bare_band\":%d,\"verge_bare_m\":%.1f,\"ground_use\":%s,\"seconds\":%.1f}"), *P.Map, *Spots, TotalInstances, TotalOnRoad, TotalInBand, VergeBare, bGu ? TEXT("true") : TEXT("false"), FPlatformTime::Seconds() - T0);
 	if (TotalInstances == 0) { OutError = TEXT("no grass instance was made at any spot (the grass maps did not render, or the grass types are off): nothing proven"); return false; }
 	if (TotalOnRoad > 0) { OutError = FString::Printf(TEXT("%d grass instances stand on a road surface (producer rule R8: nothing in a drivable lane)"), TotalOnRoad); return false; }
+	return true;
+}
+
+bool HtsCorridorLevel::LowerBeds(const FPlan& Before, const FPlan& P, FString& OutReport, FString& OutError)
+{
+	const double T0 = FPlatformTime::Seconds();
+	if (!CheckMapPath(P.Map, OutError)) return false;
+	if (Before.Verts != P.Verts || Before.ZScale != P.ZScale || Before.ActorZM != P.ActorZM || Before.X0 != P.X0 || Before.Y0 != P.Y0) { OutError = TEXT("the two terrains are not the same square"); return false; }
+	if (!GEditor || !FApp::CanEverRender()) { OutError = TEXT("needs the editor with rendering"); return false; }
+	if (!FPackageName::DoesPackageExist(P.Map)) { OutError = FString::Printf(TEXT("map %s does not exist"), *P.Map); return false; }
+	const int64 Count = int64(P.Verts) * P.Verts;
+	auto Load = [Count, &OutError](const FString& File, TArray<uint16>& H)
+	{
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *File) || Bytes.Num() != Count * 2) { OutError = TEXT("cannot read ") + File; return false; }
+		H.SetNumUninitialized(Count); FMemory::Memcpy(H.GetData(), Bytes.GetData(), Bytes.Num());
+		return true;
+	};
+	TArray<uint16> Old, New;
+	if (!Load(Before.R16, Old) || !Load(P.R16, New)) return false;
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World || World->GetOutermost()->GetName() != P.Map) World = UEditorLoadingAndSavingUtils::LoadMap(P.Map);
+	if (!World || World->GetOutermost()->GetName() != P.Map || !World->GetWorldPartition()) { OutError = FString::Printf(TEXT("%s did not open as a World Partition map"), *P.Map); return false; }
+	FWorldPartitionHelpers::FForEachActorWithLoadingParams Params;
+	Params.bKeepReferences = true;
+	Params.ActorClasses = { ALandscapeStreamingProxy::StaticClass() };
+	FWorldPartitionHelpers::FForEachActorWithLoadingResult Loaded;
+	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [](const FWorldPartitionActorDescInstance*) { return true; }, Params, Loaded);
+	ALandscape* Landscape = nullptr; int32 Landscapes = 0;
+	for (TActorIterator<ALandscape> It(World); It; ++It) { ++Landscapes; Landscape = *It; }
+	if (Landscapes != 1 || !Landscape || !Landscape->GetEditLayerConst(0)) { OutError = FString::Printf(TEXT("%d landscapes with an edit layer in %s, 1 expected"), Landscapes, *P.Map); return false; }
+	ULandscapeInfo* Info = Landscape->GetLandscapeInfo();
+	const double TolV = 8.0;                          // 8 height steps: the merge's rounding (design value)
+
+	// refused twice: most changed vertices already at the new ground means the beds are in
+	int64 Probe = 0, Already = 0;
+	for (const int64 i : HtsCorridorWater::LowerProbes(Old, New, int32(4 * TolV)))
+	{
+		uint16 V = 0;
+		if (LevRenderedHeight(Info, int32(i % P.Verts), int32(i / P.Verts), P.Verts, V)) { ++Probe; Already += FMath::Abs(double(V) - New[i]) <= TolV; }
+	}
+	if (Probe == 0) { OutError = TEXT("nothing to lower, or the landscape could not be read"); return false; }
+	if (Already * 2 > Probe) { OutError = FString::Printf(TEXT("the beds are already in this map (%lld of %lld probes): not dug twice"), Already, Probe); return false; }
+
+	TArray<TPair<FIntPoint, uint16>> Want;
+	int64 Changed = 0; int32 Tiles = 0;
+	{
+		FLandscapeEditDataInterface Edit(Info, Landscape->GetEditLayerConst(0)->GetGuid());
+		constexpr int32 Tile = 256;                   // tiles that share no vertex, so none is lowered twice
+		TArray<uint16> Cur, A, B;
+		for (int32 Y0 = 0; Y0 < P.Verts; Y0 += Tile)
+			for (int32 X0 = 0; X0 < P.Verts; X0 += Tile)
+			{
+				const int32 X1 = FMath::Min(X0 + Tile, P.Verts) - 1, Y1 = FMath::Min(Y0 + Tile, P.Verts) - 1, W = X1 - X0 + 1, Hh = Y1 - Y0 + 1;
+				A.SetNumUninitialized(W * Hh); B.SetNumUninitialized(W * Hh);
+				bool bAny = false;
+				for (int32 r = 0; r < Hh; ++r) for (int32 c = 0; c < W; ++c) { const int64 i = int64(Y0 + r) * P.Verts + X0 + c; A[r * W + c] = Old[i]; B[r * W + c] = New[i]; bAny |= New[i] < Old[i]; }
+				if (!bAny) continue;
+				Cur.SetNumZeroed(W * Hh);
+				Edit.GetHeightDataFast(X0, Y0, X1, Y1, Cur.GetData(), W);
+				Changed += HtsCorridorWater::LowerOnly(Cur, A, B);
+				for (int32 k = 0; k < W * Hh; ++k) if (B[k] < A[k] && k % 31 == 0) Want.Emplace(FIntPoint(X0 + k % W, Y0 + k / W), Cur[k]);
+				Edit.SetHeightData(X0, Y0, X1, Y1, Cur.GetData(), W, /*InCalcNormals*/ false);
+				++Tiles;
+			}
+		Edit.Flush();
+	}
+	Landscape->ForceLayersFullUpdate();
+	int64 Off = 0; double Worst = 0.0;
+	for (const TPair<FIntPoint, uint16>& S : Want)
+	{
+		uint16 V = 0;
+		if (!LevRenderedHeight(Info, S.Key.X, S.Key.Y, P.Verts, V)) { ++Off; continue; }
+		const double D = FMath::Abs(double(V) - double(S.Value));
+		Worst = FMath::Max(Worst, D); Off += D > TolV;
+	}
+	TArray<UPackage*> Pkgs;
+	for (TActorIterator<ALandscapeProxy> It(World); It; ++It) { It->MarkPackageDirty(); Pkgs.AddUnique(It->GetPackage()); }
+	const bool bOk = Want.Num() > 0 && Off == 0;
+	const bool bSaved = bOk && UEditorLoadingAndSavingUtils::SavePackages(Pkgs, false);      // a wrong result is not saved
+	OutReport = FString::Printf(TEXT("{\"changed\":%lld,\"tiles\":%d,\"samples\":%d,\"off\":%lld,\"worst_steps\":%.0f,\"saved\":%s,\"seconds\":%.0f}"), Changed, Tiles, Want.Num(), Off, Worst, bSaved ? TEXT("true") : TEXT("false"), FPlatformTime::Seconds() - T0);
+	if (!bOk) { OutError = TEXT("after the merge the ground is not what was asked: not saved"); return false; }
+	if (!bSaved) { OutError = TEXT("saving failed (see the log)"); return false; }
 	return true;
 }

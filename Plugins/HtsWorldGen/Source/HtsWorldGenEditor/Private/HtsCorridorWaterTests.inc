@@ -204,7 +204,7 @@ void CorridorWater(FChecks& C, const FString& Work)
 	}
 		const FString Rf = Work / TEXT("water_rivers_test.json"), Lf = Work / TEXT("water_lakes_test.json");
 		int32 Ribbons = 0; FString Le;
-		const bool bSaved = SaveLevelFiles(Cv, [](const FVector3d& G) { return FVector3d(G.X - 1.0, -G.Y, G.Z); }, 5.0, Rf, Lf, Le, &Ribbons);
+		const bool bSaved = SaveLevelFiles(Cv, 5.0, Rf, Lf, Le, &Ribbons);
 		FString Rt, Lt; FFileHelper::LoadFileToString(Rt, *Rf); FFileHelper::LoadFileToString(Lt, *Lf);
 		TSharedPtr<FJsonObject> Rj, Lj; const TArray<TSharedPtr<FJsonValue>>* Rl = nullptr; const TArray<TSharedPtr<FJsonValue>>* Ll = nullptr;
 		const bool bParsed = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Rt), Rj) && Rj.IsValid() && Rj->TryGetArrayField(TEXT("rivers"), Rl) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Lt), Lj) && Lj.IsValid() && Lj->TryGetArrayField(TEXT("lakes"), Ll);
@@ -251,6 +251,91 @@ void CorridorWater(FChecks& C, const FString& Work)
 		Check(Chk, None, T, Ct, S);
 		const FCheck* K2 = Chk.Checks.FindByPredicate([](const FCheck& K) { return K.Id == TEXT("W02"); });
 		C.Check(K2 && K2->bPass, FString::Printf(TEXT("K17 W02 holds on the carved ground (%s)"), K2 ? *K2->Detail : TEXT("missing")));
+		// K38 (23 Dec 2026: every river stood 4 m beside its bed) the drawn strip lies on the dug bed in the LEVEL's metres (x east, y south; the terrain's north-west vertex at X0, -Y0), also when the square
+		// is not centred on the grid's origin
+		{
+			HtsCorridor::FTerrain Off = T; Off.X0 += 4.0; Off.Y0 += 4.0;
+			FResult Moved = One; for (FVector3d& P : Moved.Rivers[0].Pts) { P.X += 4.0; P.Y += 4.0; }
+			const HtsCorridorRoads::FFrame Fo = HtsCorridorRoads::MakeFrame(Off);
+			FHtsCarveInputs Io; HtsCorridorRoads::ToCarveWater(Moved, Fo, Off.QuadM, Io);
+			FHtsRoadNetwork Net; FHtsCarveStats St; TArray<float> Dug;
+			const bool bDug = FHtsCarver::Carve(Net, Io, Base, Dug, St, Fo.Geo);
+			const FString Rf38 = Work / TEXT("water_rivers_k38.json"), Lf38 = Work / TEXT("water_lakes_k38.json"); FString E38, T38;
+			const bool bSaved38 = SaveLevelFiles(Moved, Off.QuadM, Rf38, Lf38, E38);
+			FFileHelper::LoadFileToString(T38, *Rf38);
+			TSharedPtr<FJsonObject> J38; const TArray<TSharedPtr<FJsonValue>>* L38 = nullptr;
+			int32 N38 = 0; double Lo = 1e9, Hi = -1e9;
+			if (bDug && bSaved38 && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(T38), J38) && J38.IsValid() && J38->TryGetArrayField(TEXT("rivers"), L38))
+				for (const TSharedPtr<FJsonValue>& V : *L38) for (const TSharedPtr<FJsonValue>& Q : V->AsObject()->GetArrayField(TEXT("pts")))
+				{
+					const TArray<TSharedPtr<FJsonValue>>& Q38 = Q->AsArray();
+					const double Cx = (Q38[0]->AsNumber() - Off.X0) / Off.QuadM, Ry = (Q38[1]->AsNumber() + Off.Y0) / Off.QuadM;
+					const int32 c = FMath::FloorToInt(Cx), r = FMath::FloorToInt(Ry); const double u = Cx - c, v = Ry - r;
+					if (c < 0 || r < 0 || c > 199 || r > 199) continue;
+					const double Bed = (Dug[r * 201 + c] * (1 - u) + Dug[r * 201 + c + 1] * u) * (1 - v) + (Dug[(r + 1) * 201 + c] * (1 - u) + Dug[(r + 1) * 201 + c + 1] * u) * v;
+					Lo = FMath::Min(Lo, Q38[2]->AsNumber() - Bed); Hi = FMath::Max(Hi, Q38[2]->AsNumber() - Bed); ++N38;
+				}
+			C.Check(N38 > 50 && Lo > Sr->DepthM - 0.1 && Hi < Sr->DepthM + 0.1, FString::Printf(TEXT("K38 a square off the origin: the strip lies on its bed, %.2f to %.2f m of water over it at %d points (want %.2f)"), Lo, Hi, N38, Sr->DepthM));
+		}
+		// K39 (23 Dec 2026) the fill of a road beside a river does not bury it: the bed is dug through the fill, the road's own flat band and the ground away from the bed stay; a road ON the bed keeps its ground
+		{
+			FResult River39 = One; River39.Rivers[0].Kind = TEXT("river");
+			auto WithRoad = [&](double AtX, bool bThrough, TArray<float>& Out, const FResult& Water39, double WidthM = 7.0, bool bAcross = false)
+			{
+				FHtsCarveInputs In39; HtsCorridorRoads::ToCarveWater(Water39, F, T.QuadM, In39);
+				HtsCorridor::FCorridor Rc; Rc.Spec.StepM = 5.0;
+				Rc.Roads.Add(RdRoad(TEXT("trunk"), { 1, 2 }, { bAcross ? FVector2d(-300, AtX) : FVector2d(AtX, -300), bAcross ? FVector2d(300, AtX) : FVector2d(AtX, 300) }, 1012.0)); Rc.Roads.Last().Width.FinalM = WidthM;
+				FHtsRoadNetwork Net; HtsCorridorRoads::FNetStats Ns; HtsCorridorRoads::ToNetwork(Rc, F, Net, Ns);
+				FHtsCarveOptions Co = HtsCorridorRoads::CarveOptions(); Co.bBedsThroughFill = bThrough && Co.bBedsThroughFill;
+				FHtsCarveStats St; return Net.Roads.Num() > 0 && FHtsCarver::Carve(Net, In39, Base, Out, St, F.Geo, Co);
+			};
+			TArray<float> Old39, New39, On0, On1;
+			const bool b39 = WithRoad(20.0, false, Old39, River39) && WithRoad(20.0, true, New39, River39) && WithRoad(0.0, false, On0, River39) && WithRoad(0.0, true, On1, River39);
+			int32 Buried = 0, Still = 0, RoadMoved = 0, FarMoved = 0, Raised = 0, OnMoved = 0;
+			if (b39) for (int32 r = 50; r <= 150; ++r)
+			{
+				const double Bed = Sr->Pts[0].Z + 0.02 * (T.Y0 - r * 5.0 - Sr->Pts[0].Y) - Sr->DepthM;       // the valley falls 0.02 m per m
+				Buried += Old39[r * 201 + 100] > Bed + 1.0; Still += New39[r * 201 + 100] > Bed + 0.1;
+				RoadMoved += FMath::Abs(New39[r * 201 + 104] - Old39[r * 201 + 104]) > 1e-4;                    // x 20: the road
+				for (int32 c = 0; c <= 200; ++c) { Raised += New39[r * 201 + c] > Old39[r * 201 + c] + 1e-4; if (FMath::Abs(c - 100) > 2) FarMoved += FMath::Abs(New39[r * 201 + c] - Old39[r * 201 + c]) > 1e-4; }
+				OnMoved += FMath::Abs(On1[r * 201 + 100] - On0[r * 201 + 100]) > 1e-4;
+			}
+			C.Check(b39 && Buried > 40 && Still == 0, FString::Printf(TEXT("K39 a road on 9 m of fill 20 m beside the course: without the second digging %d of 101 bed points are buried, with it %d"), Buried, Still));
+			C.Check(b39 && RoadMoved == 0 && FarMoved == 0 && Raised == 0, FString::Printf(TEXT("K39 the road (%d points), the ground more than 10 m from the course (%d) stay, nothing rises (%d)"), RoadMoved, FarMoved, Raised));
+			C.Check(b39 && OnMoved == 0, FString::Printf(TEXT("K39 break: a road that lies on the course keeps its ground (%d points moved)"), OnMoved));
+			// break: the ground cells a narrow road stands on stay; a stream (its pipe) and a river a road lies over without a bridge keep the road's bank there
+			auto Moved39 = [&](double AtX, const FResult& Wt, double WidthM, bool bAcross, double NearM)
+			{
+				TArray<float> P0, P1; int32 Moves = 0;
+				if (!WithRoad(AtX, false, P0, Wt, WidthM, bAcross) || !WithRoad(AtX, true, P1, Wt, WidthM, bAcross)) return -1;
+				for (int32 r = 45; r <= 155; ++r) for (int32 c = 0; c <= 200; ++c)
+				{
+					const double Away = FMath::Abs((bAcross ? T.Y0 - r * 5.0 : T.X0 + c * 5.0) - AtX);
+					Moves += Away <= NearM && FMath::Abs(P1[r * 201 + c] - P0[r * 201 + c]) > 1e-4;
+				}
+				return Moves;
+			};
+			C.Check(Moved39(9.0, River39, 3.0, false, 0.5 * 3.0 + 0.6 + 5.0) == 0, FString::Printf(TEXT("K39 break: a 3 m road 9 m from the course: the ground cells under it and beside it stay (%d points moved)"), Moved39(9.0, River39, 3.0, false, 7.1)));
+			{
+				TArray<float> S0, S1; int32 StreamBuried = 0;
+				const bool bS = WithRoad(20.0, false, S0, One) && WithRoad(20.0, true, S1, One);
+				if (bS) for (int32 r = 50; r <= 150; ++r) StreamBuried += S1[r * 201 + 100] > Sr->Pts[0].Z + 0.02 * (T.Y0 - r * 5.0 - Sr->Pts[0].Y) - Sr->DepthM + 0.1;
+				C.Check(bS && StreamBuried == 0, FString::Printf(TEXT("K39 a stream beside a road is not buried either (%d of 101 bed points)"), StreamBuried));
+				FResult Pipe39 = One; { FRiver& U = Pipe39.Rivers[0]; U.Covered.Init(false, U.Pts.Num()); for (int32 i = 0; i < U.Pts.Num(); ++i) U.Covered[i] = FMath::Abs(U.Pts[i].Y) < 8.0; }
+				C.Check(Moved39(0.0, Pipe39, 7.0, true, 40.0) == 0, TEXT("K39 break: a stream under a road (a pipe) leaves the road's bank"));
+			}
+			FResult Under39 = River39; { FRiver& U = Under39.Rivers[0]; U.Covered.Init(false, U.Pts.Num()); for (int32 i = 0; i < U.Pts.Num(); ++i) U.Covered[i] = FMath::Abs(U.Pts[i].Y) < 8.0; }
+			C.Check(Moved39(0.0, Under39, 7.0, true, 40.0) == 0, FString::Printf(TEXT("K39 break: a road across a river without a bridge keeps its bank (%d points moved)"), Moved39(0.0, Under39, 7.0, true, 40.0)));
+		}
+		// K40 (23 Dec 2026: 131 changed vertices gave no probe, so the lowering refused) a small change is probed too
+		{
+			auto Probes = [](int32 Deep, int32 Drop) { TArray<uint16> A, B; A.Init(1000, 500000); B = A; for (int32 i = 0; i < Deep; ++i) B[i] = uint16(1000 - Drop); return LowerProbes(A, B, 32); };
+			TArray<uint16> Short; Short.Init(0, 3);
+			TArray<uint16> Raise; Raise.Init(2000, 3);
+			C.Check(Probes(131, 100).Num() == 131 && Probes(1, 32).Num() == 1 && Probes(380569, 100).Num() >= 380 && Probes(380569, 100).Num() <= 800,
+				FString::Printf(TEXT("K40 probes for 131 / 1 / 380569 lowered vertices: %d / %d / %d"), Probes(131, 100).Num(), Probes(1, 32).Num(), Probes(380569, 100).Num()));
+			C.Check(Probes(0, 0).Num() == 0 && Probes(131, 31).Num() == 0 && LowerProbes(Short, TArray<uint16>(), 32).Num() == 0 && LowerProbes(Short, Raise, 32).Num() == 0, TEXT("K40 break: no change, a shallow change, other sizes and a rise give no probe"));
+		}
 		// K20 settle: a bank cut 3 m low beside the course (a road cut, a neighbour's bed) lets the water spill; settled on that ground the water drops to the lip, downhill kept
 		HtsCorridor::FTerrain Notched = Ct;
 		for (int32 r = 90; r <= 110; ++r) for (int32 c = 101; c <= 103; ++c) { const double Z = Notched.HeightM(c, r) - 3.0; Notched.R16[r * 201 + c] = static_cast<uint16>(FMath::RoundToInt(32768.0 + (Z - Notched.ActorZM) * 12800.0 / Notched.ZScale)); }
@@ -265,6 +350,15 @@ void CorridorWater(FChecks& C, const FString& Work)
 		const FCheck* After3 = Sp.Checks.FindByPredicate([](const FCheck& K) { return K.Id == TEXT("W03"); });
 		C.Check(bSpilt && Low > 0 && After2 && After2->bPass && After3 && After3->bPass && Sp.SettleDropM > 0.5, FString::Printf(TEXT("K20 a bank cut 3 m low spills, settling drops the water to the lip, downhill kept (%d points lowered, %.2f m; %s)"), Low, Sp.SettleDropM, After2 ? *After2->Detail : TEXT("-")));
 		FResult Again = Sp; C.Check(Settle(Again, Notched) == 0, TEXT("K20 settling twice changes nothing"));
+	}
+	// K22 applying the beds to a built map: only downward, by the carve's own difference, so later edits stay
+	{
+		const TArray<uint16> Before = { 1000, 1000, 1000, 5 }, After = { 900, 1000, 1100, 0 };
+		TArray<uint16> Map = { 1010, 1000, 1000, 2 };
+		C.Check(LowerOnly(Map, Before, After) == 2 && Map == TArray<uint16>({ 910, 1000, 1000, 0 }), TEXT("K22 lowered by the difference, never raised, clamped at 0"));
+		TArray<uint16> Short = { 1 };
+		C.Check(LowerOnly(Short, Before, After) == -1 && Short[0] == 1, TEXT("K22 break: another size is refused, nothing written"));
+		TArray<uint16> E; C.Check(LowerOnly(E, E, E) == 0, TEXT("K22 break: empty"));
 	}
 	// break: an empty snapshot gives no water and no error; a terrain of no vertices is refused
 	{

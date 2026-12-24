@@ -579,7 +579,7 @@ int32 HtsCorridorWater::Settle(FResult& W, const HtsCorridor::FTerrain& T)
 	return Lowered;
 }
 
-bool HtsCorridorWater::SaveLevelFiles(const FResult& W, TFunctionRef<FVector3d(const FVector3d&)> ToGame, double RibbonMarginM, const FString& RiversFile, const FString& LakesFile, FString& OutError, int32* OutRibbons)
+bool HtsCorridorWater::SaveLevelFiles(const FResult& W, double RibbonMarginM, const FString& RiversFile, const FString& LakesFile, FString& OutError, int32* OutRibbons)
 {
 	auto Esc = [](const FString& S) { return S.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\"")); };
 	FString O = TEXT("{\"rivers\":[");
@@ -600,7 +600,7 @@ bool HtsCorridorWater::SaveLevelFiles(const FResult& W, TFunctionRef<FVector3d(c
 				O += FString::Printf(TEXT("%s\n{\"way\":%lld,\"name\":\"%s\",\"kind\":\"%s\",\"width\":%.2f,\"pts\":["), Ribbons ? TEXT(",") : TEXT(""), R.Way, *Esc(R.Name.IsEmpty() ? R.Kind : R.Name), *Esc(R.Kind), R.Width[A] + 2.0 * RibbonMarginM);
 				for (int32 i = A; i <= B; ++i)
 				{
-					const FVector3d G = ToGame(R.Pts[i]);
+					const FVector3d G(R.Pts[i].X, -R.Pts[i].Y, R.Pts[i].Z);
 					O += FString::Printf(TEXT("%s[%.3f,%.3f,%.3f,%.2f]"), i > A ? TEXT(",") : TEXT(""), G.X, G.Y, G.Z, R.Width[i] + 2.0 * RibbonMarginM);
 				}
 				O += TEXT("]}");
@@ -615,7 +615,7 @@ bool HtsCorridorWater::SaveLevelFiles(const FResult& W, TFunctionRef<FVector3d(c
 	{
 		const FLake& K = W.Lakes[l];
 		L += FString::Printf(TEXT("%s\n{\"name\":\"%s\",\"z\":%.3f,\"depth\":%.2f,\"pts\":["), l ? TEXT(",") : TEXT(""), *Esc(K.Name), K.Z, K.DepthM);
-		for (int32 i = 0; i < K.Ring.Num(); ++i) { const FVector3d G = ToGame(FVector3d(K.Ring[i].X, K.Ring[i].Y, K.Z)); L += FString::Printf(TEXT("%s[%.3f,%.3f]"), i ? TEXT(",") : TEXT(""), G.X, G.Y); }
+		for (int32 i = 0; i < K.Ring.Num(); ++i) L += FString::Printf(TEXT("%s[%.3f,%.3f]"), i ? TEXT(",") : TEXT(""), K.Ring[i].X, -K.Ring[i].Y);
 		L += TEXT("]}");
 	}
 	L += TEXT("]}\n");
@@ -699,4 +699,24 @@ bool HtsCorridorWater::SaveCrossingsJson(const FResult& W, const HtsCorridor::FC
 	O += TEXT("]}\n");
 	if (!FFileHelper::SaveStringToFile(O, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { OutError = FString::Printf(TEXT("cannot write %s"), *File); return false; }
 	return true;
+}
+
+TArray<int64> HtsCorridorWater::LowerProbes(const TArray<uint16>& Before, const TArray<uint16>& After, int32 MinDrop)
+{
+	TArray<int64> Out;
+	if (Before.Num() != After.Num()) return Out;
+	int64 Seen = 0, Deep = 0;
+	for (int64 i = 0; i < Before.Num(); ++i) Deep += int32(Before[i]) - int32(After[i]) >= MinDrop;
+	const int64 Stride = FMath::Max<int64>(1, Deep / 400);
+	for (int64 i = 0; i < Before.Num(); ++i) if (int32(Before[i]) - int32(After[i]) >= MinDrop && ++Seen % Stride == 0) Out.Add(i);
+	return Out;
+}
+
+int64 HtsCorridorWater::LowerOnly(TArray<uint16>& InOut, const TArray<uint16>& Before, const TArray<uint16>& After)
+{
+	if (InOut.Num() != Before.Num() || InOut.Num() != After.Num()) return -1;
+	int64 N = 0;
+	for (int32 i = 0; i < InOut.Num(); ++i)
+		if (After[i] < Before[i]) { InOut[i] = uint16(FMath::Max(0, int32(InOut[i]) - (int32(Before[i]) - int32(After[i])))); ++N; }
+	return N;
 }

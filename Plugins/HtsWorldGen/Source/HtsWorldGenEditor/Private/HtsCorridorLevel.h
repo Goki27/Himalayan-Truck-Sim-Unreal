@@ -101,7 +101,7 @@ namespace HtsCorridorLevel
 
 	/** Plan A3: the trees inside Box (game metres) as forest_<i>_<j>.json files in OutDir (older forest_*.json there are removed), for Tools/kumaon/ue_corridor_trees.py to place.
 	 *  Needs the build's .r16 and ground_use files beside it. */
-	bool BuildTrees(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& FixturesJson, const FBox2d& Box, const FString& OutDir, FString& OutInfo, FString& OutError);
+	bool BuildTrees(const FPlan& P, const FString& TerrainJson, const FString& LandCoverTif, const FString& FixturesJson, const FBox2d& Box, const FString& OutDir, FString& OutInfo, FString& OutError, const FString& WaterDir = FString());
 
 	/** Opens the saved map again (no other map is touched), loads its streaming proxies and the player start, and checks: one landscape, every component, the collision heights at
 	 *  25 other vertices against the .r16 (one height step), the player start where the plan puts it. With RoadsDir: one road actor per cell, and line traces onto road surface
@@ -115,4 +115,8 @@ namespace HtsCorridorLevel
 	/** In the editor (rendering on): renders the grass maps, spawns the landscape grass around each spot (game metres) as the game would and counts the instances that stand on a road
 	 *  surface (the cells' carriageway and junction triangles; 0 is the check, producer rule R8) and inside the bare band of the ground-use layer. Nothing is saved. */
 	bool GrassAudit(const FPlan& P, const FString& RoadsDir, const TArray<FVector2d>& SpotsM, FString& OutReport, FString& OutError);
+
+	/** Cuts the river beds into a built map: the landscape's first edit layer goes down by (Before - After) per vertex, never up; then the merge, a check on samples, the save.
+	 *  Refused when the map already lies at After (a second run would dig twice). Editor with rendering only. */
+	bool LowerBeds(const FPlan& Before, const FPlan& After, FString& OutReport, FString& OutError);
 }

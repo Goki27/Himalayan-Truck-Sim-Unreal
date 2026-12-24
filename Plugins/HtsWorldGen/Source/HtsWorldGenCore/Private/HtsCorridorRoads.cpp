@@ -367,6 +367,7 @@ FHtsCarveOptions HtsCorridorRoads::CarveOptions()
 	                                    // ground, about 63 deg on a 31 deg sidehill. IRC:SP:48-2023 cl. 1.4.1: ordinary soil 1:1 (H:V) to a steeper figure the OCR lost, soft rock 1/4:1 to 1/8:1, hard rock 80-90 deg:
 	                                    // the corridor's faces lie inside that range; one value for soil and rock alike is a design choice (no material map; risk: hard-rock stretches should stand steeper)
 	O.FillSlope = 1.0 / 2.0;            // fill 2H : 1V: "side slopes shall not be steeper than 2H:1V unless soil is retained by suitable soil retaining structures" (IRC:SP:73-2018 cl. 4.2.3.2); was 1:1.5
+	O.bBedsThroughFill = true;          // 23 Dec 2026: fill of a road beside a river buried the river (11 places, the Kosi bridge among them); the bank left standing reads as the road's retaining wall
 	O.CutSlopeRock = 4.0;               // R2e (producer 31 Oct, Kakrighat): the cut face in rock 1/4:1 H:V, 4 m up per metre out (IRC:SP:48-2023 cl. 1.4.1(b): soft rock 1/4:1 to 1/8:1; hard rock 80-90 deg): the gentler end, a design value
 	O.RockCrossSlope = 0.60;            // ... where the natural ground beyond the band rises 0.60 per metre or more (IRC:52-2019 cl. 2.1: steep terrain, read as rock: a geology proxy; no material map on disk: risk, deep soil that steep is cut too steep)
 	return O;
@@ -397,6 +398,19 @@ void HtsCorridorRoads::ToCarveWater(const HtsCorridorWater::FResult& W, const FF
 	for (const HtsCorridorWater::FRiver& R : W.Rivers)
 	{
 		if (R.bCulvert || R.Pts.Num() < 2) continue;
+		// a road's fill in a bed is wrong beside the road, right where the road lies over the water without a bridge (a pipe runs through the bank)
+		TArray<bool> Through; Through.Init(true, R.Pts.Num());
+		for (int32 i = 0; i < R.Pts.Num(); ++i)
+			if (R.Covered.IsValidIndex(i) && R.Covered[i])
+				for (int32 Step : { -1, 1 })
+				{
+					double Along = 0.0;
+					for (int32 j = i; R.Pts.IsValidIndex(j) && Along <= 60.0; j += Step)      // 60 m: a design value, the reach of a 28 m bank at 2 : 1
+					{
+						Through[j] = false;
+						if (R.Pts.IsValidIndex(j + Step)) Along += FVector2d(R.Pts[j + Step] - R.Pts[j]).Size();
+					}
+				}
 		int32 A = 0;
 		while (A + 1 < R.Pts.Num())
 		{
@@ -405,7 +419,7 @@ void HtsCorridorRoads::ToCarveWater(const HtsCorridorWater::FResult& W, const FF
 			FHtsCarveRiver Cr;
 			Cr.Name = R.Name;
 			Cr.DepthM = R.DepthM;
-			for (int32 i = A; i <= B; ++i) { Cr.Width = FMath::Max(Cr.Width, R.Width[i]); Cr.Pts.Add(F.GridToGame(R.Pts[i])); }
+			for (int32 i = A; i <= B; ++i) { Cr.Width = FMath::Max(Cr.Width, R.Width[i]); Cr.Pts.Add(F.GridToGame(R.Pts[i])); Cr.ThroughFill.Add(Through[i]); }
 			Cr.HalfBedM = FMath::Max(0.5 * Cr.Width - 1.5 * Cr.DepthM, 0.5 * QuadM);      // banks 1 : 1.5 (the carve's BankSlope): the water's edge at width / 2
 			Out.Rivers.Add(MoveTemp(Cr));
 			A = B;

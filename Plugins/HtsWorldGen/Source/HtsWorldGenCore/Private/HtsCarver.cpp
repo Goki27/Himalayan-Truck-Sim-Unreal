@@ -308,6 +308,7 @@ namespace HtsCarveImpl
 	constexpr uint8 SegDegenerate = 1;                // shorter than 3 cm: skipped like the Python (L2 < 1e-9)
 	constexpr uint8 SegSpan = 2;                      // inside a bridge / tunnel span: the valley stays (the road stages skip it)
 	constexpr uint8 SegNoCapA = 4;                    // first segment of a road that ends at a tunnel portal: nothing is carved beyond its start (the hill stays where the portal is)
+	constexpr uint8 SegNoFill = 16;                   // a river segment whose bed is not dug through a road's fill
 	constexpr uint8 SegNoCapB = 8;                    // the same at the end of the road
 
 	/** One segment of a polyline. The height at parameter t is Az + t * Dz, the same expression as the Python (a[2] + t * (b[2] - a[2])). */
@@ -549,6 +550,7 @@ namespace HtsCarveImpl
 			OpeningMarginM = InOptions.OpeningMarginM;
 			OpeningBankSlope = FMath::Max(InOptions.OpeningBankSlope, 0.05);
 			bOpeningShield = InOptions.bOpeningShield;
+			bBedsThroughFill = InOptions.bBedsThroughFill;
 			bOpeningJoin = InOptions.bOpeningJoin;
 		}
 
@@ -574,8 +576,8 @@ namespace HtsCarveImpl
 		double SinkM = HtsCarveImpl::SinkM, CutSlope = HtsCarveImpl::CutSlope, FillSlope = HtsCarveImpl::FillSlope;      // FHtsCarveOptions: the cross-section
 		double CutSlopeRock = 0.0, RockCrossSlope = 0.6;      // R2e (FHtsCarveOptions): the rock angle where the natural ground rises steeply beyond the band
 		double OpeningClearM = 0.0, OpeningEndsM = 6.0, OpeningInsetM = 1.5, OpeningTaperM = 3.0, OpeningMarginM = 0.5, OpeningBankSlope = 1.0 / 1.5;      // FHtsCarveOptions: the span openings (0 clear = off)
-		bool bOpeningShield = true, bOpeningJoin = true;
-		TArray<uint8> Mask;                           // face softening: 1 = moved by a cut / fill face, 2 = stamped flat (verge, surface, landmark flat), 4 = lake or river bed
+		bool bOpeningShield = true, bOpeningJoin = true, bBedsThroughFill = false;
+		TArray<uint8> Mask;                           // face softening: 1 = moved by a cut / fill face, 2 = stamped flat (verge, surface, landmark flat), 4 = lake or river bed, 8 = a ground cell of a road's or a junction's flat band may stand on it
 		uint8* MaskP = nullptr;
 
 		// working data
@@ -662,7 +664,7 @@ namespace HtsCarveImpl
 		void PolyDistance(const FPadPoly& P, double X, double Y, double& OutD, double& OutBx, double& OutBy) const;
 
 		void LakeTile(int32 Tile);
-		void RiverTile(int32 Tile);
+		void RiverTile(int32 Tile, bool bThroughFill = false);
 		void RoadTile(int32 Tile, int32 Stage);                   // 0 slopes, 1 verge, 2 surface
 		void PadTile(int32 Tile, int32 Stage);
 		void LandmarkTile(int32 Tile, bool bFlats);
@@ -1037,7 +1039,11 @@ namespace HtsCarveImpl
 			W.Band = W.Hb + W.Depth / BankSlope + 8.0;
 			const int32 NP = Rv.Pts.Num();
 			W.Segs.SetNumUninitialized(FMath::Max(NP - 1, 0));
-			for (int32 k = 0; k + 1 < NP; ++k) W.Segs[k] = MakeSeg(Rv.Pts[k], Rv.Pts[k + 1]);
+			for (int32 k = 0; k + 1 < NP; ++k) 
+			{
+				W.Segs[k] = MakeSeg(Rv.Pts[k], Rv.Pts[k + 1]);
+				if (!(Rv.ThroughFill.IsValidIndex(k + 1) && Rv.ThroughFill[k] && Rv.ThroughFill[k + 1])) W.Segs[k].Flags |= SegNoFill;
+			}
 			for (int32 C0 = 0; C0 < NP; C0 += 24)
 			{
 				const int32 CEnd = FMath::Min(C0 + 24, NP - 1);              // last point of the chunk (p[c0:c0+25])
@@ -1369,8 +1375,9 @@ namespace HtsCarveImpl
 		}
 	}
 
-	/** carve_rivers(): a flat bed RIVER_DEPTH_M under the water surface across the river width, banks rising 1 : 1.5 to the natural ground. Cut only. */
-	void FCarveJob::RiverTile(int32 Tile)
+	/** carve_rivers(): a flat bed RIVER_DEPTH_M under the water surface across the river width, banks rising 1 : 1.5 to the natural ground. Cut only.
+	 *  bThroughFill (FHtsCarveOptions::bBedsThroughFill): the second run after the roads, only the bed and one cell of bank, only where the river allows it, never a flat band or the cells beside it. */
+	void FCarveJob::RiverTile(int32 Tile, bool bThroughFill)
 	{
 		const FRect T = TileRect(Tile);
 		FScratch Sc;
@@ -1380,7 +1387,7 @@ namespace HtsCarveImpl
 			const FRiverWork& W = RiverWork[Op.River];
 			const FRect Rc = Intersect(T, Op.Win);
 			if (Rc.IsEmpty()) continue;
-			Scan(W.Segs.GetData(), Op.S0, Op.S1, SegDegenerate, W.Band, Rc, -1, -1, Sc);
+			Scan(W.Segs.GetData(), Op.S0, Op.S1, bThroughFill ? SegDegenerate | SegNoFill : SegDegenerate, W.Band, Rc, -1, -1, Sc);
 			const int32 Wd = Rc.Width();
 			for (int32 J = Rc.J0; J <= Rc.J1; ++J)
 			{
@@ -1394,9 +1401,10 @@ namespace HtsCarveImpl
 					const FSeg& G = W.Segs[K];
 					const double Tt = FMath::Clamp(((X - G.Ax) * G.Abx + (Y - G.Ay) * G.Aby) / G.L2, 0.0, 1.0);
 					const double D = std::hypot(X - (G.Ax + Tt * G.Abx), Y - (G.Ay + Tt * G.Aby));
-					if (D > W.Band) continue;
+					if (D > (bThroughFill ? W.Hb + Quad : W.Band)) continue;
 					const double Upper = (G.Az + Tt * G.Dz) - W.Depth + FMath::Max(D - W.Hb, 0.0) * BankSlope;
 					const int64 V = static_cast<int64>(J) * N + I;
+					if (bThroughFill && (MaskP[V] & (2 | 8))) continue;
 					ZP[V] = static_cast<float>(FMath::Min(static_cast<double>(ZP[V]), Upper));
 					if (MaskP) MaskP[V] |= 4;
 				}
@@ -1442,6 +1450,7 @@ namespace HtsCarveImpl
 					const double Ex = (G.Extra > 0.0 && (X - G.ExCx) * (X - G.ExCx) + (Y - G.ExCy) * (Y - G.ExCy) > (Px - G.ExCx) * (Px - G.ExCx) + (Py - G.ExCy) * (Py - G.ExCy)) ? G.Extra : 0.0;   // (outer side of the turn only)
 					if (Stage == 0)
 					{
+						if (bBedsThroughFill && D <= R.Flat + Ex + 1.5 * Quad) MaskP[V] |= 8;
 						if (D <= R.Band + Ex && D > R.Flat + Ex) FaceClip(V, X, Y, Px, Py, D, R.Flat + Ex, RoadZ);
 					}
 					else if (Stage == 1)
@@ -1479,6 +1488,7 @@ namespace HtsCarveImpl
 					const int64 V = static_cast<int64>(J) * N + I;
 					if (Stage == 0)
 					{
+						if (bBedsThroughFill && D <= DrainM + 1.5 * Quad) MaskP[V] |= 8;
 						if (D > DrainM && D <= PadBand) FaceClip(V, X, Y, Bx, By, D, DrainM, P.ZAt(Bx, By) - SinkM, P.bSpan);
 					}
 					else if (Stage == 1)
@@ -1691,7 +1701,7 @@ namespace HtsCarveImpl
 	/** The stage order of carve.py main(). */
 	void FCarveJob::Run()
 	{
-		if (SoftenPasses > 0)
+		if (SoftenPasses > 0 || bBedsThroughFill)
 		{
 			Mask.SetNumZeroed(static_cast<int64>(N) * N);
 			MaskP = Mask.GetData();
@@ -1708,6 +1718,7 @@ namespace HtsCarveImpl
 		TimedStage(TEXT("roads surface"), [this] { ForTiles(RoadBins, [this](int32 Tile) { RoadTile(Tile, 2); }); });
 		TimedStage(TEXT("landmarks flats"), [this] { ForTiles(LandmarkBins, [this](int32 Tile) { LandmarkTile(Tile, true); }); });
 		if (SoftenPasses > 0) TimedStage(TEXT("soften faces"), [this] { SoftenFaces(); });
+		if (bBedsThroughFill) TimedStage(TEXT("rivers through fill"), [this] { ForTiles(RiverBins, [this](int32 Tile) { RiverTile(Tile, true); }); });
 		std::atomic<int64> SpanCount(0);
 		TimedStage(TEXT("bridge spans"), [this, &SpanCount] { ForTiles(SpanBins, [this, &SpanCount](int32 Tile) { SpanTile(Tile, SpanCount); }); });   // LAST: what the road stages left above a deck
 		Stats.SpanVerticesCut = SpanCount.load();

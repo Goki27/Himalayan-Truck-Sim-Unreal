@@ -99,6 +99,12 @@ bool HtsCorridorTrees::Place(const HtsCorridor::FTerrain& Terrain, const TArray<
 	FHtsEnvInstances All;
 	if (!FHtsEnvGen::Forest(T, Layers, Biome, FHtsForestOptions(), All, OutError)) return false;
 
+	constexpr double KeepCellM = 32.0;
+	TMap<FIntPoint, TArray<FVector>> Keep;           // a river square has about a hundred thousand circles: by cell, not one by one
+	for (const FVector& K : KeepOut)
+		for (int32 J = FMath::FloorToInt32((K.Y - K.Z) / KeepCellM); J <= FMath::FloorToInt32((K.Y + K.Z) / KeepCellM); ++J)
+			for (int32 I = FMath::FloorToInt32((K.X - K.Z) / KeepCellM); I <= FMath::FloorToInt32((K.X + K.Z) / KeepCellM); ++I)
+				Keep.FindOrAdd(FIntPoint(I, J)).Add(K);
 	// the exact rule again at every trunk (the mask above is per texel), and positions in game metres
 	for (const TPair<FIntPoint, FHtsInstanceFile>& B : All.Blocks)
 		for (int32 M = 0; M < B.Value.Names.Num(); ++M)
@@ -108,7 +114,8 @@ bool HtsCorridorTrees::Place(const HtsCorridor::FTerrain& Terrain, const TArray<
 				const double X = A[0] + OffX, Y = A[1] + OffY;
 				double Road = 0.0;
 				if (!Box.IsInside(FVector2d(X, Y)) || !RoadDistanceM(Ground, X, Y, Road) || Road < ClearM) continue;
-				if (KeepOut.ContainsByPredicate([X, Y](const FVector& K) { return FMath::Square(X - K.X) + FMath::Square(Y - K.Y) < K.Z * K.Z; })) continue;
+				const TArray<FVector>* Near = Keep.Find(FIntPoint(FMath::FloorToInt32(X / KeepCellM), FMath::FloorToInt32(Y / KeepCellM)));
+				if (Near && Near->ContainsByPredicate([X, Y](const FVector& K) { return FMath::Square(X - K.X) + FMath::Square(Y - K.Y) < K.Z * K.Z; })) continue;
 				FHtsInstanceFile& F = Out.Blocks.FindOrAdd(B.Key);
 				int32 Om = F.Names.Find(B.Value.Names[M]);
 				if (Om == INDEX_NONE) { Om = F.Names.Add(B.Value.Names[M]); F.Stride.Add(7); F.Data.AddDefaulted(); }
@@ -116,5 +123,59 @@ bool HtsCorridorTrees::Place(const HtsCorridor::FTerrain& Terrain, const TArray<
 				Out.PerMesh.FindOrAdd(B.Value.Names[M]) += 1;
 				++Out.Total;
 			}
+	return true;
+}
+
+bool HtsCorridorTrees::KeepOutFromWater(const FString& RiversJson, const FString& LakesJson, TArray<FVector>& Out, FString& OutError)
+{
+	constexpr double StepM = 8.0, BankM = 6.0;       // circle spacing; room for a crown beside the water (design values)
+	TArray<FVector> Add;
+	auto Refuse = [&OutError](const TCHAR* Why) { OutError = FString::Printf(TEXT("trees: %s"), Why); return false; };
+	auto Points = [](const TSharedPtr<FJsonValue>& V, TArray<FVector2d>& P)
+	{
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
+		if (!V.IsValid() || !V->TryGetObject(O) || !(*O)->TryGetArrayField(TEXT("pts"), Pts)) return false;
+		for (const TSharedPtr<FJsonValue>& Pt : *Pts)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+			double X = 0.0, Y = 0.0;
+			if (!Pt->TryGetArray(A) || A->Num() < 2 || !(*A)[0]->TryGetNumber(X) || !(*A)[1]->TryGetNumber(Y)) return false;
+			P.Emplace(X, Y);
+		}
+		return true;
+	};
+	auto Line = [&Add](const FVector2d& A, const FVector2d& B, double R)
+	{
+		const int32 N = FMath::Max(1, FMath::CeilToInt32((B - A).Size() / StepM));
+		for (int32 k = 0; k <= N; ++k) { const FVector2d Q = FMath::Lerp(A, B, double(k) / N); Add.Emplace(Q.X, Q.Y, R); }
+	};
+	TSharedPtr<FJsonObject> Doc;
+	const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(RiversJson), Doc) || !Doc.IsValid() || !Doc->TryGetArrayField(TEXT("rivers"), List)) return Refuse(TEXT("the rivers file does not read"));
+	for (const TSharedPtr<FJsonValue>& V : *List)
+	{
+		TArray<FVector2d> P; double W = 0.0;
+		if (!Points(V, P) || !V->AsObject()->TryGetNumberField(TEXT("width"), W)) return Refuse(TEXT("a river has no width and points"));
+		for (int32 i = 1; i < P.Num(); ++i) Line(P[i - 1], P[i], W * 0.5 + BankM);
+	}
+	Doc.Reset();
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(LakesJson), Doc) || !Doc.IsValid() || !Doc->TryGetArrayField(TEXT("lakes"), List)) return Refuse(TEXT("the lakes file does not read"));
+	for (const TSharedPtr<FJsonValue>& V : *List)
+	{
+		TArray<FVector2d> P;
+		if (!Points(V, P) || P.Num() < 3) return Refuse(TEXT("a lake has no ring"));
+		FBox2d B(ForceInit);
+		for (int32 i = 0; i < P.Num(); ++i) { B += P[i]; Line(P[i], P[(i + 1) % P.Num()], BankM); }
+		for (double Y = B.Min.Y + StepM * 0.5; Y < B.Max.Y; Y += StepM)
+			for (double X = B.Min.X + StepM * 0.5; X < B.Max.X; X += StepM)
+			{
+				bool bIn = false;
+				for (int32 i = 0, j = P.Num() - 1; i < P.Num(); j = i++)
+					if ((P[i].Y > Y) != (P[j].Y > Y) && X < (P[j].X - P[i].X) * (Y - P[i].Y) / (P[j].Y - P[i].Y) + P[i].X) bIn = !bIn;
+				if (bIn) Add.Emplace(X, Y, BankM);
+			}
+	}
+	Out.Append(Add);
 	return true;
 }

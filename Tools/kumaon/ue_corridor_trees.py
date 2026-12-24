@@ -7,7 +7,7 @@ Headless: UnrealEditor-Cmd <project> -run=pythonscript -script=<this file> -null
 Settings: Data/Generated/ue_corridor_trees_args.json {"verify_only": false}."""
 import glob, json, os, re, sys, unreal
 
-ROOT = 'D:/HimalayanTruckSim_UE/HimalayanTruckSim'
+ROOT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()).rstrip('/')      # the project that runs this, never a fixed path: a copy must not delete the real one's trees
 MAP = '/Game/HimalayanTruckSim/Maps/Corridor/AlmoraRanikhet'
 MESHES = '/Game/HimalayanTruckSim/Vegetation/Trees'
 FILES = ROOT + '/Data/Generated/almora_ranikhet/forest/forest_*_*.json'
