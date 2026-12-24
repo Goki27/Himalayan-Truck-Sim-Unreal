@@ -893,7 +893,10 @@ bool FHtsLevelToolsWaterTest::RunTest(const FString& Parameters)
 			const FStructProperty* Texels = FindFProperty<FStructProperty>(AWaterZone::StaticClass(), TEXT("RenderTargetResolution"));
 			if (!TestTrue(TEXT("the engine still has both zone settings"), Ground && Texels)) return;
 			TestFalse(FString::Printf(TEXT("%s: the terrain is not drawn into the water info (coarse ground hides a river)"), When), Ground->GetPropertyValue_InContainer(*It));
-			TestEqual(FString::Printf(TEXT("%s: 2 m per texel over the 4 km window"), When), Texels->ContainerPtrToValuePtr<FIntPoint>(*It)->X, 2048);
+			TestEqual(FString::Printf(TEXT("%s: 1 m per texel over the 2 km window"), When), Texels->ContainerPtrToValuePtr<FIntPoint>(*It)->X, 2048);
+			const FStructProperty* Window = FindFProperty<FStructProperty>(AWaterZone::StaticClass(), TEXT("LocalTessellationExtent"));
+			// 24 Dec 2026: with 4 km the rivers hung in the air past the ground that is loaded around the truck
+			TestEqual(FString::Printf(TEXT("%s: the water reaches 1 km from the window's centre"), When), Window ? Window->ContainerPtrToValuePtr<FVector>(*It)->X : 0.0, 200000.0);
 		}
 		int32 Bodies = 0;
 		for (TActorIterator<AWaterBody> It(F.World); It; ++It, ++Bodies)
@@ -906,10 +909,21 @@ bool FHtsLevelToolsWaterTest::RunTest(const FString& Parameters)
 			const UWaterBodyComponent* Body = It->GetWaterBodyComponent();
 			TestEqual(FString::Printf(TEXT("%s: the river wears our material"), When), GetNameSafe(Body ? Body->GetWaterMaterial() : nullptr), FString(TEXT("MI_HTS_River")));
 			TestEqual(FString::Printf(TEXT("%s: ... and far away too"), When), GetNameSafe(Body ? Body->GetWaterStaticMeshMaterial() : nullptr), FString(TEXT("MI_HTS_River_LOD")));
+			// 24 Dec 2026: without this material the zone's flow map stays 0, which reads as 1024 cm/s on both axes: every river ran north-west at 14 m/s, whatever its course
+			const FObjectPropertyBase* Flow = FindFProperty<FObjectPropertyBase>(UWaterBodyComponent::StaticClass(), TEXT("WaterInfoMaterial"));
+			TestEqual(FString::Printf(TEXT("%s: the river writes its flow into the zone's map"), When), GetNameSafe(Flow && Body ? Flow->GetObjectPropertyValue_InContainer(Body) : nullptr), FString(TEXT("DrawWaterInfo")));
+			TestFalse(FString::Printf(TEXT("%s: no far mesh (the far hills are lower than the real bed: it hung in the air as a pale strip)"), When), Body && Body->GetWaterBodyStaticMeshSettings().bEnableWaterBodyStaticMesh);
 		}
 		TestEqual(FString::Printf(TEXT("%s: two bodies"), When), Bodies, 2);
 	};
 	CheckVisible(TEXT("first run"));
+	// 24 Dec 2026: the zone of a map that had one kept its old window on disk: the new value was only in memory, nothing marked the actor as changed
+	for (TActorIterator<AWaterZone> It(F.World); It; ++It)
+	{
+		It->GetPackage()->SetDirtyFlag(false);
+		const FIntPoint Texels(256, 256); SetPropertyByName(*It, TEXT("RenderTargetResolution"), &Texels);
+		TestTrue(TEXT("a changed zone is saved with the map"), It->GetPackage()->IsDirty());
+	}
 	// a zone somebody set back by hand is put right by the next run
 	for (TActorIterator<AWaterZone> It(F.World); It; ++It) { const bool bOn = true; const FIntPoint Low(512, 512); SetPropertyByName(*It, TEXT("bAutoIncludeLandscapesAsTerrain"), &bOn); SetPropertyByName(*It, TEXT("RenderTargetResolution"), &Low); }
 	TestEqual(TEXT("the brush manager without a landscape is removed"), First.Num(TEXT("orphan_brushes_removed")), 1.0);

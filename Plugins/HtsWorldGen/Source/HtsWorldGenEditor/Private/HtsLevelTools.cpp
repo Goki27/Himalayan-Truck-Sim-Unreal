@@ -34,6 +34,7 @@
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 #include "WaterBodyRiverComponent.h"
+#include "WaterRuntimeSettings.h"
 #include "WaterZoneActor.h"
 #include "WorldPartition/WorldPartitionBlueprintLibrary.h"
 
@@ -430,6 +431,7 @@ namespace
 	{
 		FProperty* Property = Object->GetClass()->FindPropertyByName(Name);
 		if (!Property) return false;
+		Object->Modify();                                       // marks its package as changed: SaveAll skips the others
 		Property->CopyCompleteValue(Property->ContainerPtrToValuePtr<void>(Object), Value);
 		return true;
 	}
@@ -945,7 +947,8 @@ FString UHtsLevelTools::BuildWaterBodiesFiles(UWorld* World, const FString& Rive
 	const auto LoadOwn = [&Load](const FString& Path) { return UEditorAssetLibrary::DoesAssetExist(Path) ? Load(Path) : nullptr; };   // LoadAsset logs an error of its own for a missing asset
 	UMaterialInterface* River = LoadOwn(Own); UMaterialInterface* RiverLod = LoadOwn(Own + TEXT("_LOD"));
 	if (!River || !RiverLod) return Fail(FString::Printf(TEXT("%s or %s_LOD is missing"), *Own, *Own));
-	if (!Lake || !LakeLod || !UnderWater || !ToLake || !ToOcean) return Fail(TEXT("a Water plugin material is missing (is the Water plugin content available?)"));
+	UMaterialInterface* Info = GetDefault<UWaterRuntimeSettings>()->GetDefaultWaterInfoMaterial();   // writes a body's flow and height into the zone's map
+	if (!Info || !Lake || !LakeLod || !UnderWater || !ToLake || !ToOcean) return Fail(TEXT("a Water plugin material is missing (is the Water plugin content available?)"));
 
 	const FNoLayerDialog NoDialog;
 	const int32 Descs = LoadAllActors(Error);
@@ -958,10 +961,12 @@ FString UHtsLevelTools::BuildWaterBodiesFiles(UWorld* World, const FString& Rive
 	const double ExtentCm = ExtentM * 100.0;
 	Zone->SetZoneExtent(FVector2D(ExtentCm + 20000.0, ExtentCm + 20000.0));
 	const bool bLocal = true;
-	const FVector Tessellation(400000.0, 400000.0, 200000.0);   // the water info texture covers a 4 km window around the camera: 5-24 m rivers keep their shape
+	// The water is drawn in a 2 km window round the camera: 5-24 m rivers keep their shape, and little of it lies past the ground, which is loaded 512 m round the truck in blocks of 2 km (a river past it
+	// hangs in the air; counted on 3,000 road points, 24 Dec 2026: seen from 8 % of them, 29 % with 4 km). r.Water.WaterMesh.LocalTessellation.UpdateMargin (DefaultEngine.ini) moves the window on in time
+	const FVector Tessellation(200000.0, 200000.0, 200000.0);
 	SetPropertyByName(Zone, TEXT("bEnableLocalOnlyTessellation"), &bLocal);
 	SetPropertyByName(Zone, TEXT("LocalTessellationExtent"), &Tessellation);
-	// 4 km / 2048 = 2 m per texel; the default 512 (8 m) loses the narrow courses
+	// 2 km / 2048 = 1 m per texel; the default 512 (4 m) loses the narrow courses
 	const FIntPoint InfoTexels(2048, 2048);
 	SetPropertyByName(Zone, TEXT("RenderTargetResolution"), &InfoTexels);
 	// The engine sinks water that lies under the ground of its info texture. It draws that ground once, often before the fine terrain has streamed in, and coarse ground covers a narrow bed: patches
@@ -1010,6 +1015,9 @@ FString UHtsLevelTools::BuildWaterBodiesFiles(UWorld* World, const FString& Rive
 			++LakeBodies;
 		}
 		Component->SetUnderwaterPostProcessMaterial(UnderWater);
+		// what the editor's own actor factory sets on a body drawn by hand (UWaterBodyActorFactory::PostSpawnActor). Without the info material the zone's flow map stays 0, which reads as 1024 cm/s on both
+		// axes: every river ran north-west at 14 m/s (found 24 Dec 2026). The factory's far mesh stays off: past the zone's window the coarse far hills lie lower than the bed, and the river hung in the air
+		Component->SetWaterInfoMaterial(Info);
 		Component->SetWaterZoneOverride(Zone);
 		// the info mesh the zone draws is built only for a body that already has a water material (ShouldGenerateWaterMeshTile); the spawner built these bodies without one, so rebuild now or the saved river has no mesh and nothing renders (found 23 Dec 2026)
 		Component->UpdateWaterBodyRenderData();   // UpdateAll does not build the info / static meshes: only this (what the editor's OnWaterBodyChanged calls) does

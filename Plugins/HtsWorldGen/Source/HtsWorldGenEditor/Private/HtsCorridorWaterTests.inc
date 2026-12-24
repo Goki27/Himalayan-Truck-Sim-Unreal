@@ -356,6 +356,10 @@ void CorridorWater(FChecks& C, const FString& Work)
 		const TArray<uint16> Before = { 1000, 1000, 1000, 5 }, After = { 900, 1000, 1100, 0 };
 		TArray<uint16> Map = { 1010, 1000, 1000, 2 };
 		C.Check(LowerOnly(Map, Before, After) == 2 && Map == TArray<uint16>({ 910, 1000, 1000, 0 }), TEXT("K22 lowered by the difference, never raised, clamped at 0"));
+		TArray<uint16> Both = { 1010, 1000, 1000, 2 };
+		C.Check(LowerOnly(Both, Before, After, true) == 3 && Both == TArray<uint16>({ 910, 1000, 1100, 0 }), TEXT("K22 a road repair moves the ground both ways, by the difference"));
+		TArray<uint16> Top = { 65530 };
+		C.Check(LowerOnly(Top, { 10 }, { 20 }, true) == 1 && Top[0] == 65535, TEXT("K22 break: clamped at the top"));
 		TArray<uint16> Short = { 1 };
 		C.Check(LowerOnly(Short, Before, After) == -1 && Short[0] == 1, TEXT("K22 break: another size is refused, nothing written"));
 		TArray<uint16> E; C.Check(LowerOnly(E, E, E) == 0, TEXT("K22 break: empty"));
@@ -366,5 +370,12 @@ void CorridorWater(FChecks& C, const FString& Work)
 		C.Check(Build(E, G, T, S, Re, Ee) && Re.Rivers.IsEmpty() && Re.Lakes.IsEmpty(), TEXT("W0 break: no OSM water, no water"));
 		HtsCorridor::FTerrain Nt;
 		C.Check(!Build(O, G, Nt, S, Re, Ee) && !Ee.IsEmpty(), TEXT("W0 break: an empty terrain is refused with a message"));
+	}
+	// W30 the two water settings of DefaultEngine.ini: without the first the river ahead ends 150 m from the truck before the water window moves on, without the second the ripples smear along the banks
+	{
+		const IConsoleVariable* Margin = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.WaterMesh.LocalTessellation.UpdateMargin"));
+		const IConsoleVariable* Depth = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.FallbackDepth"));
+		C.Check(Margin && Margin->GetFloat() == 80000.f, FString::Printf(TEXT("W30 the river is drawn at least 800 m ahead (update margin %.0f cm)"), Margin ? Margin->GetFloat() : -1.f));
+		C.Check(Depth && Depth->GetFloat() == 0.f, FString::Printf(TEXT("W30 dry spots of the water map do not count as water (fallback depth %.0f)"), Depth ? Depth->GetFloat() : -1.f));
 	}
 }
