@@ -1,7 +1,6 @@
 // The whole file is a developer tool: nothing of it is in a Shipping build (Docs/SECURITY_POLICY.md; Tests/VehicleCore/Test_ShipGate.cpp checks the file names of the spot file and the travel option).
-#include "CoreMinimal.h"
-#if !UE_BUILD_SHIPPING
 #include "UI/HtsDevSpotMenu.h"
+#if !UE_BUILD_SHIPPING
 
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"

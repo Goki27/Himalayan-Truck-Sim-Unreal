@@ -233,7 +233,9 @@ bool UHtsFixtureSubsystem::SpawnSite(const HtsFixtures::Site& In)
 		if (It == Kit.end()) { UE_LOG(LogHtsFixtures, Warning, TEXT("%s: unknown kit variant %s"), UTF8_TO_TCHAR(S.Id.c_str()), UTF8_TO_TCHAR(S.Variant.c_str())); return false; }
 		AActor* A = InWorld.SpawnActor<AActor>(AActor::StaticClass(), FTransform(Rot, FVector(S.X, S.Y, S.Z) * 100.0));
 		if (!A) return false;
-		A->SetActorLabel(UTF8_TO_TCHAR(S.Id.c_str()));
+#if WITH_EDITOR
+		A->SetActorLabel(UTF8_TO_TCHAR(S.Id.c_str()));   // labels exist only in the editor
+#endif
 		USceneComponent* Root = NewObject<USceneComponent>(A, TEXT("Root"));
 		A->SetRootComponent(Root);
 		Root->RegisterComponent();
