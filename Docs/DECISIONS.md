@@ -4,6 +4,20 @@ Producer brief, standing: **the most realistic and best-optimised truck game; so
 players love driving.** Every decision below is judged against that, against how ETS2 / SnowRunner / big open-world
 studios do it, and against licences. Newest first. Format: decision - options - why - how others do it.
 
+## 2026-12-24
+
+**D-RIV1 River water: our own material instances, dark grey-green** (rivers chat, 24 Dec; first on the copy, in the real project since 24 Dec) - options: keep the plugin's sea material (turquoise) / edit the plugin's file / our own instances - third-party packs are never edited in place, so `Materials/Water/MI_HTS_River` and `_LOD`. Tried one change at a time beside a real photo of the Kosi at Khairna (Wikimedia, Nickk Bisht, CC BY-SA 4.0). Values: Absorption 6 / 7.5 / 5.5 / 8, Scattering 0.7 / 0.8 / 0.55 / 1.5 (design values matched to the photo, no measured water data). Mean colour at the Kosi bridge 67/139/109 -> 70/81/61; photo between 26/22/13 (dark pool) and 108/94/71 (lit reach). How others do it: not researched; the plugin itself expects a material instance per river.
+
+**D-RIV2 Water picture 2048, engine default drawing method** (rivers chat, 24 Dec) - options: 2048 / 1024 / forum workaround `r.Water.WaterInfo.RenderMethod=1` - water costs 0.2 to 0.3 ms GPU, no measurable frame time (two runs, opposite order, Kosi bridge, 1080p); 1024 saves under 0.1 GB but doubles the dot to 4 m where streams are 2 m. The workaround made the Kosi vanish: rejected.
+
+**D-RIV3 Beds are dug through road banks, with limits** (rivers chat, 24 Dec) - options: narrow the water / move the bank / dig the bed after the bank - the mapped width stays (1:1 rule). Never under a road, beside a road flat, or within 60 m of a stream crossing without a mapped bridge: without these limits 238 road samples lost ground, with them 0 of 408,063. Cost: about 0.4 km of small streams still vanish at crossings.
+
+**D-RIV4 Rivers are in the real map** (rivers chat, 24 Dec, GO of the main chat) - options: wait / port - 190 rivers, 1 lake, ground lowered, 8.5 million tree positions replanted clear of the water. Proof: 0 of 408,063 road samples changed; all 9,949 other placed objects byte-identical to the backup. The map is NOT in git: the only way back is `claude_temp/r1to1/backup_real_24dec` (do not delete).
+
+**D-RIV5 The deep river cuts stay for now** (rivers chat, 24 Dec) - options: snap the river lines into the surveyed valley / leave - the cause is the data, not our code: the OpenStreetMap river line and the 30 m height survey disagree, so the line crosses a spur (worst 54 m; 53 cuts over 20 m, none closer than 1.6 km to the main route). Moving the lines would be new work: parked.
+
+**D-TRF2 Traffic is drawn at most one step behind** (rivers chat, 24 Dec) - options: turn the catch-up offset with the road (measured in 27 cases, no difference: dropped) / limit the drawing clock - after any hitch the clock could stay two steps behind for ever, so vehicles were drawn up to 3 m back and cut bends sideways: the scooter "in the Kosi" was one of them. Kosi bridge, copy: 3.21 -> 0.14 m behind (median), 2.51 -> 0.26 m sideways (worst).
+
 ## 2026-12-07
 
 **Trailer hills show the October (greener) season** (producer) - options: October / dry season - it is also the game's default date.
