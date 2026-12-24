@@ -1,4 +1,5 @@
 ## 24 Dec 2026 - rivers are in the REAL project
+- RIVER SOUND (25 Dec): it was nearly as loud as the idling engine; now 10 dB lower, from the river's side, fading to 80 m (D-RIV10). VehicleCore 784/784, checked in the game from the log; the loudness still NEEDS THE PRODUCER'S EARS.
 - FLOW FIXED in the real map (24 Dec, evening). It ran sideways at about 13 m/s; now it follows the river: filmed and measured on the real map, Kosi 1.4, Sual 1.5, Gagas 1.4 m/s, downstream. Cause: our spawner never set the Water plugin's flow material (`WaterInfoMaterial`). D-RIV6, D-RIV7.
 - ROAD HOLE before the Kosi bridge FIXED in the real map (the road builder dropped its surface where two roads blend); ground, 27 road cells, traffic road map, roadside pieces and 15 trees follow it. D-RIV8.
 - MY MISS, fixed: digging the river beds had left 65 roadside pieces (drains, posts, parapets) more than 1 m in the air. The banks also kept the old ground colour (bright grass down into the water); now bare earth. Whoever moves ground runs the ground colour, roadside and tree steps after it (`tmp/gu.sh`, `tmp/rs.sh`, `tmp/real/apply.sh trees` and `plant`). D-RIV9.

@@ -24,6 +24,8 @@ studios do it, and against licences. Newest first. Format: decision - options - 
 
 **D-RIV9 Ground moved = ground colour, roadside and trees again** (rivers chat, 24 Dec) - options: move the hanging pieces only / run the normal roadside step on the new ground - the river beds had left 65 roadside pieces more than 1 m in the air (383 against 318 before the rivers; the 318 are letters on signs). The normal step puts them back: 412,915 pieces, 318 again, audit 0 failed. Side effect: about 3,300 parapet blocks slide along the road, most by less than half a metre. The ground colour layer was also the old one: 453,000 dots along the rivers were grass where the data says bare cut earth, so bright grass and bushes ran down into the water; `-Task=CorridorGroundUse` puts the right layer in.
 
+**D-RIV10 River sound** (rivers chat, 25 Dec) - options: only turn it down / one sound at the nearest point of the river, on its side, with a real fade - the producer heard the water "very loud" and wants it as in big games. Now -38 LUFS at the water (was -28, 2 dB under the idling truck), -3 dB per doubling of distance, silent at 80 m, at most 0.6 to the side. Left out: louder big rivers, rapids (one recording for all).
+
 **D-TRF2 Traffic is drawn at most one step behind** (rivers chat, 24 Dec) - options: turn the catch-up offset with the road (measured in 27 cases, no difference: dropped) / limit the drawing clock - after any hitch the clock could stay two steps behind for ever, so vehicles were drawn up to 3 m back and cut bends sideways: the scooter "in the Kosi" was one of them. Kosi bridge, copy: 3.21 -> 0.14 m behind (median), 2.51 -> 0.26 m sideways (worst).
 
 ## 2026-12-07
