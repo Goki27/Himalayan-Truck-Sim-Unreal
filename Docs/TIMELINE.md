@@ -22,7 +22,7 @@ Last update: Mon 16 Nov 16:30 (traffic P0 playtest gate: case 1 + followers fixe
 | 12 | Region button: 4-tile test | road | P0 | 40 % | Sun 1 Nov 18:00 | R1-R2b in main |
 | 13 | Full map roads: Uttarakhand | road + env-gap | P0 | 5 % | Fri 6 Nov (was Wed 4 Nov) | after 12 + 27 |
 | 14 | Full map roads: Himachal, Ladakh, Nepal | road + env-gap | P1 | 0 % | Sun 8 Nov | sign data being collected |
-| 15 | Rivers 1:1 (water, beds, bridges over them) | road | P1 | 90 % | Wed 11 Nov (passed) | in the real map since 24 Dec; open: four side roads near water, small streams at crossings, deep cuts (D-RIV5) |
+| 15 | Rivers 1:1 (water, beds, bridges over them) | road | P1 | 95 % | Wed 11 Nov (passed) | in the real map since 24 Dec, flow fixed and filmed; open: four side roads near water, small streams at crossings, deep cuts (D-RIV5) |
 | 16 | Ground: forest, villages, fields | road + env-gap | P1 | 5 % | Sun 15 Nov | ground colour only so far |
 | 17 | Trailer | head | P1 | 0 % | Fri 20 Nov | after 16 |
 | 18 | Bridge generator node cleanup (readable graphs) | bridge-builder | P2 | 90 % | Sun 1 Nov 10:00 (was Sat 21:00) | graph files change with the truss fix |

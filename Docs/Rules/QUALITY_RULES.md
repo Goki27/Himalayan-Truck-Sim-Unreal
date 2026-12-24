@@ -20,6 +20,8 @@ Say which of these are missing whenever a model is shown.
 
 ## Proof before "ready"
 - Verify in numbers and in pictures, and look at every picture yourself.
+- Anything that MOVES (water, traffic, wipers, smoke, animation) is checked moving: film it, measure its direction and speed against the real thing. Still pictures are no proof (producer, 24 Dec: the rivers were called finished from stills while the water ran sideways at 13 m/s). Tool: `claude_temp/r1to1/tmp/film.ps1` + `flowblk.py`.
+- One thing is finished and double-checked before the next one starts (producer, 24 Dec).
 - A visual result goes next to a real photo of the same thing (open licence, kept outside the project). Compare tool: `claude_temp/sky_p5/sidebyside.ps1`.
 - Before handing a build to the producer, play it as a player does: start engine, release brake, cockpit view, drive, steer, horn, views, brake. Script: `claude_temp/scripts/player_journey.sh`. Targets: `REFERENCE_BENCHMARK.md`.
 - Headlights are not final (they still look like a spotlight).

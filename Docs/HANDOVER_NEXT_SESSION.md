@@ -1,15 +1,20 @@
 ## 24 Dec 2026 - rivers are in the REAL project
+- FLOW FIXED in the real map (24 Dec, evening). It ran sideways at about 13 m/s; now it follows the river: filmed and measured on the real map, Kosi 1.4, Sual 1.5, Gagas 1.4 m/s, downstream. Cause: our spawner never set the Water plugin's flow material (`WaterInfoMaterial`). D-RIV6, D-RIV7.
+- ROAD HOLE before the Kosi bridge FIXED in the real map (the road builder dropped its surface where two roads blend); ground, 27 road cells, traffic road map, roadside pieces and 15 trees follow it. D-RIV8.
+- MY MISS, fixed: digging the river beds had left 65 roadside pieces (drains, posts, parapets) more than 1 m in the air. The banks also kept the old ground colour (bright grass down into the water); now bare earth. Whoever moves ground runs the ground colour, roadside and tree steps after it (`tmp/gu.sh`, `tmp/rs.sh`, `tmp/real/apply.sh trees` and `plant`). D-RIV9.
+- Map check after it (CheckCorridorLevel): heights 0 off, 5,015 road cells, 12,092 road probes, 0 missed; still 4 bridge joints of 2 to 8 cm, open since 1 Nov.
 - DONE: 190 rivers + 1 lake in the real corridor map, whole at the Kosi, Sual and Gagas bridges, dark grey-green. Code, tests, two materials and the traffic clock fix committed: e094253b5, f9dc6a523, 96f7919b6, eab282ec7, 580380682 (not pushed). Decisions D-RIV1 to 5, D-TRF2.
-- **BACKUP, do not delete: `claude_temp/r1to1/backup_real_24dec`** (the map is not in git; this is the only way back).
-- Tests: world self test 867 checks, 0 failed, before and after the map change; WorldCore 292/292; traffic 600/600; pictures `claude_temp/r1to1/out/frames_real_{kosi,sual,gagas}/m.jpg`.
+- **BACKUPS, do not delete: `claude_temp/r1to1/backup_real_24dec`** (before the rivers) and `backup_real_24dec_b` (rivers in, before the flow and road fix). The map is not in git; these are the only way back.
+- Tests: world self test 876 checks, 0 failed; WorldCore 292/292; traffic 600/600; pictures `claude_temp/r1to1/out/frames_real_{kosi,sual,gagas}/m.jpg`.
 - Drives: the autopilot does NOT cross these three bridges cleanly. The same drives on the map WITHOUT rivers fail at the same spots, so it is older. OPEN, not fixed:
-  - Kosi, main road just before the bridge, about (7480,857) to (7478,885): the road surface is missing, bare dirt, the truck slides off. Second bad edge at (7468,902).
+  - Two small gaps in the road surface are left in the whole map, 3 m and 2 m, at the ends of side roads (ways 684342908, 684410132). At the corner of the Kosi bridge wall, about (7468,902), a dark gap under the road edge remains (known since 1 Nov, beside the lane, not in it).
   - All three decks: the truck hits the railing (steel at Sual and Gagas, masonry parapet at Kosi) when it keeps 2 m left. A power pole touches the truck at the Gagas approach (-4914,-15441); the road edge stops it at Sual (12847,5206).
   - `bridges/drive/analyze_drive.py`: the deck start in the args file can be 5 to 14 m off; check heights by position.
 - OPEN, parked: side roads near water without a mapped bridge: Kosi (6569,4764) way 685199774, (5381,8596) way 685046892; Gagas (-6858,-7141) way 1153365965, (-8681,-5857) way 218154242; Kosi (-8752,14674). About 0.4 km of small streams vanish at crossings (e.g. Ban Gad (4160,-11976)). 53 river cuts over 20 m (D-RIV5). The lake still has the plugin's colour.
 - BEFORE A PLAYER BUILD: real brand names in file names (Kraz250Cement, magirus290); ship audit findings (test names in the exe, .pdb, strings). The two lines that stopped packaging are fixed; the real project itself was NOT packaged since.
+- FOUND, not fixed: the loaded ground ends 0.5 to 2 km from the truck; from high above the river's edge looks jagged (4 m ground grid), not seen from the road.
 - LATER IDEA, not approved, not built, not tested: pale pebble banks (`claude_temp/r1to1/later_pebble_banks/`).
-- Traps: the water step needs a renderer (`-nullrhi` saves invisible rivers and says nothing); the level-tool tests need `-nullrhi`; `r.Water.WaterInfo.RenderMethod=1` makes the rivers vanish. Run steps: `claude_temp/r1to1/tmp/real/`, numbers `claude_temp/r1to1/RIVERS_PORT_PLAN.md`.
+- Traps: the water step needs a renderer (`-nullrhi` saves invisible rivers and says nothing); the level-tool tests need `-nullrhi`; `r.Water.WaterInfo.RenderMethod=1` makes the rivers vanish; a water body spawned in code needs `WaterInfoMaterial`, or it flows north-west at full speed; an actor changed in code is saved only after `Modify()`. Whole chain on the real map: `claude_temp/r1to1/tmp/real/all.sh`. Run steps: `claude_temp/r1to1/tmp/real/`, numbers `claude_temp/r1to1/RIVERS_PORT_PLAN.md`.
 
 # HANDOVER FOR THE NEXT CLAUDE SESSION (head / studio-head role)
 
