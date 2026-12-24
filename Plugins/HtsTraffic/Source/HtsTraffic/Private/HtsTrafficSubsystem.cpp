@@ -422,8 +422,7 @@ void UHtsTrafficSubsystem::FrameSimulation(double Dt, bool bAsync)
 	if (!bAsync && Steps > 0) LastStepMs_ = PhaseMs[0] / Steps;
 
 	// the time the near vehicles are drawn at: a step behind the newest samples, moving on with the frames, never past them
-	DisplayTime = DisplayTime < 0.0 ? World->Now() - SimStepS : DisplayTime + Dt;
-	DisplayTime = FMath::Clamp(DisplayTime, World->Now() - 2.0 * SimStepS, World->Now());
+	DisplayTime = Hts::DrawTime(DisplayTime, World->Now(), SimStepS, Dt);
 
 	// every frame: the near vehicles drawn between the last two steps, their bodies, their lamps; the far ones only move with the steps
 	// (shortcut: mid/far instances at 20 Hz, beyond TierAActorRadius a step of under a metre is not seen; upgrade if a long view shows it)
