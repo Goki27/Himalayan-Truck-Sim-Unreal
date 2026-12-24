@@ -278,6 +278,11 @@ namespace Hts
 		return S;
 	}
 
+	double DrawTime(double Drawn, double Now, double Step, double Dt)
+	{
+		return Clamp(Drawn < 0.0 ? Now - Step : Drawn + Dt, Now - Step, Now);
+	}
+
 	ShownPose MotionStep(const BrainSample& S, double Wheelbase, const MotionClass& C, unsigned Seed, double Dt, MotionState& St)
 	{
 		ShownPose P;

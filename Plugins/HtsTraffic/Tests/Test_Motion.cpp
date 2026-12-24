@@ -826,3 +826,82 @@ HTS_TEST(Debug_MotionJumps)
 	}
 	std::printf("    %d drawn frames measured, %d over %.0f cm\n", Measured, Jumps, Jump * 100.0);
 }
+
+namespace
+{
+	/** One vehicle on the hill road, drawn as the game draws it (UHtsTrafficSubsystem::Tick): a step runs on the worker and is joined a frame
+	 *  later, at most three steps a frame, the drawing's own clock. OnFrame: the real time, the sample of this frame, what was drawn. */
+	void DriveInGame(const char* TypeName, double Seconds, const std::function<double(double)>& FrameDt, const std::function<void(double, const BrainSample&, const ShownPose&)>& OnFrame)
+	{
+		WorldRig R(HillRoad());
+		const int Id = R.W.Spawn(0, 1, 5.0, R.Type(TypeName), R.Pers("Normal"), 8.0);
+		const WorldVehicle* V = R.W.Find(Id);
+		HTS_REQUIRE(V != nullptr);
+		const MotionClass C = MotionClassOf(*V->Brain.Type);
+		const double L = 1.2 * V->Brain.HalfLen();
+		MotionState M;
+		BrainSample Prev, Cur;
+		double Drawn = -1.0, Carry = 0.0;
+		int Launched = 0;
+		for (double T = 0.0; T < Seconds;)
+		{
+			const double Dt = FrameDt(T);
+			T += Dt;
+			for (int I = 0; I < Launched; ++I) R.W.Step(SimDt);
+			V = R.W.Find(Id);
+			if (V == nullptr) return;
+			if (Launched > 0)
+			{
+				Prev = Cur;
+				Cur = SampleOf(R.W, *V);
+				if (!Prev.bValid) Prev = OneStepBefore(Cur, SimDt);
+				LinkSamples(Prev, Cur);
+			}
+			Carry = std::min(Carry + std::min(Dt, 0.25), 3.0 * SimDt + 1e-9);
+			for (Launched = 0; Carry >= SimDt - 1e-9 && Launched < 3; ++Launched) Carry = std::max(0.0, Carry - SimDt);
+			Drawn = DrawTime(Drawn, R.W.Now(), SimDt, Dt);
+			if (!Cur.bValid) continue;
+			const BrainSample S = Interpolate(Prev, Cur, Drawn);
+			OnFrame(T, S, MotionStep(S, L, C, static_cast<unsigned>(Id), Dt, M));
+		}
+	}
+}
+
+HTS_TEST(Motion_AHitchIsMadeUp)
+{
+	// regression (24 Dec, the scooter in the Kosi): after one long frame the drawing's clock stayed two steps behind, where nothing is kept to draw
+	// from. Every vehicle stood still between steps and trailed the full 3 m for ever. 5 s after a hitch it is back where the brain has it
+	for (const double Hz : { 30.0, 60.0, 106.0, 144.0 })
+	{
+		double Worst = 0.0;
+		int Still = 0;
+		Vec2 Last;
+		DriveInGame("Scooter", 14.0, [Hz](double T) { return T > 2.0 && T < 2.0 + 1.0 / Hz ? 0.4 : 1.0 / Hz; }, [&](double T, const BrainSample& S, const ShownPose& P)
+		{
+			if (T > 8.0)
+			{
+				Worst = std::max(Worst, (P.FrontAxle - S.FrontTarget.XY()).Length());
+				if (S.Speed > 1.0 && (S.FrontTarget.XY() - Last).Length() < 1e-6) ++Still;
+			}
+			Last = S.FrontTarget.XY();
+		});
+		HTS_CHECK_MSG(Worst < 0.7, Show(Hz) + " Hz: still " + Show(Worst) + " m off 6 s after a hitch");
+		HTS_CHECK_MSG(Still == 0, Show(Hz) + " Hz: the line stood still in " + Show(Still) + " frames of a moving vehicle");
+	}
+}
+
+HTS_TEST(Motion_BehindInABendIsNeverBeside)
+{
+	// a hitch every second right through the hairpins (a level streaming in): what a vehicle is behind, it is behind ALONG the road. Beside it by
+	// 2.4 m the scooter rode over the Kosi bridge's parapet and its wheels found the river bank 8 m down
+	for (const char* Type : { "Scooter", "Hatchback", "Hill bus" })
+	{
+		double Worst = 0.0;
+		int Frame = 0;
+		DriveInGame(Type, 60.0, [&Frame](double) { return ++Frame % 60 == 0 ? 0.3 : RenderDt; }, [&](double T, const BrainSample& S, const ShownPose& P)
+		{
+			if (T > 1.0) Worst = std::max(Worst, std::fabs((P.FrontAxle - S.FrontTarget.XY()).Dot(S.Tangent.Right())));
+		});
+		HTS_CHECK_MSG(Worst < 0.9, std::string(Type) + ": " + Show(Worst) + " m beside its line");
+	}
+}

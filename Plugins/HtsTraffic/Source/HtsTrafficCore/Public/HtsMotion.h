@@ -90,6 +90,9 @@ namespace Hts
 	/** The sample at time T between A (earlier) and B (later): the front target on a cubic through both at their speeds, the rest
 	 *  blended. Outside [A.Time, B.Time] it holds the nearer one; two samples more than 5 m apart (a respawn) are not blended. */
 	HTSTRAFFICCORE_API BrainSample Interpolate(const BrainSample& A, const BrainSample& B, double T);
+	/** The time the vehicles are drawn at this frame, Dt after the last one (Drawn; negative = the first frame): a step behind the newest
+	 *  sample (Now). Only one step is kept to draw in, so it stays within it: further back every vehicle would stand still between steps. */
+	HTSTRAFFICCORE_API double DrawTime(double Drawn, double Now, double Step, double Dt);
 	/** One render frame: the front axle to the sample, the rear after it, the body on its springs, Dt seconds. Wheelbase in metres; Seed
 	 *  per vehicle (the wander's own phase). A target more than 12 m from the shown front axle (a spawn, a respawn) starts it afresh. */
 	HTSTRAFFICCORE_API ShownPose MotionStep(const BrainSample& S, double Wheelbase, const MotionClass& C, unsigned Seed, double Dt, MotionState& State);
