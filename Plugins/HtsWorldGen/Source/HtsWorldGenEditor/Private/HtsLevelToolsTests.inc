@@ -31,6 +31,7 @@
 #include "Misc/AutomationTest.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "Components/StaticMeshComponent.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -871,6 +872,10 @@ bool FHtsLevelToolsWaterTest::RunTest(const FString& Parameters)
 	GMapBuildLibrary = NoLibrary;
 	Refused(*this, TEXT("the library is missing"), Water(), Before, TEXT("not found"));
 	GMapBuildLibrary = FakeLibrary;
+	// 24 Dec 2026: the plugin's own river material is turquoise; without ours nothing is touched
+	Refused(*this, TEXT("our river material is missing"), Water(), Before, TEXT("MI_HTS_River"));
+	F.Asset(UMaterial::StaticClass(), TEXT("/Game/HimalayanTruckSim/Materials/Water/MI_HTS_River"));
+	F.Asset(UMaterial::StaticClass(), TEXT("/Game/HimalayanTruckSim/Materials/Water/MI_HTS_River_LOD"));
 
 	const bool bDialogSetting = GetDefault<ULandscapeSettings>()->bShowDialogForAutomaticLayerCreation;
 	const FResult First = Succeeded(*this, TEXT("two rivers, no lakes"), Water());
@@ -879,12 +884,41 @@ bool FHtsLevelToolsWaterTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("two rivers spawned"), First.Num(TEXT("rivers_spawned")), 2.0);
 	TestEqual(TEXT("no lake"), First.Num(TEXT("lakes_spawned")), 0.0);
 	TestEqual(TEXT("one water zone"), CountOf<AWaterZone>(F.World), 1);
+	// 23 Dec 2026: rivers without water, then in patches
+	const auto CheckVisible = [&](const TCHAR* When)
+	{
+		for (TActorIterator<AWaterZone> It(F.World); It; ++It)
+		{
+			const FBoolProperty* Ground = FindFProperty<FBoolProperty>(AWaterZone::StaticClass(), TEXT("bAutoIncludeLandscapesAsTerrain"));
+			const FStructProperty* Texels = FindFProperty<FStructProperty>(AWaterZone::StaticClass(), TEXT("RenderTargetResolution"));
+			if (!TestTrue(TEXT("the engine still has both zone settings"), Ground && Texels)) return;
+			TestFalse(FString::Printf(TEXT("%s: the terrain is not drawn into the water info (coarse ground hides a river)"), When), Ground->GetPropertyValue_InContainer(*It));
+			TestEqual(FString::Printf(TEXT("%s: 2 m per texel over the 4 km window"), When), Texels->ContainerPtrToValuePtr<FIntPoint>(*It)->X, 2048);
+		}
+		int32 Bodies = 0;
+		for (TActorIterator<AWaterBody> It(F.World); It; ++It, ++Bodies)
+		{
+			const FObjectPropertyBase* Info = FindFProperty<FObjectPropertyBase>(AWaterBody::StaticClass(), TEXT("WaterInfoMeshComponent"));   // its class is private to the Water plugin
+			const UStaticMeshComponent* Mesh = Info ? Cast<UStaticMeshComponent>(Info->GetObjectPropertyValue_InContainer(*It)) : nullptr;
+			// the engine builds no river mesh under -nullrhi: the real water step must run with a renderer; the saved map is checked by mesh_check.py
+			if (FApp::CanEverRender()) TestTrue(FString::Printf(TEXT("%s: the river has the mesh the zone draws"), When), Mesh && Mesh->GetStaticMesh());
+			else AddInfo(TEXT("NOT CHECKED here: river meshes need a renderer"));
+			const UWaterBodyComponent* Body = It->GetWaterBodyComponent();
+			TestEqual(FString::Printf(TEXT("%s: the river wears our material"), When), GetNameSafe(Body ? Body->GetWaterMaterial() : nullptr), FString(TEXT("MI_HTS_River")));
+			TestEqual(FString::Printf(TEXT("%s: ... and far away too"), When), GetNameSafe(Body ? Body->GetWaterStaticMeshMaterial() : nullptr), FString(TEXT("MI_HTS_River_LOD")));
+		}
+		TestEqual(FString::Printf(TEXT("%s: two bodies"), When), Bodies, 2);
+	};
+	CheckVisible(TEXT("first run"));
+	// a zone somebody set back by hand is put right by the next run
+	for (TActorIterator<AWaterZone> It(F.World); It; ++It) { const bool bOn = true; const FIntPoint Low(512, 512); SetPropertyByName(*It, TEXT("bAutoIncludeLandscapesAsTerrain"), &bOn); SetPropertyByName(*It, TEXT("RenderTargetResolution"), &Low); }
 	TestEqual(TEXT("the brush manager without a landscape is removed"), First.Num(TEXT("orphan_brushes_removed")), 1.0);
 	TestTrue(TEXT("... that one only: the landscape's own stays"), !IsValid(LostBrush) && IsValid(KeepBrush));
 	const FSnapshot AfterFirst = Snapshot();
 	UHtsLevelToolsFake::Calls.Reset();
 	const FResult Second = Succeeded(*this, TEXT("the same run twice in a row"), Water());
 	TestEqual(TEXT("still one water zone"), CountOf<AWaterZone>(F.World), 1);
+	CheckVisible(TEXT("second run"));
 	TestEqual(TEXT("the second run finds no orphan"), Second.Num(TEXT("orphan_brushes_removed")), 0.0);
 	TestTrue(TEXT("nothing doubled"), Same(AfterFirst, Snapshot()));
 	return true;
