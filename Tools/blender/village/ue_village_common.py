@@ -13,7 +13,8 @@ SURFACE, WINDOW = SHARED + '/M_HTS_VillageSurface', SHARED + '/M_HTS_VillageWind
 
 def material_of(slot):
     """The material instance that a slot of the FBX gets."""
-    if slot.endswith('_Body'): return FOLDER + '/MI_' + ID + '_Body'
+    for key in ('_Body', '_Pane'):                                # the download's own picture; its windows, lit from behind at night
+        if slot.endswith(key): return FOLDER + '/MI_' + ID + key
     for key in ('Lamp_Amber', 'Lamp_White'):
         if slot.endswith(key): return SHARED + '/MI_HTS_Window_' + key[5:]
     for key in ('Plaster', 'Stone', 'Wood', 'Tin', 'Metal'):

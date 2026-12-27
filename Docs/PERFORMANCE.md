@@ -219,3 +219,16 @@ House: 39,817 triangles, Nanite, 7 material slots, 12 collision hulls, one compo
 - 20 houses: about +1.5 ms on the frame (3.7 minus the 2.2 the control gains by itself), all of it on the processor side (render thread), nothing on the GPU; about 0.08 ms a house. One run each, so an estimate. Houses that never break could be instanced to bring this down; not tried.
 - The falling pieces (56 at once), road cleared and traffic paused; game thread / frame / GPU ms: standing 3.1 / 8.3 / 6.4, falling 5.3 / 10.1 / 7.1, lying 4.7 / 10.2 / 7.0, gone again (after 30 s) 3.9 / 10.9 / 6.5. So about +2 ms on the game thread while one house falls; the frame cannot be separated, it kept rising after the pieces had gone. The same run with traffic: game thread 4.9 -> 6.9, frame 11.3 -> 11.2. No long frame at the moment of the break. One run each.
 - The table was measured before the night's fixes (house now 40,264 triangles, +447); not measured again. Data: `claude_temp/village_import/runs/{vil_perf,vil_ctrl,vil_many,vil_many0,vil_qperf,vil_qperf_traffic}`; `csv_avg.py`, `csvsum.py`.
+
+### House 130 at Majkhali with the final material (shelter from rain, plaster grain), 28 Dec, 05:00
+1080p windowed, "high" preset, ClearNoon frozen, traffic cleared, median ms over 5 to 6 s, 10 to 15 m from the house. The graphics card was shared with other jobs (Blender), so two of eight cells had to be thrown away.
+
+| | from the road: frame / game / GPU | close: frame / game / GPU |
+|---|---|---|
+| with the house | 13.3 / 5.2 / 4.9 | 16.3 / 6.1 / 5.2 |
+| without (row taken out) | 17.3 / 6.4 / 5.0 | 16.5 / 6.3 / 5.1 |
+| one run, close: with, then all props removed | | 19.9 / 7.2 / 5.3 -> 15.5 to 17.5 / 5.8 to 6.8 / 5.1 |
+
+- GPU: 0.1 to 0.2 ms at most, at the edge of what can be measured. Frame and game thread differ by up to 4 ms between runs WITHOUT any house, so no number for them; repeat on a quiet machine for one.
+- Four houses stand kilometres apart, so one is loaded at a time (600 m). Data: `claude_temp/village_import/runs/{c_majkhali_*,c_one}`.
+

@@ -3513,6 +3513,42 @@
    "yaw": 57.09,
    "road_dist_m": 15.7,
    "way": 357342492
+  },
+  {
+   "kind": "prop",
+   "id": "H002_house_tin_roof",
+   "name": "house_tin_roof",
+   "variant": "house_tin_roof",
+   "x": -3623.88,
+   "y": -4535.51,
+   "z": 1767.029,
+   "yaw": 15.72,
+   "road_dist_m": 20.3,
+   "way": 384646707
+  },
+  {
+   "kind": "prop",
+   "id": "H003_house_tin_roof",
+   "name": "house_tin_roof",
+   "variant": "house_tin_roof",
+   "x": -7334.26,
+   "y": -2818.59,
+   "z": 1718.066,
+   "yaw": 179.0,
+   "road_dist_m": 17.3,
+   "way": 384646707
+  },
+  {
+   "kind": "prop",
+   "id": "H004_house_tin_roof",
+   "name": "house_tin_roof",
+   "variant": "house_tin_roof",
+   "x": 7914.21,
+   "y": 1805.45,
+   "z": 1185.005,
+   "yaw": -170.29,
+   "road_dist_m": 26.3,
+   "way": 581344973
   }
  ]
 }

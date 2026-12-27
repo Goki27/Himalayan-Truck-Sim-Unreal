@@ -79,6 +79,11 @@ def master(path):
     return m
 
 
+def custom_in(name):
+    i = unreal.CustomInput(); i.set_editor_property('input_name', name)
+    return i
+
+
 def surface():
     """Colour x painted dirt (vertex colour), normal, roughness (green) and metal (blue), wetted by the weather as natural ground: a rough wall keeps its roughness under the film and holds no puddles."""
     m = master(SURFACE)
@@ -99,7 +104,30 @@ def surface():
     metal = node(m, E.MaterialExpressionScalarParameter, -650, 450, parameter_name='Metal', default_value=0.0)
     mm = node(m, E.MaterialExpressionMultiply, -450, 400)
     mel.connect_material_expressions(r, 'B', mm, 'A'); mel.connect_material_expressions(metal, '', mm, 'B')
-    mel.connect_material_property(mul, '', P.MP_BASE_COLOR); mel.connect_material_property(n, 'RGB', P.MP_NORMAL)
+    # a grain of a tiling picture over the generated one, which has only 72 px per metre; the far mips are flat, so it is seen up close only
+    uv = node(m, E.MaterialExpressionTextureCoordinate, -1500, 700); tile = node(m, E.MaterialExpressionScalarParameter, -1500, 800, parameter_name='GrainTile', default_value=14.0)
+    guv = node(m, E.MaterialExpressionMultiply, -1300, 750); mel.connect_material_expressions(uv, '', guv, 'A'); mel.connect_material_expressions(tile, '', guv, 'B')
+    gc, gn = tex('GrainColor', 650, INFRA + 'A', S.SAMPLERTYPE_COLOR), tex('GrainNormal', 900, INFRA + 'N', S.SAMPLERTYPE_NORMAL)
+    for g in (gc, gn): mel.connect_material_expressions(guv, '', g, 'UVs')
+    k = node(m, E.MaterialExpressionCustom, -700, 700, code='return Base * max(0.2, 1 + (dot(Grain, float3(0.2126, 0.7152, 0.0722)) / max(Mean, 0.01) - 1) * Amount);',
+             output_type=E.CustomMaterialOutputType.CMOT_FLOAT3, inputs=[custom_in(i) for i in ('Base', 'Grain', 'Mean', 'Amount')])
+    kn = node(m, E.MaterialExpressionCustom, -700, 950, code='return normalize(float3(Base.xy + Grain.xy * Amount, Base.z));', output_type=E.CustomMaterialOutputType.CMOT_FLOAT3, inputs=[custom_in(i) for i in ('Base', 'Grain', 'Amount')])
+    mean, amount = node(m, E.MaterialExpressionScalarParameter, -1100, 1150, parameter_name='GrainMean', default_value=0.69), node(m, E.MaterialExpressionScalarParameter, -1100, 1250, parameter_name='GrainColorAmount', default_value=2.5)
+    bump = node(m, E.MaterialExpressionScalarParameter, -1100, 1350, parameter_name='GrainNormalAmount', default_value=0.8)
+    for a, to, pin in ((mul, k, 'Base'), (mean, k, 'Mean'), (amount, k, 'Amount'), (bump, kn, 'Amount')): mel.connect_material_expressions(a, '', to, pin)
+    for a, to, pin in ((gc, k, 'Grain'), (n, kn, 'Base'), (gn, kn, 'Grain')): mel.connect_material_expressions(a, 'RGB', to, pin)
+    col, nor = (node(m, E.MaterialExpressionStaticSwitchParameter, -450, y, parameter_name='Grain', default_value=False) for y in (700, 950))
+    mel.connect_material_expressions(k, '', col, 'True'); mel.connect_material_expressions(mul, '', col, 'False')
+    mel.connect_material_expressions(kn, '', nor, 'True'); mel.connect_material_expressions(n, 'RGB', nor, 'False')
+    mel.connect_material_property(col, '', P.MP_BASE_COLOR); mel.connect_material_property(nor, '', P.MP_NORMAL)
+    # a window that is only a picture (curtain, bars, frame): the room's light comes through it at night, so bright cloth glows and iron bars stay dark
+    tint = node(m, E.MaterialExpressionVectorParameter, -700, 1500, parameter_name='Light', default_value=unreal.LinearColor(1, 1, 1, 1))
+    through = node(m, E.MaterialExpressionScalarParameter, -700, 1700, parameter_name='GlowNits', default_value=1.5)
+    g1, g2, g3 = (node(m, E.MaterialExpressionMultiply, -450 + 150 * k, 1500) for k in range(3))
+    for a, to, pin in ((mul, g1, 'A'), (tint, g1, 'B'), (g1, g2, 'A'), (through, g2, 'B'), (g2, g3, 'A'), (night(m, -700, 1850), g3, 'B')): mel.connect_material_expressions(a, '', to, pin)
+    glow = node(m, E.MaterialExpressionStaticSwitchParameter, 150, 1500, parameter_name='Glow', default_value=False)
+    mel.connect_material_expressions(g3, '', glow, 'True'); mel.connect_material_expressions(node(m, E.MaterialExpressionConstant3Vector, 0, 1650), '', glow, 'False')
+    mel.connect_material_property(glow, '', P.MP_EMISSIVE_COLOR)
     more = node(m, E.MaterialExpressionScalarParameter, -650, 250, parameter_name='RoughMore', default_value=0.0)
     ra, rs = node(m, E.MaterialExpressionAdd, -450, 200), node(m, E.MaterialExpressionSaturate, -300, 200)
     mel.connect_material_expressions(r, 'G', ra, 'A'); mel.connect_material_expressions(more, '', ra, 'B'); mel.connect_material_expressions(ra, '', rs, '')
@@ -108,17 +136,31 @@ def surface():
     report = unreal.HtsWeatherAssets.hook_weather_surface_by_path(SURFACE, True, True)
     unreal.log('HTS_VILLAGE ' + report)
     if ': hooked' not in report: raise RuntimeError(report)
+    # rain (and snow) only where the point lies open: the alpha of the vertex colour, painted in Blender (house_keep.shelter); a mesh without colours has 1
+    call = mel.get_material_property_input_node(m, P.MP_BASE_COLOR); half = node(m, E.MaterialExpressionConstant, 200, 500, r=0.5)
+    for k, (dry, pin, prop) in enumerate(((col, 'BaseColor', P.MP_BASE_COLOR), (rs, 'Roughness', P.MP_ROUGHNESS), (half, 'Specular', P.MP_SPECULAR))[:3 if '(Specular fed)' in report else 2]):      # the saved weather function of 31 Oct has no Specular output yet
+        mix = node(m, E.MaterialExpressionLinearInterpolate, 500, 200 * k)
+        if not (mel.connect_material_expressions(dry, '', mix, 'A') and mel.connect_material_expressions(call, pin, mix, 'B') and mel.connect_material_expressions(vc, 'A', mix, 'Alpha') and mel.connect_material_property(mix, '', prop)):
+            raise RuntimeError('the shelter is not connected: ' + pin)
+    mel.recompile_material(m); eal.save_loaded_asset(m)
     return m
+
+
+def night(m, x, y):
+    """0 by day, 1 at night: the weather's Darkness from 0.4 to 0.6 (the sun 1 to 3 degrees under the horizon)."""
+    E = unreal
+    d = node(m, E.MaterialExpressionCollectionParameter, x, y, collection=unreal.load_asset(WEATHER), parameter_name='Darkness')
+    lo, hi = node(m, E.MaterialExpressionConstant, x, y + 120, r=0.4), node(m, E.MaterialExpressionConstant, x, y + 200, r=0.6)
+    s = node(m, E.MaterialExpressionSmoothStep, x + 250, y + 50)
+    mel.connect_material_expressions(lo, '', s, 'Min'); mel.connect_material_expressions(hi, '', s, 'Max'); mel.connect_material_expressions(d, '', s, 'Value')
+    return s
 
 
 def window():
     """A pane: dark and smooth by day; at night the lit room behind it, in cd/m2, switched by the weather's Darkness (0.4 to 0.6: the sun 1 to 3 degrees under the horizon)."""
     m = master(WINDOW)
     E = unreal
-    d = node(m, E.MaterialExpressionCollectionParameter, -1000, 0, collection=unreal.load_asset(WEATHER), parameter_name='Darkness')
-    lo, hi = node(m, E.MaterialExpressionConstant, -1000, 120, r=0.4), node(m, E.MaterialExpressionConstant, -1000, 200, r=0.6)
-    s = node(m, E.MaterialExpressionSmoothStep, -750, 50)
-    mel.connect_material_expressions(lo, '', s, 'Min'); mel.connect_material_expressions(hi, '', s, 'Max'); mel.connect_material_expressions(d, '', s, 'Value')
+    s = night(m, -1000, 0)
     col = node(m, E.MaterialExpressionVectorParameter, -750, -250, parameter_name='Light', default_value=unreal.LinearColor(1, 1, 1, 1))
     nits = node(m, E.MaterialExpressionScalarParameter, -750, -60, parameter_name='Nits', default_value=0.4)
     a, b = node(m, E.MaterialExpressionMultiply, -500, -150), node(m, E.MaterialExpressionMultiply, -300, -50)
@@ -133,7 +175,7 @@ def window():
     return m
 
 
-def instance(path, parent, tex=(), scalars=(), colour=None):
+def instance(path, parent, tex=(), scalars=(), colour=None, grain=False, glow=False):
     folder, name = path.rsplit('/', 1)
     mi = unreal.load_asset(path) if eal.does_asset_exist(path) else tools.create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     mel.set_material_instance_parent(mi, parent)
@@ -143,6 +185,8 @@ def instance(path, parent, tex=(), scalars=(), colour=None):
         mel.set_material_instance_texture_parameter_value(mi, k, t)
     for k, v in scalars: mel.set_material_instance_scalar_parameter_value(mi, k, v)
     if colour: mel.set_material_instance_vector_parameter_value(mi, 'Light', colour)
+    if parent.get_name() == SURFACE.rsplit('/', 1)[1]:
+        for k, v in (('Grain', grain), ('Glow', glow)): mel.set_material_instance_static_switch_parameter_value(mi, k, v)
     mel.update_material_instance(mi); eal.save_loaded_asset(mi)
 
 
@@ -154,7 +198,9 @@ def light(r, g, b):
 def materials():
     s, w = surface(), window()
     t = FOLDER + '/T_HTS_' + ID + '_Body_'
-    instance(material_of('_Body'), s, [('Color', t + 'C'), ('Normal', t + 'N'), ('Rough', t + 'R')], [('Metal', 1.0), ('VertexColour', 0.0), ('RoughMore', 0.27)])     # the generated picture has one roughness for all, 0.58: the old roof went white in the noon sun; weathered tin, plaster and stone are near 0.85
+    body = lambda slot, **k: instance(material_of(slot), s, [('Color', t + 'C'), ('Normal', t + 'N'), ('Rough', t + 'R'), ('GrainColor', SHARED + '/T_HTS_House_Plaster_C'), ('GrainNormal', SHARED + '/T_HTS_House_Plaster_N')], [('Metal', 1.0), ('VertexColour', 0.0), ('RoughMore', 0.27)], grain=True, **k)     # the generated picture has one roughness for all, 0.58: the old roof went white in the noon sun; weathered tin, plaster and stone are near 0.85
+    body('_Body')
+    if any(n.endswith('_Pane') for n in MAN['materials']): body('_Pane', glow=True, colour=light(1.0, 0.55, 0.2))
     for key in ('Plaster', 'Stone', 'Wood'):
         t = SHARED + '/T_HTS_House_' + key + '_'
         instance(material_of('M_HTS_House_' + key), s, [('Color', t + 'C'), ('Normal', t + 'N'), ('Rough', t + 'R')])

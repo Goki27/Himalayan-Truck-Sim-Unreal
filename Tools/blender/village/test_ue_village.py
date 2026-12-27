@@ -56,16 +56,38 @@ class Village(unittest.TestCase):
         self.assertIn('MF_HTS_WeatherSurface', [f.get_name() for f in self.functions(m)])
         report = unreal.HtsWeatherAssets.hook_weather_surface_by_path(SURFACE, False, True)       # says so when the call is there but not connected
         self.assertIn('already', report)
-        self.assertEqual(MEL.get_material_property_input_node(m, unreal.MaterialProperty.MP_BASE_COLOR).get_class().get_name(), 'MaterialExpressionMaterialFunctionCall')
+        for prop in ('BASE_COLOR', 'ROUGHNESS'):
+            mix = MEL.get_material_property_input_node(m, getattr(unreal.MaterialProperty, 'MP_' + prop))       # dry under a roof, wet where the rain falls
+            self.assertEqual(mix.get_class().get_name(), 'MaterialExpressionLinearInterpolate', prop)
+            into = [n.get_class().get_name() for n in MEL.get_inputs_for_material_expression(m, mix) if n]
+            self.assertIn('MaterialExpressionMaterialFunctionCall', into, prop); self.assertIn('MaterialExpressionVertexColor', into, prop)
         w = unreal.load_asset(WINDOW); self.assertIsNotNone(w)
         self.assertIsNotNone(MEL.get_material_property_input_node(w, unreal.MaterialProperty.MP_EMISSIVE_COLOR))
 
     def test_the_roof_is_dull_and_the_room_is_dimmer_than_its_lamp(self):
         body = unreal.load_asset(material_of('_Body')); value = MEL.get_material_instance_scalar_parameter_value
         self.assertAlmostEqual(value(body, 'RoughMore'), 0.27, places=3)      # 0: the noon sun turned the red roof white
-        self.assertEqual(MEL.get_material_property_input_node(unreal.load_asset(SURFACE), unreal.MaterialProperty.MP_ROUGHNESS).get_class().get_name(), 'MaterialExpressionMaterialFunctionCall')     # the rain still reaches it
         amber, white = (unreal.load_asset(material_of('M_HTS_Infra_Lamp_' + n)) for n in ('Amber', 'White'))
         self.assertAlmostEqual(value(amber, 'Nits'), 0.4, places=3); self.assertGreater(value(white, 'Nits'), value(amber, 'Nits'))
+
+    def test_the_generated_picture_gets_a_grain_up_close(self):
+        body, stone = unreal.load_asset(material_of('_Body')), unreal.load_asset(material_of('M_HTS_House_Stone'))
+        self.assertTrue(MEL.get_material_instance_static_switch_parameter_value(body, 'Grain')); self.assertFalse(MEL.get_material_instance_static_switch_parameter_value(stone, 'Grain'))
+        self.assertGreater(MEL.get_material_instance_scalar_parameter_value(body, 'GrainTile'), 5)
+
+    def test_the_paint_of_the_shelter_came_through(self):
+        """The open share (alpha) is in the mesh: some of the house lies dry, some wet."""
+        m = mesh(ID + '_intact'); self.assertIsNotNone(m)
+        d = unreal.DynamicMesh(); unreal.GeometryScript_AssetUtils.copy_mesh_from_static_mesh_v2(m, d, unreal.GeometryScriptCopyMeshFromAssetOptions(), unreal.GeometryScriptMeshReadLOD())
+        found = next(r for r in unreal.GeometryScript_VertexColors.get_mesh_per_vertex_colors(d) if isinstance(r, unreal.GeometryScriptColorList))
+        open_ = [c.a for c in unreal.GeometryScript_List.convert_color_list_to_array(found)]
+        self.assertGreater(sum(a < 0.1 for a in open_), len(open_) * 0.05); self.assertGreater(sum(a > 0.9 for a in open_), len(open_) * 0.01)
+
+    def test_picture_windows_are_lit_from_behind_and_the_walls_are_not(self):
+        self.assertIsNotNone(MEL.get_material_property_input_node(unreal.load_asset(SURFACE), unreal.MaterialProperty.MP_EMISSIVE_COLOR))
+        lit = lambda path: MEL.get_material_instance_static_switch_parameter_value(unreal.load_asset(path), 'Glow')
+        self.assertFalse(lit(material_of('_Body')))
+        if any(s.endswith('_Pane') for s in MAN['materials']): self.assertTrue(lit(material_of('_Pane')))
 
     def functions(self, m):
         ar = unreal.AssetRegistryHelpers.get_asset_registry()
