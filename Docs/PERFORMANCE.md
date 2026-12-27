@@ -205,3 +205,16 @@ Per mode: binary path, size, mtime, sha256; target, configuration, build time; s
 | Highway on the map BEFORE the planting | 12.5 / 29.7 | 6.8 / 9.3 | 11.0 / 30.5 | 13.2 / 30.7 |
 
 Memory 5.30 -> 5.65 GB, LoadMap 6.9 -> 7.9 s, external actors 0.87 -> 2.0 GB.
+
+## First village house, 28 Dec 2026 (house 130, throwaway copy; 1080p windowed -game, "high" preset, ClearNoon frozen, VSync off, no fps cap, 6 to 8 s CSV per cell, ONE run each)
+House: 39,817 triangles, Nanite, 7 material slots, 12 collision hulls, one component. Frame / GPU ms, averages. Traffic keeps arriving during a run, so every row has its control: the same run, same camera and times, without houses.
+
+| Camera | before | after | same times, no house |
+|---|---|---|---|
+| 1 house, close (`front34`) | 11.0 / 6.7 | 11.5 / 6.5 | 9.7 / 7.0 -> 9.5 / 7.1 |
+| 1 house, from the road (`road`) | 9.7 / 6.4 | 11.3 / 6.6 | 9.3 / 6.4 -> 9.8 / 6.7 |
+| 20 houses in view (`many`) | 9.9 / 8.4 | 13.6 / 7.7 | 9.8 / 8.3 -> 12.0 / 7.9 |
+
+- One house: below what these runs can separate from their own spread (about 1 ms on the frame, 0.4 ms on the GPU).
+- 20 houses: about +1.5 ms on the frame (3.7 minus the 2.2 the control gains by itself), all of it on the processor side (render thread), nothing on the GPU; about 0.08 ms a house. One run each, so an estimate. Houses that never break could be instanced to bring this down; not tried.
+- The falling pieces (56 at once) were not measured. Data: `claude_temp/village_import/runs/{vil_perf,vil_ctrl,vil_many,vil_many0}`; `csv_avg.py`.
