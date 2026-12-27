@@ -187,3 +187,19 @@ HTS_TEST(Fixtures_TheCorridorStationsHaveDrivewaysAndNoRealBrand)
 	for (const char* Brand : { "Indian Oil", "Hindustan Petroleum", "Bharat Petroleum", "IndianOil" })
 		HTS_CHECK_MSG(Text.find(Brand) == std::string::npos && Jobs.find(Brand) == std::string::npos, Brand);
 }
+
+HTS_TEST(Fixtures_TheVillageHousesStandClearOfTheRoadAndOfEachOther)
+{
+	std::vector<Site> Sites; std::string Why;
+	HTS_REQUIRE(LoadSites(Slurp("D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Map/AlmoraRanikhet/fixtures.json"), Sites, Why));
+	int Houses = 0;
+	for (const Site& S : Sites)
+	{
+		if (S.Variant != "house_tin_roof") continue;
+		++Houses;
+		HTS_CHECK_MSG(S.Kind == "prop" && S.Group.empty(), S.Id.c_str());   // no alternative place: a house that does not fit must show in the log
+		HTS_CHECK_MSG(S.RoadDistM >= 13.0, S.Id.c_str());                   // its farthest corner is 6.6 m from the middle, half a road and its verge 5 m
+		for (const Site& O : Sites) if (&O != &S) HTS_CHECK_MSG(std::hypot(S.X - O.X, S.Y - O.Y) > 25.0, (S.Id + " / " + O.Id).c_str());
+	}
+	HTS_CHECK(Houses >= 1);
+}

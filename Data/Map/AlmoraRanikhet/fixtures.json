@@ -3501,6 +3501,18 @@
    "road_dist_m": 7.7,
    "gap_m": 2.5,
    "way": 357304931
+  },
+  {
+   "kind": "prop",
+   "id": "H001_house_tin_roof",
+   "name": "house_tin_roof",
+   "variant": "house_tin_roof",
+   "x": 69.0,
+   "y": -1797.5,
+   "z": 1714.968,
+   "yaw": 57.09,
+   "road_dist_m": 15.7,
+   "way": 357342492
   }
  ]
 }

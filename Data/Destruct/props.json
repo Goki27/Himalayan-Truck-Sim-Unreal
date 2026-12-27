@@ -18,6 +18,7 @@
     {"id": "house_flat_roof", "material": "masonry_rcc", "mass_kg": 90000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: a two storey brick and concrete house; a truck stops against it"},
     {"id": "bazaar_shops", "material": "masonry_rcc", "mass_kg": 120000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: a row of masonry shops; a truck stops against it"},
     {"id": "puncture_shop", "material": "masonry_tin", "mass_kg": 6000, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value (producer plan D2): the small tyre shop never breaks; risk: a real tin shed would give way to a heavy truck"},
-    {"id": "backhoe", "material": "steel_machine", "mass_kg": 7500, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.1, "fixed": 1, "basis": "design value: a parked backhoe loader of about 7.5 t with its brakes on; treated as immovable"}
+    {"id": "backhoe", "material": "steel_machine", "mass_kg": 7500, "pieces": 1, "break_j": 1000000000, "topple_j": 0, "restitution": 0.1, "fixed": 1, "basis": "design value: a parked backhoe loader of about 7.5 t with its brakes on; treated as immovable"},
+    {"id": "house_tin_roof", "material": "masonry", "mass_kg": 165900, "pieces": 56, "break_j": 1000000000, "topple_j": 0, "restitution": 0.05, "fixed": 1, "basis": "design value: stone and mud walls 28 m3 and base 54 m3 at 2000 kg/m3, plus 1.5 t of roof and timber; a truck stops against it; the pieces are for earthquakes only"}
   ]
 }
