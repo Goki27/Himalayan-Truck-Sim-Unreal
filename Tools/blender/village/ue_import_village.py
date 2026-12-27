@@ -100,7 +100,10 @@ def surface():
     mm = node(m, E.MaterialExpressionMultiply, -450, 400)
     mel.connect_material_expressions(r, 'B', mm, 'A'); mel.connect_material_expressions(metal, '', mm, 'B')
     mel.connect_material_property(mul, '', P.MP_BASE_COLOR); mel.connect_material_property(n, 'RGB', P.MP_NORMAL)
-    mel.connect_material_property(r, 'G', P.MP_ROUGHNESS); mel.connect_material_property(mm, '', P.MP_METALLIC)
+    more = node(m, E.MaterialExpressionScalarParameter, -650, 250, parameter_name='RoughMore', default_value=0.0)
+    ra, rs = node(m, E.MaterialExpressionAdd, -450, 200), node(m, E.MaterialExpressionSaturate, -300, 200)
+    mel.connect_material_expressions(r, 'G', ra, 'A'); mel.connect_material_expressions(more, '', ra, 'B'); mel.connect_material_expressions(ra, '', rs, '')
+    mel.connect_material_property(rs, '', P.MP_ROUGHNESS); mel.connect_material_property(mm, '', P.MP_METALLIC)
     mel.recompile_material(m); eal.save_loaded_asset(m)
     report = unreal.HtsWeatherAssets.hook_weather_surface_by_path(SURFACE, True, True)
     unreal.log('HTS_VILLAGE ' + report)
@@ -117,11 +120,13 @@ def window():
     s = node(m, E.MaterialExpressionSmoothStep, -750, 50)
     mel.connect_material_expressions(lo, '', s, 'Min'); mel.connect_material_expressions(hi, '', s, 'Max'); mel.connect_material_expressions(d, '', s, 'Value')
     col = node(m, E.MaterialExpressionVectorParameter, -750, -250, parameter_name='Light', default_value=unreal.LinearColor(1, 1, 1, 1))
-    nits = node(m, E.MaterialExpressionScalarParameter, -750, -60, parameter_name='Nits', default_value=0.25)
+    nits = node(m, E.MaterialExpressionScalarParameter, -750, -60, parameter_name='Nits', default_value=0.4)
     a, b = node(m, E.MaterialExpressionMultiply, -500, -150), node(m, E.MaterialExpressionMultiply, -300, -50)
     mel.connect_material_expressions(col, '', a, 'A'); mel.connect_material_expressions(nits, '', a, 'B')
     mel.connect_material_expressions(a, '', b, 'A'); mel.connect_material_expressions(s, '', b, 'B')
-    mel.connect_material_property(b, '', P.MP_EMISSIVE_COLOR)
+    vc, lin, c = node(m, E.MaterialExpressionVertexColor, -750, 250), node(m, E.MaterialExpressionPower, -500, 250, const_exponent=2.2), node(m, E.MaterialExpressionMultiply, -150, 50)
+    mel.connect_material_expressions(vc, '', lin, 'Base'); mel.connect_material_expressions(b, '', c, 'A'); mel.connect_material_expressions(lin, '', c, 'B')     # painted in Blender: bright round the bulb, darker to the corners
+    mel.connect_material_property(c, '', P.MP_EMISSIVE_COLOR)
     mel.connect_material_property(node(m, E.MaterialExpressionConstant3Vector, -300, -300, constant=unreal.LinearColor(0.03, 0.03, 0.035, 1)), '', P.MP_BASE_COLOR)
     mel.connect_material_property(node(m, E.MaterialExpressionConstant, -300, 150, r=0.08), '', P.MP_ROUGHNESS)
     mel.recompile_material(m); eal.save_loaded_asset(m)
@@ -149,13 +154,13 @@ def light(r, g, b):
 def materials():
     s, w = surface(), window()
     t = FOLDER + '/T_HTS_' + ID + '_Body_'
-    instance(material_of('_Body'), s, [('Color', t + 'C'), ('Normal', t + 'N'), ('Rough', t + 'R')], [('Metal', 1.0), ('VertexColour', 0.0)])
+    instance(material_of('_Body'), s, [('Color', t + 'C'), ('Normal', t + 'N'), ('Rough', t + 'R')], [('Metal', 1.0), ('VertexColour', 0.0), ('RoughMore', 0.27)])     # the generated picture has one roughness for all, 0.58: the old roof went white in the noon sun; weathered tin, plaster and stone are near 0.85
     for key in ('Plaster', 'Stone', 'Wood'):
         t = SHARED + '/T_HTS_House_' + key + '_'
         instance(material_of('M_HTS_House_' + key), s, [('Color', t + 'C'), ('Normal', t + 'N'), ('Rough', t + 'R')])
     instance(material_of('M_HTS_Infra_Metal'), s, [('Color', INFRA + 'A'), ('Normal', INFRA + 'N'), ('Rough', INFRA + 'ORM')])            # the window bars: painted iron, bare metal glints in dots from the road
     instance(material_of('M_HTS_Infra_Lamp_Amber'), w, colour=light(1.0, 0.40, 0.09))            # a 2700 K bulb
-    instance(material_of('M_HTS_Infra_Lamp_White'), w, colour=light(1.0, 0.95, 0.85))            # a white tube
+    instance(material_of('M_HTS_Infra_Lamp_White'), w, scalars=[('Nits', 5.0)], colour=light(1.0, 0.95, 0.85))            # the veranda lamp, a white tube: brighter than a lit room
 
 
 def meshes(need):

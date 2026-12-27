@@ -60,6 +60,13 @@ class Village(unittest.TestCase):
         w = unreal.load_asset(WINDOW); self.assertIsNotNone(w)
         self.assertIsNotNone(MEL.get_material_property_input_node(w, unreal.MaterialProperty.MP_EMISSIVE_COLOR))
 
+    def test_the_roof_is_dull_and_the_room_is_dimmer_than_its_lamp(self):
+        body = unreal.load_asset(material_of('_Body')); value = MEL.get_material_instance_scalar_parameter_value
+        self.assertAlmostEqual(value(body, 'RoughMore'), 0.27, places=3)      # 0: the noon sun turned the red roof white
+        self.assertEqual(MEL.get_material_property_input_node(unreal.load_asset(SURFACE), unreal.MaterialProperty.MP_ROUGHNESS).get_class().get_name(), 'MaterialExpressionMaterialFunctionCall')     # the rain still reaches it
+        amber, white = (unreal.load_asset(material_of('M_HTS_Infra_Lamp_' + n)) for n in ('Amber', 'White'))
+        self.assertAlmostEqual(value(amber, 'Nits'), 0.4, places=3); self.assertGreater(value(white, 'Nits'), value(amber, 'Nits'))
+
     def functions(self, m):
         ar = unreal.AssetRegistryHelpers.get_asset_registry()
         deps = ar.get_dependencies(m.get_outermost().get_name(), unreal.AssetRegistryDependencyOptions())

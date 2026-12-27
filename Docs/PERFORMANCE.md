@@ -217,4 +217,5 @@ House: 39,817 triangles, Nanite, 7 material slots, 12 collision hulls, one compo
 
 - One house: below what these runs can separate from their own spread (about 1 ms on the frame, 0.4 ms on the GPU).
 - 20 houses: about +1.5 ms on the frame (3.7 minus the 2.2 the control gains by itself), all of it on the processor side (render thread), nothing on the GPU; about 0.08 ms a house. One run each, so an estimate. Houses that never break could be instanced to bring this down; not tried.
-- The falling pieces (56 at once) were not measured. Data: `claude_temp/village_import/runs/{vil_perf,vil_ctrl,vil_many,vil_many0}`; `csv_avg.py`.
+- The falling pieces (56 at once), road cleared and traffic paused; game thread / frame / GPU ms: standing 3.1 / 8.3 / 6.4, falling 5.3 / 10.1 / 7.1, lying 4.7 / 10.2 / 7.0, gone again (after 30 s) 3.9 / 10.9 / 6.5. So about +2 ms on the game thread while one house falls; the frame cannot be separated, it kept rising after the pieces had gone. The same run with traffic: game thread 4.9 -> 6.9, frame 11.3 -> 11.2. No long frame at the moment of the break. One run each.
+- The table was measured before the night's fixes (house now 40,264 triangles, +447); not measured again. Data: `claude_temp/village_import/runs/{vil_perf,vil_ctrl,vil_many,vil_many0,vil_qperf,vil_qperf_traffic}`; `csv_avg.py`, `csvsum.py`.
