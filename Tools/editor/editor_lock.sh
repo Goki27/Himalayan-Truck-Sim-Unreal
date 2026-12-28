@@ -8,7 +8,7 @@ case "$1" in
     who=${2:?who}; end=$((SECONDS + ${3:-1800}))
     until mkdir "$L" 2>/dev/null; do
       if [ -f "$L/owner" ]; then
-        age=$(( $(date +%s) - $(stat -c %Y "$L/owner") ))
+        born=$(stat -c %Y "$L/owner" 2>/dev/null); now=$(date +%s); age=$(( now - ${born:-$now} ))     # released just now: no file, age 0
         if [ $age -gt 3600 ]; then echo "stale lock of $(cat $L/owner) taken over"; rm -rf "$L"; continue; fi
       fi
       if [ $SECONDS -ge $end ]; then echo "TIMEOUT: the editor lock is held by $(cat $L/owner 2>/dev/null)"; exit 1; fi
