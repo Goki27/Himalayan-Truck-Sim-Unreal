@@ -145,7 +145,7 @@ HTS_TEST(Destruct_TheNewRoadsideModelsAreDecidedBuildingsStandAndTheHayStackBrea
 	std::vector<PropDef> Props; std::vector<std::string> Problems;
 	HTS_REQUIRE(LoadProps(HtsWorldTest::MustReadProjectFile("Data/Destruct/props.json"), Props, Problems));
 	const auto Find = [&Props](const std::string& Id) -> const PropDef* { for (const PropDef& P : Props) if (P.Id == Id) return &P; return nullptr; };
-	for (const char* Id : { "house_flat_roof", "bazaar_shops", "puncture_shop", "backhoe", "house_tin_roof" })
+	for (const char* Id : { "house_flat_roof", "bazaar_shops", "puncture_shop", "backhoe", "house_tin_roof", "house_concrete_2f" })
 	{
 		const PropDef* P = Find(Id);
 		HTS_REQUIRE(P != nullptr);
@@ -166,10 +166,13 @@ HTS_TEST(Destruct_TheVillageHouseHasAnOffsetForEveryPieceOfItsList)
 {
 	std::vector<PropDef> Props; std::vector<std::string> Problems;
 	HTS_REQUIRE(LoadProps(HtsWorldTest::MustReadProjectFile("Data/Destruct/props.json"), Props, Problems));
-	const std::string Pieces = HtsWorldTest::MustReadProjectFile("Data/Destruct/pieces/house_tin_roof.json");
-	int Named = 0;
-	for (size_t At = Pieces.find("house_tin_roof_p"); At != std::string::npos; At = Pieces.find("house_tin_roof_p", At + 1)) ++Named;
-	const auto P = std::find_if(Props.begin(), Props.end(), [](const PropDef& D) { return D.Id == "house_tin_roof"; });
-	HTS_REQUIRE(P != Props.end());
-	HTS_CHECK_EQ(Named, P->Pieces);
+	for (const std::string Id : { "house_tin_roof", "house_concrete_2f" })
+	{
+		const std::string Pieces = HtsWorldTest::MustReadProjectFile(("Data/Destruct/pieces/" + Id + ".json").c_str());
+		int Named = 0;
+		for (size_t At = Pieces.find(Id + "_p"); At != std::string::npos; At = Pieces.find(Id + "_p", At + 1)) ++Named;
+		const auto P = std::find_if(Props.begin(), Props.end(), [&](const PropDef& D) { return D.Id == Id; });
+		HTS_REQUIRE(P != Props.end());
+		HTS_CHECK_EQ(Named, P->Pieces);
+	}
 }

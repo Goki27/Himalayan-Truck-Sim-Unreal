@@ -3549,6 +3549,42 @@
    "yaw": -170.29,
    "road_dist_m": 26.3,
    "way": 581344973
+  },
+  {
+   "kind": "prop",
+   "id": "H005_house_concrete_2f",
+   "name": "house_concrete_2f",
+   "variant": "house_concrete_2f",
+   "x": -7320.72,
+   "y": -2852.78,
+   "z": 1718.002,
+   "yaw": -19.26,
+   "road_dist_m": 13.6,
+   "way": 384646707
+  },
+  {
+   "kind": "prop",
+   "id": "H006_house_concrete_2f",
+   "name": "house_concrete_2f",
+   "variant": "house_concrete_2f",
+   "x": 35.91,
+   "y": -1856.4,
+   "z": 1715.011,
+   "yaw": 34.12,
+   "road_dist_m": 24.0,
+   "way": 357342492
+  },
+  {
+   "kind": "prop",
+   "id": "H007_house_concrete_2f",
+   "name": "house_concrete_2f",
+   "variant": "house_concrete_2f",
+   "x": 7987.4,
+   "y": 1814.65,
+   "z": 1189.501,
+   "yaw": 176.53,
+   "road_dist_m": 23.3,
+   "way": 581344973
   }
  ]
 }
