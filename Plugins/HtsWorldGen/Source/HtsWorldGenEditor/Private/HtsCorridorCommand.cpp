@@ -566,6 +566,20 @@ namespace
 	FHtsCommandRegistrar GCorridorGroundShine(TEXT("CorridorGroundShine"), &CorridorGroundShineMain);
 	FHtsCommandRegistrar GCorridorMaterial(TEXT("CorridorMaterial"), &CorridorMaterialMain);
 
+	/** -Task=CorridorGrassHeights -Map= [-MaxCm=20] [-Csv=<file>] : the saved grass maps against the ground (HtsCorridorLevel::GrassHeights). Run it after every change of the ground. */
+	int32 CorridorGrassHeightsMain(const FString& Params)
+	{
+		FString Map, Csv, Report, Err; double MaxCm = 20.0;
+		if (!FParse::Value(*Params, TEXT("Map="), Map)) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: -Task=CorridorGrassHeights -Map=<map> [-MaxCm=20] [-Csv=<file>]")); return 1; }
+		FParse::Value(*Params, TEXT("MaxCm="), MaxCm); FParse::Value(*Params, TEXT("Csv="), Csv);
+		const bool bOk = HtsCorridorLevel::GrassHeights(Map, MaxCm, Csv, Report, Err);
+		if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("grass heights: %s"), *Report);
+		if (!bOk) { UE_LOG(LogHtsWorldGen, Error, TEXT("grass heights: FAIL %s"), *Err); return 4; }
+		UE_LOG(LogHtsWorldGen, Log, TEXT("grass heights: PASS %s"), *Map);
+		return 0;
+	}
+	FHtsCommandRegistrar GCorridorGrassHeights(TEXT("CorridorGrassHeights"), &CorridorGrassHeightsMain);
+
 	/** The edit-layer merge of a corridor map (HtsCorridorLevel::MergeLayers): needs rendering, so it runs in the editor. Returns 0 on PASS. */
 	int32 MergeCorridorLayers(const FString& Terrain, const FString& Map)
 	{
@@ -629,6 +643,17 @@ namespace
 				}
 			}
 			if (bQuit) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.GrassAudit quit"));
+		}));
+	/** hts.Corridor.RebuildGrass <map> [quit] : in the editor (rendering on), the grass maps that hang off the ground or are out of date (HtsCorridorLevel::RebuildGrass), saved. */
+	FAutoConsoleCommand GCorridorRebuildGrassCmd(TEXT("hts.Corridor.RebuildGrass"), TEXT("hts.Corridor.RebuildGrass <map> [quit]: draws the wrong or outdated grass maps of a corridor map again and saves them"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			FString Report, Err;
+			if (Args.Num() < 1) { UE_LOG(LogHtsWorldGen, Error, TEXT("usage: hts.Corridor.RebuildGrass <map> [quit]")); return; }
+			const bool bOk = HtsCorridorLevel::RebuildGrass(Args[0], Report, Err);
+			if (!Report.IsEmpty()) UE_LOG(LogHtsWorldGen, Log, TEXT("rebuild grass: %s"), *Report);
+			if (bOk) { UE_LOG(LogHtsWorldGen, Log, TEXT("rebuild grass: PASS %s"), *Args[0]); } else { UE_LOG(LogHtsWorldGen, Error, TEXT("rebuild grass: FAIL %s"), *Err); }
+			if (Args.Contains(TEXT("quit"))) FPlatformMisc::RequestExit(false, TEXT("hts.Corridor.RebuildGrass quit"));
 		}));
 	/** hts.Corridor.Water <folder> <map> <square side m> [quit] : in the editor (the Water plugin's bodies need it), the rivers and lakes of CorridorBuild's water_rivers.json /
 	 *  water_lakes.json as Water bodies of the corridor map (UHtsLevelTools::BuildWaterBodiesFiles: the earlier bodies go first), saved; never the Kumaon map. */

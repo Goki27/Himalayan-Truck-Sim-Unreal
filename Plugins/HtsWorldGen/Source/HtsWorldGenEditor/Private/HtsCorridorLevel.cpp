@@ -39,6 +39,8 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
+#include "RenderingThread.h"
+#include "TextureCompiler.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -93,6 +95,58 @@ namespace
 		FLandscapeComponentDataInterface Data(Comp, 0, /*bWorkOnEditingLayer*/ false);
 		Out = Data.GetHeight(Col - Key.X * LevQuadsPerComponent, Row - Key.Y * LevQuadsPerComponent);
 		return true;
+	}
+
+	constexpr double LevGrassMaxGapCm = 20.0;      // design value: grass 20 cm off the ground starts to show
+
+	/** Largest height gap (cm, signed) between a component's saved grass map and the heightmap it draws; MAX_dbl without a grass map, bEmpty when it holds no grass at all. */
+	double LevGrassGapCm(ULandscapeComponent* C, double& OutMean, int32& OutOver20, bool& bEmpty)
+	{
+		OutMean = 0.0; OutOver20 = 0; bEmpty = false;
+		const FLandscapeComponentGrassData& G = *C->GrassData;
+		const int32 Side = C->ComponentSizeQuads + 1;
+		if (G.NumElements < 0) return MAX_dbl;
+		if (G.HeightWeightData.IsEmpty()) { bEmpty = true; return 0.0; }
+		if (G.NumElements != Side * Side || G.HeightWeightData.Num() < G.NumElements * 2) return MAX_dbl;
+		const uint16* H = reinterpret_cast<const uint16*>(G.HeightWeightData.GetData());
+		const double CmPerStep = C->GetLandscapeProxy()->GetActorScale3D().Z * LANDSCAPE_ZSCALE;
+		FLandscapeComponentDataInterface Ground(C, 0, /*bWorkOnEditingLayer*/ false);
+		double Max = 0.0;
+		for (int32 y = 0; y < Side; ++y) for (int32 x = 0; x < Side; ++x)
+		{
+			const double Gap = (double(H[y * Side + x]) - double(Ground.GetHeight(x, y))) * CmPerStep;
+			if (FMath::Abs(Gap) > FMath::Abs(Max)) Max = Gap;
+			OutMean += Gap / G.NumElements; OutOver20 += FMath::Abs(Gap) > 20.0;
+		}
+		return Max;
+	}
+
+	/**
+	 * Right grass maps before the ground is saved. The engine works out where the quarters of a component lie in its height texture once, when the component's draw object is made, from
+	 * UTexture2D::GetSizeX() (LandscapeRender.cpp, HeightmapSubsectionOffsetU), and a texture that is still being compiled answers with the size of its stand-in. The grass map drawn then is right in the
+	 * first quarter and a flat shelf in the other three, and its hash calls it current for ever (539 of 1,024 components of the corridor, found 28 Dec 2026). So: finish the textures, make
+	 * the draw objects again, then redo every map that is off the ground or out of date. OutTouched: the proxies that got new maps. Returns the number still off (0 is the check).
+	 */
+	int32 LevSettleGrass(UWorld* World, double MaxGapCm, int32& OutRedone, TSet<ALandscapeProxy*>& OutTouched)
+	{
+		FTextureCompilingManager::Get().FinishAllCompilation();
+		TArray<ALandscapeProxy*> Proxies;
+		for (TActorIterator<ALandscapeProxy> It(World); It; ++It) Proxies.Add(*It);
+		for (ALandscapeProxy* Pr : Proxies) for (ULandscapeComponent* C : Pr->LandscapeComponents) if (C) C->MarkRenderStateDirty();
+		World->SendAllEndOfFrameUpdates();
+		FlushRenderingCommands();
+		int32 Left = 0; double Mean; int32 Over; bool bEmpty;
+		for (ALandscapeProxy* Pr : Proxies)
+		{
+			TSet<ULandscapeComponent*> Redo;
+			for (ULandscapeComponent* C : Pr->LandscapeComponents) if (C && (FMath::Abs(LevGrassGapCm(C, Mean, Over, bEmpty)) > MaxGapCm || C->ComputeGrassMapGenerationHash() != C->GrassData->GenerationHash)) Redo.Add(C);
+			if (Redo.Num() == 0) continue;
+			Pr->FlushGrassComponents(&Redo, /*bFlushGrassMaps*/ true);
+			Pr->BuildGrassMaps();
+			OutRedone += Redo.Num(); OutTouched.Add(Pr);
+			for (ULandscapeComponent* C : Redo) Left += FMath::Abs(LevGrassGapCm(C, Mean, Over, bEmpty)) > MaxGapCm;
+		}
+		return Left;
 	}
 
 	/** Worst |rendered - .r16| (cm) over 5 x 5 vertices (offset by Shift), and how many had no component. */
@@ -1304,6 +1358,8 @@ bool HtsCorridorLevel::MergeLayers(const FPlan& P, FString& OutReport, FString& 
 	Landscape->ForceLayersFullUpdate();
 	int32 S1 = 0, M1 = 0;
 	const double After = LevRenderedWorstCm(Landscape->GetLandscapeInfo(), P, H, 11, S1, M1);
+	int32 GrassRedone = 0; TSet<ALandscapeProxy*> GrassTouched;
+	if (const int32 GrassOff = LevSettleGrass(World, LevGrassMaxGapCm, GrassRedone, GrassTouched)) { OutError = FString::Printf(TEXT("%d grass maps are still off the ground: not saved"), GrassOff); return false; }
 	const double TolCm = FMath::Max(P.ZScale / 128.0, 1.0);
 	// the merge rewrites the heightmap textures without marking anything dirty (a "save dirty" saved 0 packages and the reload was flat again): every proxy's own package
 	// (World Partition: one per streaming proxy) is marked and saved explicitly
@@ -1382,6 +1438,66 @@ bool HtsCorridorLevel::GrassAudit(const FPlan& P, const FString& RoadsDir, const
 	return true;
 }
 
+bool HtsCorridorLevel::RebuildGrass(const FString& Map, FString& OutReport, FString& OutError)
+{
+	const double T0 = FPlatformTime::Seconds();
+	if (!CheckMapPath(Map, OutError)) return false;
+	if (!GEditor || !FApp::CanEverRender()) { OutError = TEXT("needs the editor with rendering: the grass maps are drawn on the GPU"); return false; }
+	if (!FPackageName::DoesPackageExist(Map)) { OutError = FString::Printf(TEXT("map %s does not exist"), *Map); return false; }
+	UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(Map);
+	if (!World || World->GetOutermost()->GetName() != Map || !World->GetWorldPartition()) { OutError = FString::Printf(TEXT("%s did not open as a World Partition map"), *Map); return false; }
+	FWorldPartitionHelpers::FForEachActorWithLoadingParams Params;
+	Params.bKeepReferences = true;
+	Params.ActorClasses = { ALandscapeStreamingProxy::StaticClass() };
+	FWorldPartitionHelpers::FForEachActorWithLoadingResult Loaded;
+	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [](const FWorldPartitionActorDescInstance*) { return true; }, Params, Loaded);
+	int32 Redone = 0; TSet<ALandscapeProxy*> Touched;
+	const int32 Off = LevSettleGrass(World, LevGrassMaxGapCm, Redone, Touched);
+	TArray<UPackage*> Pkgs;
+	for (ALandscapeProxy* Pr : Touched) { Pr->MarkPackageDirty(); Pkgs.AddUnique(Pr->GetPackage()); }
+	const bool bSaved = Off == 0 && Pkgs.Num() > 0 && UEditorLoadingAndSavingUtils::SavePackages(Pkgs, false);      // a wrong result is not saved
+	OutReport = FString::Printf(TEXT("{\"redone\":%d,\"still_off\":%d,\"packages\":%d,\"saved\":%s,\"seconds\":%.0f}"), Redone, Off, Pkgs.Num(), bSaved ? TEXT("true") : TEXT("false"), FPlatformTime::Seconds() - T0);
+	if (Off > 0) { OutError = FString::Printf(TEXT("%d grass maps are still off the ground: not saved"), Off); return false; }
+	if (Pkgs.Num() > 0 && !bSaved) { OutError = TEXT("saving failed (see the log)"); return false; }
+	return true;
+}
+
+bool HtsCorridorLevel::GrassHeights(const FString& Map, double MaxGapCm, const FString& OutCsv, FString& OutReport, FString& OutError)
+{
+	if (!CheckMapPath(Map, OutError)) return false;
+	if (!FPackageName::DoesPackageExist(Map)) { OutError = FString::Printf(TEXT("map %s does not exist"), *Map); return false; }
+	UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(Map);
+	if (!World || World->GetOutermost()->GetName() != Map || !World->GetWorldPartition()) { OutError = FString::Printf(TEXT("%s did not open as a World Partition map"), *Map); return false; }
+	int32 Comps = 0, NoMap = 0, NoGrass = 0, Bad = 0, BadCurrent = 0, Outdated = 0; double Worst = 0.0;
+	FString Csv = TEXT("actor,component,x_m,y_m,max_gap_cm,mean_gap_cm,over_20cm,hash_current\n");
+	FWorldPartitionHelpers::FForEachActorWithLoadingParams Params;
+	Params.ActorClasses = { ALandscapeProxy::StaticClass() };
+	FWorldPartitionHelpers::ForEachActorWithLoading(World->GetWorldPartition(), [&](const FWorldPartitionActorDescInstance* Desc)
+	{
+		ALandscapeProxy* Proxy = Cast<ALandscapeProxy>(Desc->GetActor());
+		if (!Proxy) return true;
+		for (ULandscapeComponent* C : Proxy->LandscapeComponents)
+		{
+			if (!C) continue;
+			++Comps;
+			double Mean = 0.0; int32 Over = 0; bool bEmpty = false;
+			const double Max = LevGrassGapCm(C, Mean, Over, bEmpty);
+			if (Max == MAX_dbl) { ++NoMap; continue; }
+			if (bEmpty) { ++NoGrass; continue; }
+			const bool bCurrent = C->ComputeGrassMapGenerationHash() == C->GrassData->GenerationHash, bBad = FMath::Abs(Max) > MaxGapCm;
+			Outdated += !bCurrent; Bad += bBad; BadCurrent += bBad && bCurrent; Worst = FMath::Max(Worst, FMath::Abs(Max));
+			const FVector At = C->GetComponentTransform().TransformPosition(FVector(C->ComponentSizeQuads * 0.5, C->ComponentSizeQuads * 0.5, 0.0));
+			Csv += FString::Printf(TEXT("%s,%s,%.0f,%.0f,%.0f,%.1f,%d,%d\n"), *Proxy->GetActorLabel(), *C->GetName(), At.X / 100.0, At.Y / 100.0, Max, Mean, Over, bCurrent ? 1 : 0);
+		}
+		return true;
+	}, Params);
+	if (!OutCsv.IsEmpty() && !FFileHelper::SaveStringToFile(Csv, *OutCsv)) { OutError = TEXT("cannot write ") + OutCsv; return false; }
+	OutReport = FString::Printf(TEXT("{\"components\":%d,\"no_grass_map\":%d,\"no_grass\":%d,\"bad\":%d,\"bad_but_hash_current\":%d,\"hash_outdated\":%d,\"worst_cm\":%.0f}"), Comps, NoMap, NoGrass, Bad, BadCurrent, Outdated, Worst);
+	if (Comps == 0 || NoMap + NoGrass == Comps) { OutError = TEXT("no grass map was read: nothing proven"); return false; }
+	if (Bad > 0) { OutError = FString::Printf(TEXT("%d of %d landscape components hold grass heights more than %.0f cm off the ground"), Bad, Comps, MaxGapCm); return false; }
+	return true;
+}
+
 bool HtsCorridorLevel::LowerBeds(const FPlan& Before, const FPlan& P, FString& OutReport, FString& OutError, bool bAlsoRaise)
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -1455,6 +1571,8 @@ bool HtsCorridorLevel::LowerBeds(const FPlan& Before, const FPlan& P, FString& O
 		const double D = FMath::Abs(double(V) - double(S.Value));
 		Worst = FMath::Max(Worst, D); Off += D > TolV;
 	}
+	int32 GrassRedone = 0; TSet<ALandscapeProxy*> GrassTouched;
+	if (const int32 GrassOff = LevSettleGrass(World, LevGrassMaxGapCm, GrassRedone, GrassTouched)) { OutError = FString::Printf(TEXT("%d grass maps are still off the ground: not saved"), GrassOff); return false; }
 	TArray<UPackage*> Pkgs;
 	for (TActorIterator<ALandscapeProxy> It(World); It; ++It) { It->MarkPackageDirty(); Pkgs.AddUnique(It->GetPackage()); }
 	const bool bOk = Want.Num() > 0 && Off == 0;

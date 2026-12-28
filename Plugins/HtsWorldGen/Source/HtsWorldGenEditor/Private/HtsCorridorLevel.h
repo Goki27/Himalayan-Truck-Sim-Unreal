@@ -120,6 +120,13 @@ namespace HtsCorridorLevel
 	 *  surface (the cells' carriageway and junction triangles; 0 is the check, producer rule R8) and inside the bare band of the ground-use layer. Nothing is saved. */
 	bool GrassAudit(const FPlan& P, const FString& RoadsDir, const TArray<FVector2d>& SpotsM, FString& OutReport, FString& OutError);
 
+	/** The saved grass maps against the ground: per landscape component the largest height gap between the grass map (where the game puts the grass) and the drawn heightmap. The game never
+	 *  checks a saved grass map, so one of an older ground hangs its grass in the air. Every component goes to OutCsv; false when one is off by more than MaxGapCm. Reads only, no GPU needed. */
+	bool GrassHeights(const FString& Map, double MaxGapCm, const FString& OutCsv, FString& OutReport, FString& OutError);
+
+	/** Draws the grass maps again that are off the ground or out of date and saves their landscape tiles (nothing is saved when one stays off). Editor with rendering only. */
+	bool RebuildGrass(const FString& Map, FString& OutReport, FString& OutError);
+
 	/** Cuts the river beds into a built map: the landscape's first edit layer goes down by (Before - After) per vertex, never up; then the merge, a check on samples, the save.
 	 *  Refused when the map already lies at After (a second run would dig twice). Editor with rendering only. */
 	bool LowerBeds(const FPlan& Before, const FPlan& After, FString& OutReport, FString& OutError, bool bAlsoRaise = false);
