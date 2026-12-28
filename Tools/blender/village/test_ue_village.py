@@ -56,7 +56,7 @@ class Village(unittest.TestCase):
         self.assertIn('MF_HTS_WeatherSurface', [f.get_name() for f in self.functions(m)])
         report = unreal.HtsWeatherAssets.hook_weather_surface_by_path(SURFACE, False, True)       # says so when the call is there but not connected
         self.assertIn('already', report)
-        for prop in ('BASE_COLOR', 'ROUGHNESS'):
+        for prop in ('BASE_COLOR', 'ROUGHNESS', 'SPECULAR'):
             mix = MEL.get_material_property_input_node(m, getattr(unreal.MaterialProperty, 'MP_' + prop))       # dry under a roof, wet where the rain falls
             self.assertEqual(mix.get_class().get_name(), 'MaterialExpressionLinearInterpolate', prop)
             into = [n.get_class().get_name() for n in MEL.get_inputs_for_material_expression(m, mix) if n]
