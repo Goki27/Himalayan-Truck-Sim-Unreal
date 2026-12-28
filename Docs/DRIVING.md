@@ -35,7 +35,7 @@ One table is the source of truth: `Source/HimalayanTruckSim/Vehicle/Core/HtsVehC
 | camera view 5: roadside, left of the cab at the wheels | 5 | - |
 | camera view 6: orbit round the truck (mouse, swings back after 3 s) | 6 | - |
 | camera view 7: cinematic fly-by, no HUD | 7 | - |
-| stand the truck upright on the spot | Backspace | B |
+| stand the truck upright on the spot; pressed again before it got 3 m away: back on the nearest road | Backspace | B |
 | world map | M | View |
 | pause menu (P in the editor, where Esc ends the play session) | Esc / P | Menu |
 | headlights (low beam on / off: the truck's lamps and the traffic see it) | F | - |

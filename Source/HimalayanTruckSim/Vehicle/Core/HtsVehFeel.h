@@ -176,4 +176,19 @@ namespace HtsVeh
 		bool Starter() const { return S == State::Cranking; }
 		bool Ignition() const { return S == State::Running; }
 	};
+
+	/** Backspace pressed again before the truck got AwayM from the last press: standing upright on the spot did not free it (a stone under the frame, a ditch), so it goes back to the road. */
+	struct ResetAgain
+	{
+		static constexpr double AwayM = 3.0;       // design value: less than half a truck, more than it can rock on an obstacle
+		bool Press(double XM, double YM)
+		{
+			const bool bSame = bAny && std::hypot(XM - LastX, YM - LastY) < AwayM;     // false for a NaN
+			LastX = XM; LastY = YM; bAny = true;
+			return bSame;
+		}
+	private:
+		double LastX = 0.0, LastY = 0.0;
+		bool bAny = false;
+	};
 }

@@ -213,6 +213,7 @@ public:
 private:
 	/** The engine is OFF when the level starts; E cranks it (the starter, 1.5 s), then it idles; E again stops it. Test drives (script / route) start with the engine running. */
 	HtsVeh::EngineStarter Engine;                              // the state machine is plain C++ (Core/HtsVehFeel.h), tested
+	HtsVeh::ResetAgain ResetSpot;                              // where Backspace was pressed last
 	HtsVeh::SignalState Signals;                               // what the player says to the other road users (Core/HtsVehSignals.h, tested)
 	int32 FlashesSeen = 0;                                     // the flash counter at the last tick (the traffic gets the flash as an edge)
 	Hts::LampState LampMemory;                                 // which lamps burn, and the automatic beam's memory (Hts::StepPlayerLamps)

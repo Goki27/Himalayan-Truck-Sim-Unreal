@@ -344,3 +344,23 @@ HTS_TEST(Feel_Steer_Limit_Follows_The_Speed)
 	HTS_CHECK(std::isfinite(SteerLimitFor(0.0, 0.0, 0.0)));
 	HTS_CHECK(SteerLimitFor(10.0, 4.6, 0.0) <= 1.0);
 }
+
+HTS_TEST(ResetAgain_TheSecondBackspaceOnTheSameSpotGoesToTheRoad)
+{
+	// a truck standing over a kilometre stone was stood upright on the same stone for ever (28 Dec 2026)
+	ResetAgain R;
+	HTS_CHECK(!R.Press(53.53, -1788.05));          // the first press stands it upright where it is
+	HTS_CHECK(R.Press(54.21, -1788.48));           // 0.8 m further on it is held again: to the road
+	HTS_CHECK(R.Press(54.21, -1788.48));           // still there: again
+	HTS_CHECK(!R.Press(80.0, -1788.48));           // it got away: a new spot, upright on it
+	HTS_CHECK(!R.Press(80.0 + 3.1, -1788.48));     // 3 m is the limit
+	HTS_CHECK(R.Press(80.0 + 3.1, -1788.48 + 2.9));
+	// the origin is a spot like any other, and a broken position never counts as "the same spot"
+	ResetAgain O;
+	HTS_CHECK(!O.Press(0.0, 0.0));
+	HTS_CHECK(O.Press(0.0, 0.0));
+	const double Nan = std::nan("");
+	HTS_CHECK(!O.Press(Nan, 0.0));
+	HTS_CHECK(!O.Press(Nan, 0.0));
+	HTS_CHECK(!O.Press(1.0, 1.0));
+}

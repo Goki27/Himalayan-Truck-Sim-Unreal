@@ -1109,11 +1109,12 @@ void AHtsTruckPawn::ResetUpright()
 	float YawDeg = GetActorRotation().Yaw;
 	float PitchDeg = 0.f;
 	bool bRecovered = false;
+	const bool bAgain = ResetSpot.Press(At.X * 0.01, At.Y * 0.01);        // the first press did not free it: to the road, also from a road's edge (28 Dec 2026)
 	if (const UHtsTrafficSubsystem* Traffic = GetWorld() ? GetWorld()->GetSubsystem<UHtsTrafficSubsystem>() : nullptr)
 	{
 		FVector RoadCm;
 		float RoadYaw = 0.f, RoadPitch = 0.f;
-		if (!Trailer && !bTrailerCoupled && !Traffic->HasPlayerBody() && Traffic->NearestRoadPose(At, GetActorForwardVector(), 100.0, RoadCm, RoadYaw, RoadPitch))
+		if (!Trailer && !bTrailerCoupled && (bAgain || !Traffic->HasPlayerBody()) && Traffic->NearestRoadPose(At, GetActorForwardVector(), 100.0, RoadCm, RoadYaw, RoadPitch))
 		{
 			At = RoadCm;
 			YawDeg = RoadYaw;
