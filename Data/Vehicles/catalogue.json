@@ -3220,7 +3220,7 @@
    "description": "",
    "drivable": false,
    "traffic_role": "tempo",
-   "traffic_weight": 2.0,
+   "traffic_weight": 0.0,
    "body": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Cargo_A/Body",
    "art_yaw": 0.0,
    "art_dir": "/Game/HimalayanTruckSim/Vehicles/Indian/Van_Cargo_A/",
