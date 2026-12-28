@@ -118,6 +118,7 @@ Earlier candidates from reading code and engine source (kept for the record; eac
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-10-28 | `Config/DefaultScalability.ini`, `Config/DefaultEngine.ini` (commit 4f013d8ab) | Level 3 = engine High, virtual shadow maps / MegaLights / ray tracing off | first guess before any baseline | not measured | not measured | none claimed | none | none | REVERTED in f888dea6d: the directive forbids disabling these features and requires a baseline first; project back to its committed look (`r.Shadow.Virtual.Enable=1`) |
 | 2026-10-29 | `Source/HimalayanTruckSim/Input/HtsInputDevices.*`, `HtsDirectInput.*`, new `Input/Core/HtsInpScan.*`, `HimalayanTruckSim.Build.cs` (+ApplicationCore), `Tests/InputCore/Test_Scan.cpp` (R1 commit) | DirectInput device list read at start and after `WM_DEVICECHANGE` only (settle 0.5 s, >= 2 s apart), no longer every 1.5 s on the game thread | R1 of the investigation report: 19-27 % of frame time lost to the 1.5 s re-scan | packaged A: 66 stalls of 48-215 ms per 100 s (1.51 s period), 0.1 % low 5.2 fps, 66.1 fps avg | packaged C: 0 frames > 100 ms, 0.1 % low 29.4 fps, 71.8 fps avg (interleaved session, 10 runs each) | recurring 1.5 s freeze gone (0.1 % low x5.6; avg +8.6 %); NOT gone: one 108-250 ms hitch per device-change event | parked same-pose pictures: static content within noise, night identical | InputCore 119/119 (Test_Scan 9/9); packaged A/B/C + Insights + synthetic device events + key injection (`claude_temp/perf/r1fix/RESULTS.md`) | revert the R1 commit |
+| 2026-12-28 | Test copy only: `Vehicles/TahrCab` (new player cab on the flatbed) | cost of the new cab against the old one | asset cost, not an optimisation | old: outside 11.5 ms (GPU 10.1), driver's seat 14.2 (GPU 12.4) | new: outside 12.5 (GPU 11.0), driver's seat 15.8 (GPU 13.8) | -1.0 / -1.6 ms | same camera, `claude_temp/player_cab/runs` | CsvProfile 8 s, 1600x900, no traffic, back to back; runs on a busy computer scattered by a factor of two and were not used | not in the real project |
 
 ## E. Remaining work, failed attempts, unverified assumptions
 - **29 Oct evening: R1 (a) the recurring 1.5 s polling freeze is FIXED; (b) the per-event hitch REMAINS** (the producer approved the merge after the packaged three-way validation `claude_temp/perf/r1fix/RESULTS.md`, verdict ACCEPT WITH CONDITIONS). Open from it: the physical wheel / mouse / pad checklist (RESULTS.md section 9); (b) one game-thread scan of 108-250 ms per device-change event (twice 0.78 s / 1.79 s under a synthetic message flood, cause unresolved): the input subsystem is not hitch-free, and moving the enumeration off the game thread is a separate change; the main editor's DLL keeps the old code until the producer restarts the editor. The baseline gap (26-40 fps on 28 Oct vs 60-76 fps today for the same exe) is most likely the open editor's load (3.8 cores) and a 1.3 GHz CPU clock during the baseline, not proven. Next per the report: R2 (render thread), measured on packaged builds.
@@ -243,4 +244,15 @@ House: 39,817 triangles, Nanite, 7 material slots, 12 collision hulls, one compo
 - GPU: no difference that can be measured. The frame got SLOWER without the house, so other jobs on the machine set the frame time: no number for the CPU side.
 - Separate runs before that swung from 9 to 29 ms and are not used. Data: `claude_temp/village_import/runs/c_one128`.
 - Not measured: houses 130 and 128 side by side, the night windows, the falling pieces of 128.
+
+### House 126 (stone, slate roof, 68,272 triangles, Nanite) at Matela, 28 Dec, 08:01
+Same way as house 128, 17 m from the house, houses 130 and 128 in the same view: with all three, then `DestroyAll HtsBreakableProp`. Mean ms over 5 s, two stretches each.
+
+| | frame | game thread | GPU |
+|---|---|---|---|
+| with the three houses | 16.7 and 15.9 | 8.0 and 7.4 | 5.9 and 5.9 |
+| after removing them | 16.1 and 17.3 | 7.4 and 8.2 | 6.1 and 6.1 |
+
+- No difference that can be measured, neither on the GPU nor on the frame. The machine was busy with other chats' work.
+- Not measured: the night windows, the falling pieces of 126. Data: `claude_temp/village_import/runs/c_one126`.
 
