@@ -233,7 +233,7 @@ House: 39,817 triangles, Nanite, 7 material slots, 12 collision hulls, one compo
 - Four houses stand kilometres apart, so one is loaded at a time (600 m). Data: `claude_temp/village_import/runs/{c_majkhali_*,c_one}`.
 
 ### House 128 (concrete, two floors, 62,581 triangles, Nanite) at Matela, 28 Dec, 06:38
-1080p windowed, "high" preset, ClearNoon frozen, traffic cleared, test copy, 22 m from the house. One run: with the house, then `DestroyAll HtsBreakableProp`. Mean ms over 5 s, two stretches each.
+1080p windowed, "high" preset, ClearNoon frozen, traffic cleared, test copy, 21 m from the house. One run: with the house, then `DestroyAll HtsBreakableProp`. Mean ms over 5 s, two stretches each.
 
 | | frame | game thread | GPU |
 |---|---|---|---|
