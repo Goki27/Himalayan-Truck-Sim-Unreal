@@ -28,6 +28,8 @@ public:
 
 	/** Test and tools entry: a vehicle of this mass (kg) closes on the prop at this speed (m/s) along Dir (unit, from the vehicle to the prop). Returns true if anything happened. */
 	bool ApplyHit(double ImpactorMassKg, double ClosingSpeedMs, const FVector& Dir, UPrimitiveComponent* Impactor);
+	/** Never breaks or moves (a house, a barrier, a boulder); known once it has begun play. */
+	bool IsFixed() const { return bFixedProp; }
 
 	virtual void Tick(float DeltaSeconds) override;
 

@@ -227,6 +227,14 @@ bool UHtsFixtureSubsystem::SpawnSite(const HtsFixtures::Site& In)
 			P->FinishSpawning(FTransform(Rot, FVector(S.X, S.Y, S.Z) * 100.0));
 			++Props;
 			UE_LOG(LogHtsFixtures, Log, TEXT("prop %s placed at %.0f, %.0f"), UTF8_TO_TCHAR(S.Id.c_str()), S.X, S.Y);
+			if (P->IsFixed())
+			{
+				// a house stands on the ground under its middle: 5 cm deeper no edge shows air (its place is chosen with 5 cm of slope at most), and no grass or bush grows through its floor
+				P->AddActorWorldOffset(FVector(0.0, 0.0, -5.0));
+				const FBox Body = P->GetComponentsBoundingBox(true);
+				if (Body.IsValid) ALandscapeProxy::AddExclusionBox(P, FBox(Body.Min - FVector(20.0, 20.0, 4000.0), Body.Max + FVector(20.0, 20.0, 2000.0)));
+				UE_LOG(LogHtsFixtures, Log, TEXT("%s stands %.1f cm in the ground, ground %.3f m, foot %.3f m"), UTF8_TO_TCHAR(S.Id.c_str()), S.Z * 100.0 - Body.Min.Z, S.Z, Body.Min.Z / 100.0);
+			}
 			return true;
 		}
 		const auto It = Kit.find(S.Variant);
