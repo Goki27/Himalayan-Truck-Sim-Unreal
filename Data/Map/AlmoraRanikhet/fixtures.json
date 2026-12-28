@@ -3609,6 +3609,18 @@
    "yaw": 165.23,
    "road_dist_m": 15.8,
    "way": 581344973
+  },
+  {
+   "kind": "prop",
+   "id": "H010_house_tin_roof",
+   "name": "house_tin_roof",
+   "variant": "house_tin_roof",
+   "x": -3860.12,
+   "y": -4573.09,
+   "z": 1773.939,
+   "yaw": -173.42,
+   "road_dist_m": 19.0,
+   "way": 384646707
   }
  ]
 }
