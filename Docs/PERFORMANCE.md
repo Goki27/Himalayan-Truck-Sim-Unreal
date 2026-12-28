@@ -232,3 +232,15 @@ House: 39,817 triangles, Nanite, 7 material slots, 12 collision hulls, one compo
 - GPU: 0.1 to 0.2 ms at most, at the edge of what can be measured. Frame and game thread differ by up to 4 ms between runs WITHOUT any house, so no number for them; repeat on a quiet machine for one.
 - Four houses stand kilometres apart, so one is loaded at a time (600 m). Data: `claude_temp/village_import/runs/{c_majkhali_*,c_one}`.
 
+### House 128 (concrete, two floors, 62,581 triangles, Nanite) at Matela, 28 Dec, 06:38
+1080p windowed, "high" preset, ClearNoon frozen, traffic cleared, test copy, 22 m from the house. One run: with the house, then `DestroyAll HtsBreakableProp`. Mean ms over 5 s, two stretches each.
+
+| | frame | game thread | GPU |
+|---|---|---|---|
+| with the house | 8.1 and 9.1 | 3.7 and 4.5 | 6.7 and 6.5 |
+| after removing it | 16.1 and 18.7 | 7.2 and 8.3 | 6.6 and 6.7 |
+
+- GPU: no difference that can be measured. The frame got SLOWER without the house, so other jobs on the machine set the frame time: no number for the CPU side.
+- Separate runs before that swung from 9 to 29 ms and are not used. Data: `claude_temp/village_import/runs/c_one128`.
+- Not measured: houses 130 and 128 side by side, the night windows, the falling pieces of 128.
+
