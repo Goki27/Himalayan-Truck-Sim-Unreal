@@ -84,6 +84,17 @@
     { "part": "Gauge_Speed", "source": "speed_kmh", "min": 0, "max": 137, "sweep_deg": 174.7, "pivot": [1.879, 0.482, 2.135], "axis": [-0.944, 0.000, 0.329] },
     { "part": "Gauge_Rpm", "source": "rpm", "min": 0, "max": 2500, "sweep_deg": -95.2, "pivot": [1.879, 0.482, 2.135], "axis": [-0.944, 0.000, 0.329] }
    ]
+  },
+  {
+   "folder": "TahrCab",
+   "needles": [
+    { "part": "Gauge_Speed", "source": "speed_kmh", "min": 0, "max": 120, "sweep_deg": 270, "pivot": [4.3628, 0.525, 1.8918], "axis": [-0.9401, -0.0, 0.341] },
+    { "part": "Gauge_Rpm", "source": "rpm", "min": 0, "max": 3000, "sweep_deg": 270, "pivot": [4.3628, 0.715, 1.8918], "axis": [-0.9401, -0.0, 0.341] },
+    { "part": "Gauge_Fuel", "source": "fuel_frac", "min": 0, "max": 1, "sweep_deg": 120, "pivot": [4.375, 0.62, 1.9256], "axis": [-0.9401, -0.0, 0.341] },
+    { "part": "Gauge_Oil", "source": "oil_bar", "min": 0, "max": 10, "sweep_deg": 120, "pivot": [4.3737, 0.426, 1.9218], "axis": [-0.9401, -0.0, 0.341] },
+    { "part": "Gauge_Air1", "source": "air_bar", "min": 0, "max": 10, "sweep_deg": 270, "pivot": [4.3737, 0.814, 1.9218], "axis": [-0.9401, -0.0, 0.341] },
+    { "part": "Gauge_Temp", "source": "coolant_c", "min": 40, "max": 120, "sweep_deg": 120, "pivot": [4.3498, 0.426, 1.856], "axis": [-0.9401, -0.0, 0.341] }
+   ]
   }
  ]
 }

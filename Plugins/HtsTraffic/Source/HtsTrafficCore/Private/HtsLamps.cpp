@@ -282,7 +282,16 @@ namespace Hts
 		// so the vehicle's left is +X. Hts.Lamps.LayoutMatchesTheLenses holds the table against the meshes.
 		LampLayout L;
 		Set(L.Forward, 0.0, 1.0, 0.0);
-		if ((!std::strncmp(VehicleId, "heavy_yak", 9) && (!VehicleId[9] || VehicleId[9] == '_')) || !std::strcmp(VehicleId, "heavy_tahr"))          // the Tahr is on the Yak flatbed (D-TRUCK1)
+		if (!std::strcmp(VehicleId, "heavy_tahr"))
+		{
+			// the Tahr's own cab (TahrCab, claude_temp/player_cab/truck.py writes these numbers): the outer of the two round lamps each side, the amber lamp above it, the rear lamps on the narrowed bar
+			Set(L.HeadL, 93.5, 486.0, 114.0); Set(L.HeadR, -93.5, 486.0, 114.0);
+			Set(L.IndFL, 98.5, 486.9, 156.5); Set(L.IndFR, -98.5, 486.9, 156.5);
+			Set(L.TailL, 85.6, -442.8, 91.4); Set(L.TailR, -85.6, -442.8, 91.4);
+			Set(L.IndRL, 100.4, -442.8, 91.4); Set(L.IndRR, -100.4, -442.8, 91.4);
+			L.HeadLensCm = 20.4; L.TailLensCm = 10.0; L.IndicatorLensCm = 9.0;
+		}
+		else if ((!std::strncmp(VehicleId, "heavy_yak", 9) && (!VehicleId[9] || VehicleId[9] == '_')))
 		{
 			// round headlamps on the wings, a bumper lamp pair each side (the outer one amber), three-part rear lamps on the frame end
 			Set(L.HeadL, 99.7, 426.6, 119.2); Set(L.HeadR, -99.7, 426.6, 119.2);

@@ -72,7 +72,7 @@ HTS_TEST(CabGauges_Data_Is_Complete_And_Sane)
 			const HtsWorld::Json* Ax = Nd.Find("axis");
 			HTS_REQUIRE(Pv && Ax && Pv->Size() == 3 && Ax->Size() == 3);
 			const double X = Pv->NumberAt(0), Y = Pv->NumberAt(1), Z = Pv->NumberAt(2);
-			HTS_CHECK_MSG(X > 0.5 && X < 4.0 && std::fabs(Y) < 1.5 && Z > 1.2 && Z < 3.0, "a pivot outside the cab: " + Where);
+			HTS_CHECK_MSG(X > 0.5 && X < 4.6 && std::fabs(Y) < 1.5 && Z > 1.2 && Z < 3.0, "a pivot outside the cab: " + Where);
 			const double Ex = Ax->NumberAt(0), Ey = Ax->NumberAt(1), Ez = Ax->NumberAt(2), L = std::sqrt(Ex * Ex + Ey * Ey + Ez * Ez);
 			HTS_CHECK_MSG(std::fabs(L - 1.0) < 0.02, "a dial normal that is not a unit vector: " + Where);
 			HTS_CHECK_MSG(Ex < -0.3 && Ez > 0.0, "a dial normal that does not point back and up at the driver: " + Where);

@@ -95,7 +95,7 @@ namespace
 {
 	// the Yak 6x4 flatbed (catalogue.json): the vehicle origin is at the front of the cab's box, X forward, Z up, metres; the whole truck, the body box that hides things behind it, a rear wheel
 	constexpr double kFront = 4.2, kRear = -5.4, kHalfWidth = 1.5, kHeight = 3.3;
-	constexpr double kBodyX0 = -4.877, kBodyX1 = 1.283, kBodyY = 1.406, kBodyZ0 = 0.95;           // BodyBoxCentre -1.796 / 2.106, size 6.159 / 2.812 / 2.311
+	constexpr double kBodyX0 = -4.836, kBodyX1 = 0.994, kBodyY = 1.239, kBodyZ0 = 0.95;           // BodyBoxCentre -1.921 / 2.106, size 5.830 / 2.478 / 2.311
 	constexpr double kAspect = 16.0 / 9.0;
 
 	Vec3 Cam() { return ChaseCameraPosition(Chase::DistanceM, Chase::PivotHeightM, Chase::PitchDeg); }

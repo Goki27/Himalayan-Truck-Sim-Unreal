@@ -199,8 +199,8 @@ HTS_TEST(Manoeuvre_ReverseOnAStraightIsFeasibleAndMeasured)
 	HTS_CHECK_MSG(R.bFeasible, R.Reason);
 	HTS_CHECK_NEAR(R.Distance, 40.0, 0.5);
 	HTS_CHECK_NEAR(BodyS(B.C, Q.Env, R.End, 80.0), 80.0, 0.5);
-	// a 3.5 m lane, a 2.81 m truck in the middle: 0.345 m each side minus the 0.15 m margin
-	HTS_CHECK_NEAR(R.MinEdgeMargin, 0.195, 0.05);
+	// a 3.5 m lane, a 2.54 m truck in the middle: 0.48 m each side minus the 0.15 m margin
+	HTS_CHECK_NEAR(R.MinEdgeMargin, 0.330, 0.05);
 	HTS_CHECK(R.Path.size() > 10u);
 }
 

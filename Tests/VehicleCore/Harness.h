@@ -117,7 +117,7 @@ namespace HtsVeh
 	{
 		Spec S;
 		AxleSpec Front; Front.X = 3.3894; Front.HalfTrack = 1.0866; Front.TyreRadius = 0.5468; Front.TyreWidth = 0.329; Front.bSteered = true; Front.MaxSteerDeg = 44.0; Front.Travel = 0.22; Front.AntiRoll = 0.8;
-		AxleSpec Mid; Mid.X = -1.5305; Mid.HalfTrack = 1.033; Mid.TyreRadius = 0.5461; Mid.TyreWidth = 0.677; Mid.bDriven = true; Mid.bParkingBrake = true; Mid.Travel = 0.24;
+		AxleSpec Mid; Mid.X = -1.5305; Mid.HalfTrack = 0.930; Mid.TyreRadius = 0.5461; Mid.TyreWidth = 0.635; Mid.bDriven = true; Mid.bParkingBrake = true; Mid.Travel = 0.24;
 		AxleSpec Rear = Mid; Rear.X = -2.9813;
 		S.Axles = { Front, Mid, Rear };
 		S.TyreGrip = 0.8; S.RollingResistance = 0.006; S.DragArea = 6.0;          // rolling: Wong 0.006-0.010 for truck tyres on concrete, the low end of a modern radial: 8.2 kg/t at 80 km/h with the speed gain (EU C3 stage-1 cap 8.0, ISO 28580; B3 coast-down)

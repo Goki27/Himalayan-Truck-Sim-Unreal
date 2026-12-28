@@ -167,9 +167,9 @@ HTS_TEST(Envelope_TahrFromTheRealCatalogue)
 	HTS_CHECK_NEAR(E.Wheelbase, 3.3894 + (1.5305 + 2.9813) * 0.5, 1e-3);
 	HTS_CHECK_NEAR(E.MaxSteerDeg, 44.0, 1e-9);
 	HTS_CHECK_NEAR(E.Track, 2.0 * 1.0866, 1e-6);
-	HTS_CHECK_NEAR(E.Length(), 9.572, 1e-3); // rear at the deck end, front a mesh length ahead (agreed with road-real-scale)
-	HTS_CHECK_NEAR(E.FrontOverhang, 1.307, 2e-3);
-	HTS_CHECK_NEAR(E.MirrorWidth, 3.019, 1e-3);
+	HTS_CHECK_NEAR(E.Length(), 9.861, 1e-3); // rear at the deck end, front a mesh length ahead (agreed with road-real-scale); own cab since D-CAB1
+	HTS_CHECK_NEAR(E.FrontOverhang, 1.636, 2e-3);
+	HTS_CHECK_NEAR(E.MirrorWidth, 3.016, 1e-3);
 	HTS_CHECK(E.Width <= E.MirrorWidth);
 	HTS_CHECK(E.Width >= 2.5);
 	HTS_CHECK_NEAR(E.Height, 3.261, 1e-3);

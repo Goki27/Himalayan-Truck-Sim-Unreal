@@ -209,7 +209,7 @@ namespace Hts
 		case VehicleClass::RigidTruck:
 			// the first playable truck, Tahr 6x4, copied from Data/Vehicles/catalogue.json heavy_tahr through EnvelopeFromCatalogue (Test_Envelope checks the two agree)
 			E.Name = "Rigid truck 6x4 (Tahr)";
-			E.Width = 2.812; E.MirrorWidth = 3.019; E.Height = 3.261; E.Wheelbase = 5.6453; E.FrontOverhang = 1.3071; E.RearOverhang = 2.6196; E.Track = 2.1732;
+			E.Width = 2.539; E.MirrorWidth = 3.016; E.Height = 3.261; E.Wheelbase = 5.6453; E.FrontOverhang = 1.6356; E.RearOverhang = 2.5801; E.Track = 2.1732;
 			E.MaxSteerDeg = 44.0; E.SteerRateDegS = 20.0; E.KerbKg = 9500.0; E.MaxPayloadKg = 18500.0; E.FrontShareEmpty = 0.4499; E.FrontShareLoaded = 0.2102; E.RearAxles = 2;
 			E.PowerKW = 236.0; E.DriveEfficiency = 0.88; E.bFrontDriven = false; E.RollingResistance = 0.006; E.BrakeDecelAtGvw = 0.55 * Gravity; E.BrakeApplyTime = 0.45;
 			E.TyreMu = 0.8; E.CogHeightEmpty = 1.2; E.CogHeightLoaded = 1.729; E.MaxSpeedKmh = 60.0;
