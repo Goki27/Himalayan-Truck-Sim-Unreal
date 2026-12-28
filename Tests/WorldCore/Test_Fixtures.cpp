@@ -192,14 +192,14 @@ HTS_TEST(Fixtures_TheVillageHousesStandClearOfTheRoadAndOfEachOther)
 {
 	std::vector<Site> Sites; std::string Why;
 	HTS_REQUIRE(LoadSites(Slurp("D:/HimalayanTruckSim_UE/HimalayanTruckSim/Data/Map/AlmoraRanikhet/fixtures.json"), Sites, Why));
-	int Tin = 0, Concrete = 0;
+	int Tin = 0, Concrete = 0, Slate = 0;
 	for (const Site& S : Sites)
 	{
-		if (S.Variant != "house_tin_roof" && S.Variant != "house_concrete_2f") continue;
-		++(S.Variant == "house_tin_roof" ? Tin : Concrete);
+		if (S.Variant != "house_tin_roof" && S.Variant != "house_concrete_2f" && S.Variant != "house_stone_slate") continue;
+		++(S.Variant == "house_tin_roof" ? Tin : S.Variant == "house_concrete_2f" ? Concrete : Slate);
 		HTS_CHECK_MSG(S.Kind == "prop" && S.Group.empty(), S.Id.c_str());   // no alternative place: a house that does not fit must show in the log
 		HTS_CHECK_MSG(S.RoadDistM >= 13.0, S.Id.c_str());                   // its farthest corner is 6.6 m from the middle, half a road and its verge 5 m
 		for (const Site& O : Sites) if (&O != &S) HTS_CHECK_MSG(std::hypot(S.X - O.X, S.Y - O.Y) > 25.0, (S.Id + " / " + O.Id).c_str());
 	}
-	HTS_CHECK(Tin >= 4); HTS_CHECK(Concrete >= 3);
+	HTS_CHECK(Tin >= 4); HTS_CHECK(Concrete >= 3); HTS_CHECK(Slate >= 2);
 }

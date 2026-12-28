@@ -3585,6 +3585,30 @@
    "yaw": 176.53,
    "road_dist_m": 23.3,
    "way": 581344973
+  },
+  {
+   "kind": "prop",
+   "id": "H008_house_stone_slate",
+   "name": "house_stone_slate",
+   "variant": "house_stone_slate",
+   "x": 54.74,
+   "y": -1759.4,
+   "z": 1714.902,
+   "yaw": -120.08,
+   "road_dist_m": 14.3,
+   "way": 357342492
+  },
+  {
+   "kind": "prop",
+   "id": "H009_house_stone_slate",
+   "name": "house_stone_slate",
+   "variant": "house_stone_slate",
+   "x": 7795.01,
+   "y": 1711.75,
+   "z": 1182.934,
+   "yaw": 165.23,
+   "road_dist_m": 15.8,
+   "way": 581344973
   }
  ]
 }

@@ -145,7 +145,7 @@ HTS_TEST(Destruct_TheNewRoadsideModelsAreDecidedBuildingsStandAndTheHayStackBrea
 	std::vector<PropDef> Props; std::vector<std::string> Problems;
 	HTS_REQUIRE(LoadProps(HtsWorldTest::MustReadProjectFile("Data/Destruct/props.json"), Props, Problems));
 	const auto Find = [&Props](const std::string& Id) -> const PropDef* { for (const PropDef& P : Props) if (P.Id == Id) return &P; return nullptr; };
-	for (const char* Id : { "house_flat_roof", "bazaar_shops", "puncture_shop", "backhoe", "house_tin_roof", "house_concrete_2f" })
+	for (const char* Id : { "house_flat_roof", "bazaar_shops", "puncture_shop", "backhoe", "house_tin_roof", "house_concrete_2f", "house_stone_slate" })
 	{
 		const PropDef* P = Find(Id);
 		HTS_REQUIRE(P != nullptr);
@@ -166,7 +166,7 @@ HTS_TEST(Destruct_TheVillageHouseHasAnOffsetForEveryPieceOfItsList)
 {
 	std::vector<PropDef> Props; std::vector<std::string> Problems;
 	HTS_REQUIRE(LoadProps(HtsWorldTest::MustReadProjectFile("Data/Destruct/props.json"), Props, Problems));
-	for (const std::string Id : { "house_tin_roof", "house_concrete_2f" })
+	for (const std::string Id : { "house_tin_roof", "house_concrete_2f", "house_stone_slate" })
 	{
 		const std::string Pieces = HtsWorldTest::MustReadProjectFile(("Data/Destruct/pieces/" + Id + ".json").c_str());
 		int Named = 0;
